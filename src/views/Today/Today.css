@@ -121,7 +121,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 9px;
 }
 
 /* Connector bar between squares */
@@ -131,18 +131,25 @@
   height: 3px;
   background: var(--line);
   border-radius: 2px;
-  margin-top: 19px; /* (42px square ÷ 2) − (3px ÷ 2) */
+  margin-top: 17.5px; /* (38px square ÷ 2) − (3px ÷ 2) */
 }
 
 .week-conn--on {
   background: var(--accent);
 }
 
-/* Square tiles */
-.week-sq {
+/* Square tiles — wrapped so the calorie ring can sit just outside */
+.week-sq-wrap {
+  position: relative;
   width: 100%;
-  max-width: 42px;
+  max-width: 38px;
   aspect-ratio: 1;
+}
+
+.week-sq {
+  position: relative;
+  width: 100%;
+  height: 100%;
   border-radius: 10px;
   border: 1.5px solid var(--line-2);
   background: var(--surface);
@@ -174,13 +181,65 @@
   background: transparent;
 }
 
-/* Selected day — ring around the square */
-.week-sq--selected {
-  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--fg-mute);
+/* Calories hit, no workout — calorie-tinted tile, calorie-coloured check */
+.week-sq--kcal {
+  background: color-mix(in srgb, var(--kcal) 16%, var(--surface));
+  border-color: color-mix(in srgb, var(--kcal) 55%, transparent);
+  color: var(--kcal);
 }
 
-.week-sq--done.week-sq--selected {
-  box-shadow: 0 0 16px rgba(255, 90, 31, 0.4), 0 0 0 2px var(--bg), 0 0 0 4px rgba(255, 255, 255, 0.55);
+/* Workout + calories — tile split diagonally: half accent, half calorie */
+.week-sq--both {
+  background: linear-gradient(135deg, var(--accent) 0 50%, var(--kcal) 50% 100%);
+  border-color: rgba(255, 255, 255, 0.25);
+  color: var(--on-accent, #0a0a0c);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--kcal) 35%, transparent);
+}
+
+.week-sq--both svg {
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
+}
+
+/* Calorie ring — sits ~2px outside the tile. Its track doubles as the
+   selected-day indicator (brighter when selected). */
+.week-kcal-ring {
+  position: absolute;
+  inset: -5px;
+  width: calc(100% + 10px);
+  height: calc(100% + 10px);
+  overflow: visible;
+  pointer-events: none;
+}
+
+.week-kcal-ring path {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.week-kcal-ring__track {
+  stroke: color-mix(in srgb, var(--line-2) 70%, transparent);
+}
+
+.week-kcal-ring__track--selected {
+  stroke: var(--fg-mute);
+}
+
+.week-kcal-ring__fill {
+  stroke: var(--kcal);
+  transition: stroke-dasharray 400ms ease;
+}
+
+.week-kcal-ring__fill--partial {
+  stroke: color-mix(in srgb, var(--kcal) 75%, transparent);
+}
+
+.week-kcal-ring__fill--hit {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--kcal) 70%, transparent));
+}
+
+.week-kcal-ring__fill--over {
+  stroke: var(--color-danger);
 }
 
 /* Center dot for past non-workout days */
@@ -207,6 +266,27 @@
 
 .week-day__lbl--selected {
   color: var(--fg);
+}
+
+.week-day__lbl--today.week-day__lbl--selected {
+  color: var(--accent);
+}
+
+/* Selected-day marker under the letter (the ring track can be hidden by a full ring) */
+.week-day__lbl {
+  position: relative;
+}
+
+.week-day__lbl--selected::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 /* ─── Date nav ───────────────────────────────────────────────────────────────── */
@@ -1204,7 +1284,7 @@
 
 .nutrition-bar__fill {
   height: 100%;
-  background: var(--accent);
+  background: var(--kcal);
   border-radius: 2px;
   transition: width 400ms ease;
 }

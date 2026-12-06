@@ -263,7 +263,12 @@ function extractYouTubeId(url) {
 
 ## Views & UX
 
+### Onboarding (first launch)
+- Choice: Restore from Drive, or Start Fresh.
+- Start Fresh → 3-step setup wizard: (1) name + units, (2) personal details — sex, DOB, height, current weight (logged as today's bodyweight), (3) calorie goal — activity level → BMR/maintenance (Mifflin–St Jeor) → preset (cut/maintain/bulk) or custom kcal, saved via `addCalorieGoal`. Steps 2–3 are skippable; everything stays editable in Profile.
+
 ### Today
+- Week strip: each day tile = workout completion (accent fill + check). An outer rounded ring in `--kcal` colour shows calorie intake vs. that day's goal. A day "hits" calories at ±15% of goal (`kcalStatus` in `src/lib/calories.ts`); over +15% turns the ring red. Calories hit without a workout = tinted tile with a `--kcal` check; both hit = tile split diagonally accent / `--kcal`. `--kcal` is set per theme so it never collides with the accent.
 - Date header.
 - If active session: session UI (timer, groups, blocks, sets).
 - Otherwise:

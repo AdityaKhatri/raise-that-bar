@@ -224,6 +224,20 @@
   --on-accent: #fffaea;
 }
 
+/* Calorie / nutrition colour — distinct from the accent in every theme. */
+:root,
+.theme-iron, .theme-graphite, .theme-bourbon, .theme-onyx,
+.theme-plum, .theme-ember, .theme-cinder {
+  --kcal: #2dd4a7; --on-kcal: #06221a;
+}
+.theme-paper, .theme-clinic, .theme-bone, .theme-blossom,
+.theme-mist, .theme-chalk, .theme-cream {
+  --kcal: #0f9a76; --on-kcal: #ffffff;
+}
+/* Green / cyan accents → swap calorie colour to violet. */
+.theme-moss, .theme-cobalt { --kcal: #a78bfa; --on-kcal: #160d2e; }
+.theme-linen, .theme-frost { --kcal: #6d4fd8; --on-kcal: #ffffff; }
+
 /* ─── Reset ─────────────────────────────────────────────────────────────────── */
 *, *::before, *::after {
   box-sizing: border-box;

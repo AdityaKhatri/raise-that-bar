@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useActiveSession } from '../../context/ActiveSessionContext';
 import { usePlanDay } from '../../hooks/usePlanDay';
 import { LogoMark } from '../../components/Logo/Logo';
@@ -8,9 +8,10 @@ import { WorkoutEditor } from '../Workouts/WorkoutsView';
 import { AIImportSheet } from '../../components/AIImportSheet/AIImportSheet';
 import { getSessionsByDate } from '../../db/sessions';
 import { getAllExercises } from '../../db/exercises';
-import { getNutritionLogsByDate, addNutritionLog, deleteNutritionLog, updateNutritionLog } from '../../db/nutritionLog';
+import { getAllNutritionLogs, getNutritionLogsByDate, addNutritionLog, deleteNutritionLog, updateNutritionLog } from '../../db/nutritionLog';
 import { getAllBodyweight } from '../../db/bodyweight';
-import { getActiveGoalForDate } from '../../db/calorieGoalLog';
+import { getActiveGoalForDate, getAllCalorieGoals } from '../../db/calorieGoalLog';
+import { kcalStatus } from '../../lib/calories';
 import { Modal } from '../../components/Modal/Modal';
 import { BottomSheet } from '../../components/BottomSheet/BottomSheet';
 import { SearchBar } from '../../components/SearchBar/SearchBar';
@@ -110,6 +111,10 @@ export function TodayView() {
   const [viewingSession, setViewingSession] = useState<Session | null>(null);
   const [profileName, setProfileName] = useState('');
   const [nutritionLogs, setNutritionLogs] = useState<NutritionLog[]>([]);
+  const [nutritionLogsDate, setNutritionLogsDate] = useState<string | null>(null);
+  // Per-day kcal totals for every date (loaded once) + every goal ever set — feeds the week ring
+  const [kcalByDate, setKcalByDate] = useState<Map<string, number>>(new Map());
+  const [allGoals, setAllGoals] = useState<CalorieGoalLog[]>([]);
   const [calorieGoal, setCalorieGoal] = useState<CalorieGoalLog | null>(null);
   const [showAddMeal, setShowAddMeal] = useState(false);
   const [editingLog, setEditingLog] = useState<NutritionLog | null>(null);
@@ -133,6 +138,12 @@ export function TodayView() {
     getAllSessions().then(sessions => {
       setWeekSessionDates(new Set(sessions.filter(s => s.finishedAt).map(s => s.date)));
     });
+    getAllNutritionLogs().then(logs => {
+      const m = new Map<string, number>();
+      for (const l of logs) m.set(l.date, (m.get(l.date) ?? 0) + l.kcal);
+      setKcalByDate(m);
+    });
+    getAllCalorieGoals().then(setAllGoals);
     getAllBodyweight().then(bws => {
       const latest = bws.sort((a, b) => a.date.localeCompare(b.date)).at(-1);
       if (latest) setProteinGoalG(Math.round(latest.weight * 2));
@@ -145,9 +156,24 @@ export function TodayView() {
       getActiveGoalForDate(selectedNutritionDate),
     ]).then(([logs, goal]) => {
       setNutritionLogs(logs.sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+      setNutritionLogsDate(selectedNutritionDate);
       setCalorieGoal(goal);
     });
   }, [selectedNutritionDate]);
+
+  // Live totals: the loaded day's in-memory logs override the snapshot so add/edit/delete reflect instantly
+  const kcalTotals = useMemo(() => {
+    if (!nutritionLogsDate) return kcalByDate;
+    const m = new Map(kcalByDate);
+    m.set(nutritionLogsDate, nutritionLogs.reduce((sum, l) => sum + l.kcal, 0));
+    return m;
+  }, [kcalByDate, nutritionLogs, nutritionLogsDate]);
+
+  function goalForDate(iso: string): number | null {
+    let goal: number | null = null;
+    for (const g of allGoals) { if (g.date <= iso) goal = g.targetCalories; else break; }
+    return goal;
+  }
 
   async function startFreestyle() {
     const s: Session = {
@@ -260,7 +286,13 @@ export function TodayView() {
         </div>
 
         {/* Weekly ring + date nav */}
-        <WeekRing sessionDates={weekSessionDates} selectedDate={selectedNutritionDate} onSelect={setSelectedNutritionDate} />
+        <WeekRing
+          sessionDates={weekSessionDates}
+          kcalTotals={kcalTotals}
+          goalForDate={goalForDate}
+          selectedDate={selectedNutritionDate}
+          onSelect={setSelectedNutritionDate}
+        />
         <DateNav date={selectedNutritionDate} onChange={setSelectedNutritionDate} />
 
         {/* Workouts / Movement */}
@@ -420,8 +452,14 @@ function formatWeekRange(startIso: string, endIso: string): string {
   return `${MONTHS[sm - 1]} ${sd} – ${MONTHS[em - 1]} ${ed}`;
 }
 
-function WeekRing({ sessionDates, selectedDate, onSelect }: {
+// Rounded-square path hugging the day tile (viewBox 0 0 48 48, tile spans 5→43).
+// Starts at top-centre so progress fills clockwise like a watch ring.
+const RING_PATH = 'M24 2H33A13 13 0 0 1 46 15V33A13 13 0 0 1 33 46H15A13 13 0 0 1 2 33V15A13 13 0 0 1 15 2Z';
+
+function WeekRing({ sessionDates, kcalTotals, goalForDate, selectedDate, onSelect }: {
   sessionDates: Set<string>;
+  kcalTotals: Map<string, number>;
+  goalForDate: (iso: string) => number | null;
   selectedDate: string;
   onSelect: (date: string) => void;
 }) {
@@ -446,8 +484,14 @@ function WeekRing({ sessionDates, selectedDate, onSelect }: {
     const d = new Date(selDate);
     d.setDate(selDate.getDate() - daysSinceSat + i);
     const iso = toISODate(d);
+    const kcal = kcalTotals.get(iso) ?? 0;
+    const goal = goalForDate(iso);
     return {
       iso,
+      kcal,
+      goal,
+      kcalProgress: goal ? Math.min(kcal / goal, 1) : 0,
+      kcalState: kcalStatus(kcal, goal),
       letter: DAY_LETTER[d.getDay()],
       isToday: iso === TODAY,
       isSelected: iso === selectedDate,
@@ -480,29 +524,56 @@ function WeekRing({ sessionDates, selectedDate, onSelect }: {
             ? <div key={`c${i}`} className={`week-conn${days[i - 1].isStreak && day.isStreak ? ' week-conn--on' : ''}`} />
             : null;
 
+          const kcalHit = day.kcalState === 'hit';
+          const showTrack = day.isSelected || (!!day.goal && !day.isFuture);
+          const title = [
+            day.hasWorkout ? 'Workout done' : null,
+            day.goal ? `${day.kcal.toLocaleString()} / ${day.goal.toLocaleString()} kcal` : null,
+          ].filter(Boolean).join(' · ');
+
           const sq = (
             <div
               key={day.iso}
               className="week-day"
               onClick={() => !day.isFuture && onSelect(day.iso)}
               style={!day.isFuture ? { cursor: 'pointer' } : undefined}
+              title={title || undefined}
             >
-              <div className={[
-                'week-sq',
-                day.hasWorkout ? 'week-sq--done' : '',
-                day.isToday && !day.hasWorkout ? 'week-sq--today' : '',
-                day.isFuture ? 'week-sq--future' : '',
-                day.isSelected ? 'week-sq--selected' : '',
-              ].filter(Boolean).join(' ')}>
-                {day.hasWorkout
-                  ? <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-                  : !day.isFuture ? <div className="week-sq__dot" /> : null
-                }
+              <div className="week-sq-wrap">
+                {showTrack && (
+                  <svg className="week-kcal-ring" viewBox="0 0 48 48" aria-hidden="true">
+                    <path
+                      d={RING_PATH}
+                      pathLength={100}
+                      className={`week-kcal-ring__track${day.isSelected ? ' week-kcal-ring__track--selected' : ''}`}
+                    />
+                    {day.kcalProgress > 0 && (
+                      <path
+                        d={RING_PATH}
+                        pathLength={100}
+                        className={`week-kcal-ring__fill week-kcal-ring__fill--${day.kcalState}`}
+                        strokeDasharray={`${day.kcalProgress * 100} 100`}
+                      />
+                    )}
+                  </svg>
+                )}
+                <div className={[
+                  'week-sq',
+                  day.hasWorkout && kcalHit ? 'week-sq--both' : day.hasWorkout ? 'week-sq--done' : kcalHit ? 'week-sq--kcal' : '',
+                  day.isToday && !day.hasWorkout && !kcalHit ? 'week-sq--today' : '',
+                  day.isFuture ? 'week-sq--future' : '',
+                  day.isSelected ? 'week-sq--selected' : '',
+                ].filter(Boolean).join(' ')}>
+                  {day.hasWorkout || kcalHit
+                    ? <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                    : !day.isFuture ? <div className="week-sq__dot" /> : null
+                  }
+                </div>
               </div>
               <span className={[
                 'week-day__lbl',
                 day.isToday ? 'week-day__lbl--today' : '',
-                day.isSelected && !day.isToday ? 'week-day__lbl--selected' : '',
+                day.isSelected ? 'week-day__lbl--selected' : '',
               ].filter(Boolean).join(' ')}>{day.letter}</span>
             </div>
           );

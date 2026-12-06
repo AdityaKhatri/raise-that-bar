@@ -6,6 +6,7 @@ import { Topbar } from '../../components/Topbar/Topbar';
 import { THEME_PAIRS, applyTheme, getTheme, getThemeMode, setThemeMode, listenForSystemThemeChange } from '../../lib/theme';
 import type { ThemeKey, ThemeMode } from '../../lib/theme';
 import { today } from '../../lib/date';
+import { ACTIVITY_LEVELS, GOAL_PRESETS, calculateBMR, getAge, toKg } from '../../lib/calories';
 import { useSyncContext } from '../../context/SyncContext';
 import { exportToBackup, mergeFromBackup } from '../../lib/sync';
 import { getDb } from '../../db/connection';
@@ -14,29 +15,6 @@ import type { BackupData } from '../../lib/sync';
 import './Profile.css';
 
 const TODAY = today();
-
-const ACTIVITY_LEVELS: { value: number; label: string; sublabel: string }[] = [
-  { value: 1.2,   label: 'Sedentary',        sublabel: 'desk job, little exercise' },
-  { value: 1.375, label: 'Lightly active',   sublabel: '1–3 workouts / week' },
-  { value: 1.55,  label: 'Moderately active',sublabel: '3–5 workouts / week' },
-  { value: 1.725, label: 'Very active',       sublabel: '6–7 hard sessions / week' },
-  { value: 1.9,   label: 'Athlete',           sublabel: '2× daily training' },
-];
-
-function getAge(dateOfBirth: string | null): number | null {
-  if (!dateOfBirth) return null;
-  const dob = new Date(dateOfBirth);
-  const now = new Date();
-  let age = now.getFullYear() - dob.getFullYear();
-  const m = now.getMonth() - dob.getMonth();
-  if (m < 0 || (m === 0 && now.getDate() < dob.getDate())) age--;
-  return age;
-}
-
-function calculateBMR(weightKg: number, heightCm: number, age: number, sex: 'male' | 'female'): number {
-  const base = 10 * weightKg + 6.25 * heightCm - 5 * age;
-  return sex === 'male' ? base + 5 : base - 161;
-}
 
 export function ProfileView() {
   const [profile, setProfileState] = useState<ProfileRecord>({
@@ -115,7 +93,7 @@ export function ProfileView() {
   let bmr: number | null = null;
   let tdee: number | null = null;
   if (canShowCalorieSection) {
-    bmr = Math.round(calculateBMR(latestBw!.weight, profile.heightCm!, age!, profile.sex!));
+    bmr = Math.round(calculateBMR(toKg(latestBw!.weight, latestBw!.unit ?? profile.unit), profile.heightCm!, age!, profile.sex!));
   }
   if (canCalculate) {
     tdee = Math.round(bmr! * profile.activityLevel!);
@@ -294,13 +272,7 @@ export function ProfileView() {
 
                   {/* Quick-set buttons */}
                   <div className="cal-quickset">
-                    {[
-                      { delta: -500, label: '−500', sub: 'Aggressive cut' },
-                      { delta: -250, label: '−250', sub: 'Cut' },
-                      { delta: 0,    label: 'Maintain', sub: `${tdee?.toLocaleString()} kcal` },
-                      { delta: +250, label: '+250', sub: 'Lean bulk' },
-                      { delta: +500, label: '+500', sub: 'Bulk' },
-                    ].map(opt => {
+                    {GOAL_PRESETS.map(opt => {
                       const kcal = tdee! + opt.delta;
                       const isActive = activeGoal?.targetCalories === kcal;
                       return (
@@ -310,7 +282,7 @@ export function ProfileView() {
                           onClick={() => applyGoal(kcal)}
                         >
                           <span className="cal-qs-delta">{opt.label}</span>
-                          <span className="cal-qs-sub">{opt.sub}</span>
+                          <span className="cal-qs-sub">{opt.delta === 0 ? `${tdee?.toLocaleString()} kcal` : opt.sub}</span>
                         </button>
                       );
                     })}
