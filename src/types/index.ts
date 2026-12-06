@@ -149,18 +149,29 @@ export interface ProfileRecord {
 // ─── Nutrition ────────────────────────────────────────────────────────────────
 export type MealCategory = 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'misc';
 
+/**
+ * Where a meal's kcal/macros came from:
+ * - pending:      saved with only a description — waiting for AI extraction (kcal is 0 until then)
+ * - ai-triggered: numbers filled by AI and left as-is
+ * - user-updated: numbers typed or edited by the user
+ */
+export type EstimateState = 'pending' | 'ai-triggered' | 'user-updated';
+
 export interface NutritionLog {
   id: string;              // 'nl_<timestamp>'
   date: string;            // "YYYY-MM-DD"
-  name: string;            // "Dal Bhat"
+  name: string;            // "Dal Bhat" — may be '' while pending (UI falls back to aiDescription)
   category: MealCategory;
-  kcal: number;
+  kcal: number;            // 0 while pending
   protein?: number;        // grams
   carbs?: number;          // grams
   time?: string;           // "HH:MM" — optional meal time
   notes: string;
   aiDescription?: string;  // raw description entered for AI estimation
+  estimateState: EstimateState;
+  estimateError?: string;  // last AI failure reason for a pending log
   createdAt: string;       // ISO datetime
+  updatedAt: number;
 }
 
 export interface CalorieGoalLog {

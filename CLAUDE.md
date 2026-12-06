@@ -34,7 +34,7 @@ If a future need genuinely requires a build step (e.g., we want to use TypeScrip
 
 AI features (e.g. calorie estimation from food description) call a **Cloudflare Worker proxy** that forwards requests to the Gemini Flash API. The proxy URL is configured via `VITE_GEMINI_PROXY_URL` in the `.env` file (dev default: `http://localhost:8787/ai`).
 
-**Canonical pattern for all AI calls — use `callGemini()` defined in `TodayView.tsx`:**
+**Canonical pattern for all AI calls — use `callGemini()` in `src/lib/mealEstimator.ts`** (it throws with a user-facing message instead of returning `null`; the sketch below shows the contract):
 
 ```ts
 const GEMINI_PROXY_URL = import.meta.env.VITE_GEMINI_PROXY_URL as string;
@@ -56,7 +56,16 @@ async function callGemini(prompt: string): Promise<string | null> {
 }
 ```
 
-Proxy contract: `POST <PROXY_URL>` with `{ "prompt": string }` → raw Gemini API JSON. The client builds the prompt and parses the response. On failure, `callGemini` returns `null` — show "AI unavailable — try again or enter manually", never an auth prompt.
+Meal estimation is **always batched**: `estimateMeals([{ id, description }])` sends the meals as one JSON array in a **single request** (one call against the proxy's 3/min rate limit) and expects a JSON array back keyed by `id`, one result per meal (`status: "success" | "failure"`). The single-meal "Calculate from AI" button uses the same function with one item.
+
+**Offline / AI-down meal logging.** A meal can be saved with only a description (≥ 2 words, ≥ 6 chars — `isDescriptionDetailed`). Each `nutritionLog` carries `estimateState`:
+- `pending` — description only, `kcal: 0`, awaiting AI (failure reason kept in `estimateError`)
+- `ai-triggered` — numbers from AI, untouched
+- `user-updated` — numbers typed or edited by the user
+
+Today shows a pending banner (count across all dates). Each tap sends up to `MAX_MEALS_PER_REQUEST` (50) pending meals in one request — never-tried meals first, then oldest — and the button reads "Estimate 50 of 153" when there are more; the user taps again for the next batch (no automatic looping). Progress excludes days with pending meals from averages and energy balance. `nutritionLog` records carry `updatedAt` so sync merges correctly.
+
+Proxy contract: `POST <PROXY_URL>` with `{ "prompt": string }` → raw Gemini API JSON. The client builds the prompt and parses the response. On failure, `estimateMeals` returns per-meal `{ ok: false, error }` (never throws) — show the error / "AI unavailable — try again or enter manually", never an auth prompt.
 
 ---
 

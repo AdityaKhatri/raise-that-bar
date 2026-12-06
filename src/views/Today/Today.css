@@ -1704,3 +1704,95 @@
   height: 1px;
   background: var(--line);
 }
+
+/* ─── Pending AI estimates ───────────────────────────────────────────────────── */
+.nutrition-stat__pending {
+  margin-left: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--kcal);
+  white-space: nowrap;
+}
+
+.nutrition-pending {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  margin: 4px 0 8px;
+  border: 1px dashed color-mix(in srgb, var(--kcal) 55%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--kcal) 8%, transparent);
+}
+
+.nutrition-pending--done {
+  border-style: solid;
+}
+
+.nutrition-pending__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nutrition-pending__title {
+  font-family: var(--body);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.nutrition-pending__sub {
+  font-family: var(--body);
+  font-size: 11px;
+  color: var(--fg-mute);
+}
+
+.nutrition-pending .nutrition-pending__btn {
+  flex: none;
+  min-height: 34px;
+  padding: 6px 12px;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.nutrition-log-row__pending {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--kcal);
+  padding: 2px 7px;
+  border: 1px dashed color-mix(in srgb, var(--kcal) 60%, transparent);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.nutrition-log-row__ai {
+  margin-right: 5px;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  vertical-align: 1px;
+  color: var(--kcal);
+  background: color-mix(in srgb, var(--kcal) 14%, transparent);
+}
+
+.nutrition-log-row__notes--error {
+  color: var(--color-danger);
+}
+
+.meal-ai-hint {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--fg-mute);
+  letter-spacing: 0.02em;
+  padding: 2px 0;
+}

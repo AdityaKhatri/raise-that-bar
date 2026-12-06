@@ -535,7 +535,8 @@ function NutritionTab({ logs, goals, unit }: {
   unit: 'kg' | 'lb';
 }) {
   const today = new Date();
-  const days: { date: string; label: string; kcal: number; protein: number; carbs: number }[] = [];
+  // `pending` = day has meals still awaiting AI estimates → its totals are incomplete
+  const days: { date: string; label: string; kcal: number; protein: number; carbs: number; pending: boolean }[] = [];
   for (let i = NUTRITION_WINDOW_DAYS - 1; i >= 0; i--) {
     const d = new Date(today);
     d.setDate(today.getDate() - i);
@@ -545,14 +546,15 @@ function NutritionTab({ logs, goals, unit }: {
     const kcal = dayLogs.reduce((s, l) => s + l.kcal, 0);
     const protein = dayLogs.reduce((s, l) => s + (l.protein ?? 0), 0);
     const carbs = dayLogs.reduce((s, l) => s + (l.carbs ?? 0), 0);
-    days.push({ date: iso, label, kcal, protein, carbs });
+    const pending = dayLogs.some(l => l.estimateState === 'pending');
+    days.push({ date: iso, label, kcal, protein, carbs, pending });
   }
 
   // ── Energy balance (deficit / surplus) ──────────────────────────────────────
   // Only days with logged food AND a known maintenance (TDEE) for that date count.
   const hasAnyMaintenance = goals.length > 0;
   const netDays = days
-    .filter(d => d.kcal > 0)
+    .filter(d => d.kcal > 0 && !d.pending)
     .map(d => ({ label: d.label, maintenance: maintenanceForDate(goals, d.date), kcal: d.kcal }))
     .filter((d): d is { label: string; maintenance: number; kcal: number } => d.maintenance != null)
     .map(d => ({ label: d.label, value: d.kcal - d.maintenance }));   // value<0 = deficit
@@ -565,9 +567,11 @@ function NutritionTab({ logs, goals, unit }: {
   const latestGoal = goals[goals.length - 1] ?? null;
   const deficitGood = latestGoal ? latestGoal.targetCalories <= latestGoal.calculatedMaintenance : true;
 
-  const daysWithKcal = days.filter(d => d.kcal > 0);
-  const daysWithProtein = days.filter(d => d.protein > 0);
-  const daysWithCarbs = days.filter(d => d.carbs > 0);
+  const completeDays = days.filter(d => !d.pending);
+  const pendingDays = days.filter(d => d.pending).length;
+  const daysWithKcal = completeDays.filter(d => d.kcal > 0);
+  const daysWithProtein = completeDays.filter(d => d.protein > 0);
+  const daysWithCarbs = completeDays.filter(d => d.carbs > 0);
   const avgKcal = daysWithKcal.length > 0
     ? Math.round(daysWithKcal.reduce((s, d) => s + d.kcal, 0) / daysWithKcal.length)
     : 0;
@@ -633,7 +637,7 @@ function NutritionTab({ logs, goals, unit }: {
                 <span className="prog-net-unit">kcal {netTotal <= 0 ? 'deficit' : 'surplus'}</span>
               </div>
               <span className="prog-net-sub">
-                {netDays.length} of {NUTRITION_WINDOW_DAYS} days logged · ≈ {weightDelta < 0 ? '−' : '+'}{Math.abs(weightDelta).toFixed(1)} {unit}
+                {netDays.length} of {NUTRITION_WINDOW_DAYS} days logged{pendingDays > 0 ? ` (${pendingDays} awaiting estimates)` : ''} · ≈ {weightDelta < 0 ? '−' : '+'}{Math.abs(weightDelta).toFixed(1)} {unit}
               </span>
             </div>
             <NetBarChart bars={netDays} deficitGood={deficitGood} />

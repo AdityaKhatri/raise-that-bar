@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useActiveSession } from '../../context/ActiveSessionContext';
 import { usePlanDay } from '../../hooks/usePlanDay';
 import { LogoMark } from '../../components/Logo/Logo';
@@ -8,7 +8,8 @@ import { WorkoutEditor } from '../Workouts/WorkoutsView';
 import { AIImportSheet } from '../../components/AIImportSheet/AIImportSheet';
 import { getSessionsByDate } from '../../db/sessions';
 import { getAllExercises } from '../../db/exercises';
-import { getAllNutritionLogs, getNutritionLogsByDate, addNutritionLog, deleteNutritionLog, updateNutritionLog } from '../../db/nutritionLog';
+import { getAllNutritionLogs, getNutritionLogsByDate, addNutritionLog, deleteNutritionLog, updateNutritionLog, updateNutritionLogs } from '../../db/nutritionLog';
+import { estimateMeals, isDescriptionDetailed, MAX_MEALS_PER_REQUEST, MIN_DESC_WORDS } from '../../lib/mealEstimator';
 import { getAllBodyweight } from '../../db/bodyweight';
 import { getActiveGoalForDate, getAllCalorieGoals } from '../../db/calorieGoalLog';
 import { kcalStatus } from '../../lib/calories';
@@ -26,7 +27,8 @@ import { MUSCLE_GROUP_MAP, MUSCLE_REGIONS, type MuscleRegion } from '../Analyze/
 import { normaliseScores, type MuscleStats } from '../Analyze/analyzeEngine';
 import { BodySvg } from '../Analyze/BodySvg';
 import { useSyncContext } from '../../context/SyncContext';
-import type { Session, SessionGroup, SessionBlock, SessionSet, Workout, Exercise, NutritionLog, CalorieGoalLog, MealCategory } from '../../types';
+import { useOnline } from '../../hooks/useOnline';
+import type { Session, SessionGroup, SessionBlock, SessionSet, Workout, Exercise, NutritionLog, CalorieGoalLog, MealCategory, EstimateState } from '../../types';
 import './Today.css';
 
 const TODAY = today();
@@ -111,9 +113,16 @@ export function TodayView() {
   const [viewingSession, setViewingSession] = useState<Session | null>(null);
   const [profileName, setProfileName] = useState('');
   const [nutritionLogs, setNutritionLogs] = useState<NutritionLog[]>([]);
-  const [nutritionLogsDate, setNutritionLogsDate] = useState<string | null>(null);
-  // Per-day kcal totals for every date (loaded once) + every goal ever set — feeds the week ring
-  const [kcalByDate, setKcalByDate] = useState<Map<string, number>>(new Map());
+  // Bumped after every nutrition write so all-days derived data (week ring totals, pending list) reloads
+  const [nutritionVersion, setNutritionVersion] = useState(0);
+  const bumpNutrition = () => setNutritionVersion(v => v + 1);
+  // Per-day kcal totals across all dates + every goal ever set — feeds the week ring
+  const [kcalTotals, setKcalTotals] = useState<Map<string, number>>(new Map());
+  // Meals (any date) saved with only a description, awaiting AI estimation
+  const [pendingLogs, setPendingLogs] = useState<NutritionLog[]>([]);
+  const [estimatingAll, setEstimatingAll] = useState(false);
+  const [estimateSummary, setEstimateSummary] = useState<string | null>(null);
+  const online = useOnline();
   const [allGoals, setAllGoals] = useState<CalorieGoalLog[]>([]);
   const [calorieGoal, setCalorieGoal] = useState<CalorieGoalLog | null>(null);
   const [showAddMeal, setShowAddMeal] = useState(false);
@@ -138,11 +147,6 @@ export function TodayView() {
     getAllSessions().then(sessions => {
       setWeekSessionDates(new Set(sessions.filter(s => s.finishedAt).map(s => s.date)));
     });
-    getAllNutritionLogs().then(logs => {
-      const m = new Map<string, number>();
-      for (const l of logs) m.set(l.date, (m.get(l.date) ?? 0) + l.kcal);
-      setKcalByDate(m);
-    });
     getAllCalorieGoals().then(setAllGoals);
     getAllBodyweight().then(bws => {
       const latest = bws.sort((a, b) => a.date.localeCompare(b.date)).at(-1);
@@ -156,18 +160,74 @@ export function TodayView() {
       getActiveGoalForDate(selectedNutritionDate),
     ]).then(([logs, goal]) => {
       setNutritionLogs(logs.sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
-      setNutritionLogsDate(selectedNutritionDate);
       setCalorieGoal(goal);
     });
   }, [selectedNutritionDate]);
 
-  // Live totals: the loaded day's in-memory logs override the snapshot so add/edit/delete reflect instantly
-  const kcalTotals = useMemo(() => {
-    if (!nutritionLogsDate) return kcalByDate;
-    const m = new Map(kcalByDate);
-    m.set(nutritionLogsDate, nutritionLogs.reduce((sum, l) => sum + l.kcal, 0));
-    return m;
-  }, [kcalByDate, nutritionLogs, nutritionLogsDate]);
+  useEffect(() => {
+    getAllNutritionLogs().then(all => {
+      const m = new Map<string, number>();
+      for (const l of all) m.set(l.date, (m.get(l.date) ?? 0) + l.kcal);
+      setKcalTotals(m);
+      setPendingLogs(all.filter(l => l.estimateState === 'pending'));
+    });
+  }, [nutritionVersion]);
+
+  function replaceLogs(updated: NutritionLog[]) {
+    const byId = new Map(updated.map(l => [l.id, l]));
+    setNutritionLogs(prev =>
+      prev.map(l => byId.get(l.id) ?? l).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    );
+  }
+
+  async function estimateAllPending() {
+    if (pendingLogs.length === 0) return;
+    // One request per tap, capped. Never-tried meals go first (so meals that already failed
+    // as "too vague" can't hog every batch), then oldest first.
+    const batch = [...pendingLogs]
+      .sort((a, b) => Number(!!a.estimateError) - Number(!!b.estimateError) || a.createdAt.localeCompare(b.createdAt))
+      .slice(0, MAX_MEALS_PER_REQUEST);
+    const remainingAfter = pendingLogs.length - batch.length;
+    setEstimatingAll(true);
+    setEstimateSummary(null);
+    try {
+      const results = await estimateMeals(
+        batch.map(l => ({ id: l.id, description: (l.aiDescription || l.name).trim() }))
+      );
+      const resultById = new Map(results.map(r => [r.id, r]));
+      const changed: NutritionLog[] = batch.map(l => {
+        const r = resultById.get(l.id);
+        if (!r) return l;
+        if (!r.ok) return { ...l, estimateError: r.error };
+        return {
+          ...l,
+          name: l.name || r.title,
+          kcal: r.kcal,
+          protein: r.protein ?? undefined,
+          carbs: r.carbs ?? undefined,
+          estimateState: 'ai-triggered' as const,
+          estimateError: undefined,
+        };
+      });
+      const saved = await updateNutritionLogs(changed);
+      replaceLogs(saved);
+      bumpNutrition();
+
+      const okCount = results.filter(r => r.ok).length;
+      const failed = results.filter(r => !r.ok);
+      const stillPending = failed.length + remainingAfter;
+      const tail = stillPending > 0 ? ` — ${stillPending} still pending` : '';
+      if (okCount === 0 && failed.length > 0 && !failed[0].ok) {
+        setEstimateSummary(failed[0].error);
+      } else if (failed.length === 0) {
+        setEstimateSummary(`Estimated ${okCount} meal${okCount === 1 ? '' : 's'}${tail}`);
+      } else {
+        setEstimateSummary(`Estimated ${okCount} of ${results.length}${tail}`);
+      }
+    } finally {
+      setEstimatingAll(false);
+    }
+  }
 
   function goalForDate(iso: string): number | null {
     let goal: number | null = null;
@@ -395,11 +455,17 @@ export function TodayView() {
           logs={nutritionLogs}
           goal={calorieGoal}
           proteinGoalG={proteinGoalG}
+          pendingTotal={pendingLogs.length}
+          estimatingAll={estimatingAll}
+          estimateSummary={estimateSummary}
+          online={online}
+          onEstimateAll={estimateAllPending}
           onAdd={() => setShowAddMeal(true)}
           onEdit={log => setEditingLog(log)}
           onDelete={async (id) => {
             await deleteNutritionLog(id);
             setNutritionLogs(prev => prev.filter(l => l.id !== id));
+            bumpNutrition();
           }}
         />
       </div>
@@ -416,6 +482,7 @@ export function TodayView() {
           onSave={async (entry) => {
             const log = await addNutritionLog({ ...entry, protein: entry.protein ?? undefined, carbs: entry.carbs ?? undefined, time: entry.time || undefined, date: selectedNutritionDate });
             setNutritionLogs(prev => [...prev, log].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+            bumpNutrition();
             setShowAddMeal(false);
           }}
         />
@@ -426,12 +493,9 @@ export function TodayView() {
           initialLog={editingLog}
           onClose={() => setEditingLog(null)}
           onSave={async (entry) => {
-            const updated: NutritionLog = { ...editingLog, ...entry, protein: entry.protein ?? undefined, carbs: entry.carbs ?? undefined, time: entry.time || undefined };
-            await updateNutritionLog(updated);
-            setNutritionLogs(prev =>
-              prev.map(l => l.id === updated.id ? updated : l)
-                .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-            );
+            const saved = await updateNutritionLog({ ...editingLog, ...entry, protein: entry.protein ?? undefined, carbs: entry.carbs ?? undefined, time: entry.time || undefined });
+            replaceLogs([saved]);
+            bumpNutrition();
             setEditingLog(null);
           }}
         />
@@ -633,10 +697,15 @@ const CATEGORY_DISPLAY: Record<MealCategory, string> = {
   misc: 'Misc',
 };
 
-function NutritionSection({ logs, goal, proteinGoalG, onAdd, onEdit, onDelete }: {
+function NutritionSection({ logs, goal, proteinGoalG, pendingTotal, estimatingAll, estimateSummary, online, onEstimateAll, onAdd, onEdit, onDelete }: {
   logs: NutritionLog[];
   goal: CalorieGoalLog | null;
   proteinGoalG: number | null;
+  pendingTotal: number;            // pending meals across ALL dates
+  estimatingAll: boolean;
+  estimateSummary: string | null;
+  online: boolean;
+  onEstimateAll: () => void;
   onAdd: () => void;
   onEdit: (log: NutritionLog) => void;
   onDelete: (id: string) => void;
@@ -652,6 +721,8 @@ function NutritionSection({ logs, goal, proteinGoalG, onAdd, onEdit, onDelete }:
   const proteinOver = proteinGoalG && totalProtein > proteinGoalG;
   const hasProteinData = logs.some(l => l.protein != null);
   const hasCarbsData = logs.some(l => l.carbs != null);
+  const pendingToday = logs.filter(l => l.estimateState === 'pending').length;
+  const pendingElsewhere = pendingTotal - pendingToday;
 
   const grouped = new Map<MealCategory, NutritionLog[]>();
   for (const log of logs) {
@@ -679,6 +750,7 @@ function NutritionSection({ logs, goal, proteinGoalG, onAdd, onEdit, onDelete }:
         <div className="nutrition-stat">
           <span className={`nutrition-stat__val${kcalOver ? ' --over' : ''}`}>{totalKcal.toLocaleString()}</span>
           <span className="nutrition-stat__label">{goalKcal ? `/ ${goalKcal.toLocaleString()} kcal` : 'kcal'}</span>
+          {pendingToday > 0 && <span className="nutrition-stat__pending">+{pendingToday} pending</span>}
         </div>
         {(hasProteinData || hasCarbsData) && (
           <div className="nutrition-pills-group">
@@ -700,6 +772,44 @@ function NutritionSection({ logs, goal, proteinGoalG, onAdd, onEdit, onDelete }:
         </div>
       )}
 
+      {/* Pending estimates — one tap estimates every un-estimated meal, across all days */}
+      {(pendingTotal > 0 || estimateSummary) && (
+        <div className={`nutrition-pending${pendingTotal === 0 ? ' nutrition-pending--done' : ''}`}>
+          <div className="nutrition-pending__text">
+            {pendingTotal > 0 ? (
+              <>
+                <span className="nutrition-pending__title">
+                  {pendingTotal} meal{pendingTotal === 1 ? '' : 's'} waiting for estimates
+                </span>
+                <span className="nutrition-pending__sub">
+                  {!online
+                    ? "You're offline — estimate when you're back online"
+                    : estimateSummary
+                      ?? (pendingTotal > MAX_MEALS_PER_REQUEST
+                        ? `${MAX_MEALS_PER_REQUEST} per tap — tap again for the rest`
+                        : pendingElsewhere > 0 ? `${pendingElsewhere} from other days` : 'Sent to AI together in one go')}
+                </span>
+              </>
+            ) : (
+              <span className="nutrition-pending__title">{estimateSummary}</span>
+            )}
+          </div>
+          {pendingTotal > 0 && (
+            <button
+              className="btn primary btn-sm nutrition-pending__btn"
+              onClick={onEstimateAll}
+              disabled={estimatingAll || !online}
+            >
+              {estimatingAll
+                ? <><span className="meal-ai-spinner" /> Estimating…</>
+                : pendingTotal > MAX_MEALS_PER_REQUEST
+                  ? `Estimate ${MAX_MEALS_PER_REQUEST} of ${pendingTotal}`
+                  : 'Estimate all'}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Meal list grouped by category */}
       {sortedCategories.map(cat => (
         <div key={cat} className="nutrition-category-group">
@@ -715,20 +825,29 @@ function NutritionSection({ logs, goal, proteinGoalG, onAdd, onEdit, onDelete }:
                 <div className="nutrition-log-row__info">
                   <span className="nutrition-log-row__name">
                     {log.time && <span className="nutrition-log-row__time">{log.time}</span>}
-                    {log.name}
+                    {log.name || log.aiDescription}
                   </span>
-                  {log.notes && <span className="nutrition-log-row__notes">{log.notes}</span>}
+                  {log.estimateState === 'pending' && log.estimateError
+                    ? <span className="nutrition-log-row__notes nutrition-log-row__notes--error">{log.estimateError}</span>
+                    : log.notes && <span className="nutrition-log-row__notes">{log.notes}</span>}
                 </div>
                 <div className="nutrition-log-row__right">
-                  <span className="nutrition-log-row__kcal">{log.kcal.toLocaleString()} kcal</span>
-                  <div className="nutrition-log-row__macros">
+                  {log.estimateState === 'pending' ? (
+                    <span className="nutrition-log-row__pending">Pending</span>
+                  ) : (
+                    <span className="nutrition-log-row__kcal">
+                      {log.estimateState === 'ai-triggered' && <span className="nutrition-log-row__ai" title="Estimated by AI">AI</span>}
+                      {log.kcal.toLocaleString()} kcal
+                    </span>
+                  )}
+                  {log.estimateState !== 'pending' && <div className="nutrition-log-row__macros">
                     {log.protein != null && (
                       <span className="nutrition-log-row__protein">{log.protein}g P</span>
                     )}
                     {log.carbs != null && (
                       <span className="nutrition-log-row__carbs">{log.carbs}g C</span>
                     )}
-                  </div>
+                  </div>}
                 </div>
                 {confirmDeleteId === log.id ? (
                   <div style={{ display: 'flex', gap: 6, flexShrink: 0 }} onClick={e => e.stopPropagation()}>
@@ -777,47 +896,30 @@ const MEAL_CATEGORIES = [
   { value: 'snack' as const, label: 'Snack' },
 ];
 
-const GEMINI_PROXY_URL = import.meta.env.VITE_GEMINI_PROXY_URL as string;
-
-async function callGemini(prompt: string): Promise<string> {
-  const res = await fetch(GEMINI_PROXY_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt }),
-  });
-  const data = await res.json() as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-    error?: string | { message?: string };
-  };
-  if (!res.ok) {
-    const err = data.error;
-    throw new Error(typeof err === 'string' ? err : err?.message ?? 'AI unavailable — try again or enter manually.');
-  }
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) throw new Error('Empty response from AI.');
-  return text.replace(/```json|```/g, '').trim();
-}
-
-const AI_PROMPT = (desc: string) =>
-  `You are a nutrition estimator. The user will describe food they ate.
-Return ONLY valid JSON — no markdown, no explanation, nothing else — in this exact format:
-{"title":"brief meal name","total_cal":number,"total_protein":number,"total_carbs":number,"status":"success"}
-Use status "failure" only if the description is completely too vague to estimate even roughly (e.g. just "food" or "stuff").
-For anything with recognisable food items, always return "success" with your best estimate.
-
-Food description: ${desc}`;
-
 type AiState = 'idle' | 'loading' | 'success' | 'error';
+
+interface MealEntry {
+  name: string;
+  category: MealCategory;
+  kcal: number;
+  protein: number | null;
+  carbs: number | null;
+  time: string;
+  notes: string;
+  aiDescription: string;
+  estimateState: EstimateState;
+  estimateError: undefined;
+}
 
 function AddMealSheet({ onClose, onSave, initialLog }: {
   onClose: () => void;
-  onSave: (entry: { name: string; category: MealCategory; kcal: number; protein: number | null; carbs: number | null; time: string; notes: string; aiDescription: string }) => void;
+  onSave: (entry: MealEntry) => void;
   initialLog?: NutritionLog;
 }) {
   const [description, setDescription] = useState(initialLog?.aiDescription ?? '');
   const [name, setName] = useState(initialLog?.name ?? '');
   const [category, setCategory] = useState<MealCategory>(initialLog?.category ?? 'misc');
-  const [kcal, setKcal] = useState(initialLog?.kcal ? String(initialLog.kcal) : '');
+  const [kcal, setKcal] = useState(initialLog?.kcal && initialLog.estimateState !== 'pending' ? String(initialLog.kcal) : '');
   const [protein, setProtein] = useState<number | null>(initialLog?.protein ?? null);
   const [carbs, setCarbs] = useState<number | null>(initialLog?.carbs ?? null);
   const [time, setTime] = useState(() => {
@@ -828,34 +930,56 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
   const [notes, setNotes] = useState(initialLog?.notes ?? '');
   const [aiState, setAiState] = useState<AiState>('idle');
   const [aiError, setAiError] = useState('');
+  // Numbers as last filled by AI — if the user leaves them untouched, the log stays 'ai-triggered'
+  const [aiFilled, setAiFilled] = useState<{ kcal: string; protein: number | null; carbs: number | null } | null>(
+    initialLog?.estimateState === 'ai-triggered'
+      ? { kcal: String(initialLog.kcal), protein: initialLog.protein ?? null, carbs: initialLog.carbs ?? null }
+      : null
+  );
+  const online = useOnline();
 
-  const canCalculate = description.trim().length > 3;
-  const canSave = name.trim() && Number(kcal) > 0;
+  const descDetailed = isDescriptionDetailed(description);
+  const hasNumbers = Number(kcal) > 0;
+  const canCalculate = descDetailed && online;
+  // With numbers: need some label. Without: need a description detailed enough for AI to estimate later.
+  const canSave = hasNumbers ? !!(name.trim() || description.trim()) : descDetailed;
 
   async function calculateFromAI() {
     setAiState('loading');
     setAiError('');
-    try {
-      const text = await callGemini(AI_PROMPT(description.trim()));
-      const match = text.match(/\{[\s\S]*\}/);
-      if (!match) throw new Error('No JSON in response.');
-      const json = JSON.parse(match[0]) as {
-        title?: string; total_cal?: number; total_protein?: number; total_carbs?: number; status?: string;
-      };
-      if (json.status === 'failure') {
-        setAiState('error');
-        setAiError('Too vague to estimate — describe the food in more detail.');
-        return;
-      }
-      setName(json.title ?? description.trim());
-      setKcal(String(Math.round(json.total_cal ?? 0)));
-      setProtein(json.total_protein != null ? Math.round(json.total_protein) : null);
-      setCarbs(json.total_carbs != null ? Math.round(json.total_carbs) : null);
-      setAiState('success');
-    } catch (e) {
+    const [r] = await estimateMeals([{ id: 'meal', description: description.trim() }]);
+    if (!r.ok) {
       setAiState('error');
-      setAiError(e instanceof Error ? e.message : 'AI unavailable — try again or enter manually.');
+      setAiError(r.error);
+      return;
     }
+    const filled = { kcal: String(r.kcal), protein: r.protein, carbs: r.carbs };
+    if (!name.trim() || aiFilled) setName(r.title);
+    setKcal(filled.kcal);
+    setProtein(filled.protein);
+    setCarbs(filled.carbs);
+    setAiFilled(filled);
+    setAiState('success');
+  }
+
+  function buildEntry(): MealEntry {
+    const base = { category, time: time || '', notes, aiDescription: description.trim(), estimateError: undefined };
+    if (!hasNumbers) {
+      // Saved for later — AI fills kcal/macros (and the name, if blank) on "Estimate all"
+      return { ...base, name: name.trim(), kcal: 0, protein: null, carbs: null, estimateState: 'pending' };
+    }
+    const untouchedAi = !!aiFilled
+      && aiFilled.kcal === String(Math.round(Number(kcal)))
+      && aiFilled.protein === protein
+      && aiFilled.carbs === carbs;
+    return {
+      ...base,
+      name: name.trim() || description.trim(),
+      kcal: Math.round(Number(kcal)),
+      protein,
+      carbs,
+      estimateState: untouchedAi ? 'ai-triggered' : 'user-updated',
+    };
   }
 
   return (
@@ -918,9 +1042,15 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
           )}
         </button>
 
-        {/* AI error */}
+        {/* AI error / offline / detail hints */}
         {aiState === 'error' && (
           <div className="meal-ai-error">{aiError}</div>
+        )}
+        {!online && aiState !== 'error' && (
+          <div className="meal-ai-hint">Offline — save the description now and estimate later from Today.</div>
+        )}
+        {description.trim() && !descDetailed && !hasNumbers && (
+          <div className="meal-ai-hint">Add a bit more detail (at least {MIN_DESC_WORDS} words) so it can be estimated.</div>
         )}
 
         {/* Filled fields — name, kcal, protein */}
@@ -928,7 +1058,7 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
           <input
             className="input"
             type="text"
-            placeholder="Meal name…"
+            placeholder={hasNumbers ? 'Meal name…' : 'Meal name (optional — AI can fill it)…'}
             value={name}
             onChange={e => setName(e.target.value)}
           />
@@ -990,9 +1120,9 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
           <button
             className="btn primary btn-full"
             disabled={!canSave}
-            onClick={() => onSave({ name: name.trim(), category, kcal: Math.round(Number(kcal)), protein, carbs, time: time || '', notes, aiDescription: description.trim() })}
+            onClick={() => onSave(buildEntry())}
           >
-            {initialLog ? 'Save Changes' : 'Add Meal'}
+            {!hasNumbers && canSave ? 'Save · estimate later' : initialLog ? 'Save Changes' : 'Add Meal'}
           </button>
         </div>
       </div>
