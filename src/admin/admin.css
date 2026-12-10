@@ -330,3 +330,19 @@ fieldset.adm-field .adm-hint { width: 100%; }
   .adm-main { border-right: 0; border-bottom: 1px solid var(--line); }
   .adm-side { max-height: 55vh; }
 }
+
+/* Invites tab */
+.adm-body--single { grid-template-columns: minmax(0, 1fr); }
+.adm-invites { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 24px; align-items: start; }
+.adm-invites__form .adm-section { border-top: 0; padding-top: 0; }
+.adm-invite-state { font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
+.adm-invite-state--open { color: var(--accent); }
+.adm-invite-state--accepted { color: var(--fg); }
+.adm-invite-state--expired,
+.adm-invite-state--revoked,
+.adm-invite-state--declined { color: var(--fg-mute); }
+@media (max-width: 960px) {
+  .adm-invites { grid-template-columns: 1fr; }
+}
+.adm-body--single .adm-main { border-right: 0; overflow-y: auto; }
+.adm-invites { padding: 20px 24px 32px; }

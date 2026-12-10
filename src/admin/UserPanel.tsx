@@ -110,7 +110,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 // ─── Shared inputs ───────────────────────────────────────────────────────────
 
-function UntilField({ value, onChange, current, now }: {
+export function UntilField({ value, onChange, current, now }: {
   value: string;
   onChange: (v: string) => void;
   current: number | null;
@@ -134,7 +134,7 @@ function UntilField({ value, onChange, current, now }: {
   );
 }
 
-function ModulesField({ label, value, onChange, hint }: {
+export function ModulesField({ label, value, onChange, hint }: {
   label: string;
   value: Modules;
   onChange: (m: Modules) => void;
@@ -156,7 +156,7 @@ function ModulesField({ label, value, onChange, hint }: {
   );
 }
 
-function SeatField({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+export function SeatField({ value, onChange }: { value: number; onChange: (n: number) => void }) {
   return (
     <div className="adm-field">
       <label className="adm-label" htmlFor="adm-seats">Seat limit</label>

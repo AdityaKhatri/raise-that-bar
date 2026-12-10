@@ -9,6 +9,7 @@ import {
 } from './model';
 import type { AdminProfile, Filters } from './model';
 import { UserPanel } from './UserPanel';
+import { InvitesView } from './Invites';
 import { ModuleChips, StateBadge } from './Badges';
 import './admin.css';
 
@@ -21,6 +22,7 @@ export function Dashboard({ user }: { user: User }) {
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(() => Date.now());
   const [bulkResult, setBulkResult] = useState<{ text: string; failed: boolean } | null>(null);
+  const [view, setView] = useState<'users' | 'invites'>('users');
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), TICK_MS);
@@ -77,27 +79,36 @@ export function Dashboard({ user }: { user: User }) {
         </div>
       </header>
 
-      <div className="adm-body">
+      <div className={`adm-body ${view === 'invites' ? 'adm-body--single' : ''}`}>
         <main className="adm-main">
           <div className="adm-toolbar">
             <div className="adm-tabs" role="tablist">
               <button
                 role="tab"
-                aria-selected={filters.tab === 'pending'}
-                className={`adm-tab ${filters.tab === 'pending' ? 'is-on' : ''}`}
-                onClick={() => setFilter('tab', 'pending')}
+                aria-selected={view === 'users' && filters.tab === 'pending'}
+                className={`adm-tab ${view === 'users' && filters.tab === 'pending' ? 'is-on' : ''}`}
+                onClick={() => { setView('users'); setFilter('tab', 'pending'); }}
               >
                 Pending <span className="adm-count">{pendingCount}</span>
               </button>
               <button
                 role="tab"
-                aria-selected={filters.tab === 'all'}
-                className={`adm-tab ${filters.tab === 'all' ? 'is-on' : ''}`}
-                onClick={() => setFilter('tab', 'all')}
+                aria-selected={view === 'users' && filters.tab === 'all'}
+                className={`adm-tab ${view === 'users' && filters.tab === 'all' ? 'is-on' : ''}`}
+                onClick={() => { setView('users'); setFilter('tab', 'all'); }}
               >
                 All users <span className="adm-count">{profiles.length}</span>
               </button>
+              <button
+                role="tab"
+                aria-selected={view === 'invites'}
+                className={`adm-tab ${view === 'invites' ? 'is-on' : ''}`}
+                onClick={() => setView('invites')}
+              >
+                Invites
+              </button>
             </div>
+            {view === 'users' && (<>
 
             <div className="adm-filters">
               <input
@@ -141,8 +152,10 @@ export function Dashboard({ user }: { user: User }) {
                 Expiring in 14 days
               </label>
             </div>
+            </>)}
           </div>
 
+          {view === 'invites' ? <InvitesView profiles={profiles} now={now} /> : (<>
           {checkedProfiles.length > 0 && (
             <BulkExpiry
               profiles={checkedProfiles}
@@ -211,13 +224,16 @@ export function Dashboard({ user }: { user: User }) {
             )}
             {!loaded && <p className="adm-empty">Loading users…</p>}
           </div>
+          </>)}
         </main>
 
-        <aside className="adm-side">
-          {selected
-            ? <UserPanel key={selected.uid} p={selected} profiles={profiles} now={now} onSelect={setSelectedUid} />
-            : <p className="adm-empty">Select a user to approve or edit them.</p>}
-        </aside>
+        {view === 'users' && (
+          <aside className="adm-side">
+            {selected
+              ? <UserPanel key={selected.uid} p={selected} profiles={profiles} now={now} onSelect={setSelectedUid} />
+              : <p className="adm-empty">Select a user to approve or edit them.</p>}
+          </aside>
+        )}
       </div>
     </div>
   );
