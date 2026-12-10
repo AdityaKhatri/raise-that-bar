@@ -6,6 +6,7 @@ import type { AccessProfile, AccessState, Modules } from './types';
 // everything is on and writable. No Firebase import here: views use it.
 
 export interface AccountInfo {
+  uid: string;
   state: AccessState;
   canWrite: boolean;
   modules: Modules;

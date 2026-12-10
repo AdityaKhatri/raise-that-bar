@@ -85,9 +85,9 @@ export function AccountSync({ access, children }: Props) {
   }, [ready, canWrite, workout, nutrition]);
 
   const info = useMemo<AccountInfo>(() => ({
-    state, canWrite, modules: { workout, nutrition }, profile,
+    uid, state, canWrite, modules: { workout, nutrition }, profile,
     unsynced: status.unsynced, syncError: status.error,
-  }), [state, canWrite, workout, nutrition, profile, status.unsynced, status.error]);
+  }), [uid, state, canWrite, workout, nutrition, profile, status.unsynced, status.error]);
 
   if (failure && failure.uid === uid) {
     return <ErrorScreen message={failure.message} onRetry={() => window.location.reload()} />;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { getProfile, setProfile } from '../../db/profile';
 import { getAllBodyweight, putBodyweight } from '../../db/bodyweight';
 import { addCalorieGoal, getActiveGoalForDate } from '../../db/calorieGoalLog';
@@ -15,10 +15,14 @@ import type { BackupData } from '../../lib/sync';
 import { useAccount, useModules } from '../../access/accountContext';
 import './Profile.css';
 
+// Trainers only; loads Firebase, so it stays out of the main bundle.
+const TrainerInvites = lazy(() => import('../../access/TrainerInvites'));
+
 const TODAY = today();
 
 export function ProfileView() {
   const modules = useModules();
+  const account = useAccount();
   const [profile, setProfileState] = useState<ProfileRecord>({
     id: 'profile', name: '', dateOfBirth: null, heightCm: null,
     sex: null, activityLevel: null, unit: 'kg', goalWeight: null, updatedAt: 0,
@@ -329,6 +333,12 @@ export function ProfileView() {
             </>
           )}
         </section>}
+
+        {account?.profile?.role === 'trainer' && (
+          <Suspense fallback={null}>
+            <TrainerInvites uid={account.uid} profile={account.profile} canWrite={account.canWrite} />
+          </Suspense>
+        )}
 
         {/* ── Settings ── */}
         <SettingsSection />
