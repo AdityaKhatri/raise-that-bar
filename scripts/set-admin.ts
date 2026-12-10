@@ -1,6 +1,10 @@
 // Sets (or removes) the `admin: true` custom claim on one Firebase Auth user.
 // Run locally, never in CI (spec §3).
 //
+// NOTE: nothing checks this claim today. Admin rights come from `role: 'admin'`
+// and `status: 'active'` on the user's profile (ADR 0002). Kept for the planned
+// sync of claim from role (spec §8, open items).
+//
 //   npm run set-admin -- <uid> --key ./service-account.json
 //   npm run set-admin -- <uid> --revoke --key ./service-account.json
 //   GOOGLE_APPLICATION_CREDENTIALS=./service-account.json npm run set-admin -- <uid>

@@ -112,7 +112,7 @@ All use the Admin SDK and validate the caller.
 - `declineInvite({ inviteId, token })`.
 - `listMyInvites()`: fallback list of open invites whose `emailHint` matches the caller's verified email.
 
-**Admin** (`token.admin == true`)
+**Admin** (own profile has `role: 'admin'` and `status: 'active'`; see ADR 0002)
 - `adminInvite({ role: 'trainer' | 'personal', accessExpiresAt, modules | planModules, seatLimit?, emailHint? })`: returns the invite link.
 - `adminRevokeInvite({ inviteId })`
 - `adminApprove({ uid, role, expiresAt, modules | planModules, seatLimit? })`
@@ -133,7 +133,7 @@ All use the Admin SDK and validate the caller.
 **Trainee**
 - `leaveTrainer()`: same result as `trainerRemoveTrainee`.
 
-Admin bootstrap: `scripts/set-admin.ts` sets the `admin` custom claim for one uid using a service account. Run locally, never in CI.
+Admin bootstrap: sign in once, then in the Firestore console set `role: 'admin'` and `status: 'active'` on your `users/{uid}` doc. Rules, functions and the admin page read that profile, so the change applies at once (ADR 0002). `scripts/set-admin.ts` still sets the `admin` custom claim, but nothing checks the claim today (see open items).
 
 ## 4. Security rules outline
 
@@ -143,7 +143,11 @@ service cloud.firestore {
   match /databases/{db}/documents {
 
     function signedIn() { return request.auth != null; }
-    function isAdmin() { return signedIn() && request.auth.token.admin == true; }
+    function isAdmin() {
+      let me = /databases/$(db)/documents/users/$(request.auth.uid);
+      return signedIn() && exists(me)
+          && get(me).data.role == 'admin' && get(me).data.status == 'active';
+    }
     function profile(uid) { return get(/databases/$(db)/documents/users/$(uid)).data; }
 
     function trainerOk(p) {
@@ -390,3 +394,4 @@ Phases keep their original numbers; they are built in the order listed (reordere
 - Grace period for trainees (currently none; only personal users have 7 days).
 - Where nutrition logs live in IndexedDB today.
 - Check that the old `/iron-log/` GitHub Pages path still reaches legacy users after the repo rename.
+- TODO: sync the `admin` custom claim from the profile role (ADR 0002, option C). A Cloud Function trigger on `users/{uid}` would set or clear the claim when `role`/`status` change. Until then the claim may disagree with the role and must not be checked anywhere.
