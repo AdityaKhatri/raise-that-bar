@@ -1,6 +1,6 @@
 import { HttpsError } from 'firebase-functions/v2/https';
 import type { CallableRequest } from 'firebase-functions/v2/https';
-import { Timestamp } from 'firebase-admin/firestore';
+import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import type { Modules, ProfileStatus } from './types.js';
 
 // ─── Caller checks ───────────────────────────────────────────────────────────
@@ -19,10 +19,17 @@ export function requireVerifiedUser(req: CallableRequest<unknown>): {
   return { uid: req.auth.uid, email: token.email ?? '', name: (token.name as string | undefined) ?? '' };
 }
 
-/** Caller must carry the `admin: true` custom claim. */
-export function requireAdmin(req: CallableRequest<unknown>): string {
+/**
+ * Caller's own profile must have role 'admin' and status 'active' (spec §3,
+ * "Admin role"). The `admin` custom claim is not trusted on its own.
+ */
+export async function requireAdmin(req: CallableRequest<unknown>): Promise<string> {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
-  if (req.auth.token.admin !== true) throw new HttpsError('permission-denied', 'Admin only.');
+  const me = await getFirestore().doc(`users/${req.auth.uid}`).get();
+  const data = me.data();
+  if (!data || data.role !== 'admin' || data.status !== 'active') {
+    throw new HttpsError('permission-denied', 'Admin only.');
+  }
   return req.auth.uid;
 }
 

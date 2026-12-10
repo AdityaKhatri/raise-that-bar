@@ -25,11 +25,18 @@ let admin: AdminApp;
 const clientApps: FirebaseApp[] = [];
 let seq = 0;
 
-async function createUser(opts: { verified?: boolean; admin?: boolean } = {}) {
+async function createUser(opts: { verified?: boolean; admin?: boolean; adminClaimOnly?: boolean } = {}) {
   const email = `u${Date.now()}_${seq++}@example.com`;
   const password = 'password123';
   const user = await getAdminAuth(admin).createUser({ email, password, emailVerified: opts.verified ?? true, displayName: 'Test User' });
-  if (opts.admin) await getAdminAuth(admin).setCustomUserClaims(user.uid, { admin: true });
+  // Admin rights come from an active profile with role 'admin' (spec §3, "Admin role").
+  if (opts.admin) {
+    await getAdminDb(admin).collection('users').doc(user.uid).set({
+      email, displayName: 'Admin', role: 'admin', status: 'active', expiresAt: null,
+      modules: { workout: true, nutrition: true }, source: 'self-signup', createdAt: AdminTimestamp.now(),
+    });
+  }
+  if (opts.adminClaimOnly) await getAdminAuth(admin).setCustomUserClaims(user.uid, { admin: true });
   return { uid: user.uid, email, password };
 }
 
@@ -106,6 +113,13 @@ describe('adminApprove', () => {
     const u = await createUser();
     const c = await client(u);
     await c.call('requestAccess', { legacy: false });
+    await expectCode(c.call('adminApprove', { uid: u.uid, role: 'personal', expiresAt: Date.now() + DAY, modules: { workout: true, nutrition: true } }), 'permission-denied');
+  });
+
+  it('rejects a caller with only the admin custom claim', async () => {
+    const u = await createUser();
+    await (await client(u)).call('requestAccess', { legacy: false });
+    const c = await client(await createUser({ adminClaimOnly: true }));
     await expectCode(c.call('adminApprove', { uid: u.uid, role: 'personal', expiresAt: Date.now() + DAY, modules: { workout: true, nutrition: true } }), 'permission-denied');
   });
 

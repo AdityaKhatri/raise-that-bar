@@ -60,7 +60,7 @@ export const requestAccess = onCall(async req => {
 // Trainees are only created through acceptInvite (Phase 4).
 
 export const adminApprove = onCall(async req => {
-  const adminUid = requireAdmin(req);
+  const adminUid = await requireAdmin(req);
   const data = asObject(req.data);
   const uid = parseUid(data.uid);
   const role = data.role;
@@ -111,7 +111,7 @@ export const adminApprove = onCall(async req => {
 // trainer cascade onto the copies held on each of their trainees' profiles.
 
 export const adminUpdate = onCall(async req => {
-  requireAdmin(req);
+  await requireAdmin(req);
   const data = asObject(req.data);
   const uid = parseUid(data.uid);
   const ref = userRef(uid);
