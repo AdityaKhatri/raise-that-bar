@@ -35,3 +35,27 @@ export type ProfileJson = {
     : Profile[K] extends Timestamp | undefined ? number | undefined
     : Profile[K];
 };
+
+export type InviteRole = 'trainer' | 'trainee' | 'personal';
+export type InviteStatus = 'open' | 'accepted' | 'declined' | 'revoked';
+
+/** invites/{inviteId}: server-only (spec §2). The token itself is never stored. */
+export type Invite = {
+  tokenHash: string;                  // sha256(token), hex
+  status: InviteStatus;
+  role: InviteRole;
+  invitedBy: string;                  // admin or trainer uid
+  trainerId?: string;                 // trainee invites
+  modules: Modules;
+  planModules?: Modules;              // trainer invites
+  seatLimit?: number;                 // trainer invites
+  accessExpiresAt: Timestamp;         // subscription expiry granted on accept
+  linkExpiresAt: Timestamp;           // when the link stops working
+  emailHint?: string;
+  acceptedBy?: string;
+  acceptedEmail?: string;
+  acceptedAt?: Timestamp;
+  declinedAt?: Timestamp;
+  revokedAt?: Timestamp;
+  createdAt: Timestamp;
+};

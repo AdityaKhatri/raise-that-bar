@@ -8,6 +8,11 @@ import {
 import type { Profile, ProfileJson, Modules } from './types.js';
 
 const db = getFirestore();
+
+export {
+  adminInvite, trainerInvite, adminRevokeInvite, trainerRevokeInvite,
+  previewInvite, acceptInvite, declineInvite,
+} from './invites.js';
 const userRef = (uid: string) => db.collection('users').doc(uid);
 
 /** Trainee-only fields, cleared whenever a profile is (re)approved as personal or trainer. */
@@ -52,7 +57,7 @@ export const requestAccess = onCall(async req => {
 
 // ─── adminApprove ────────────────────────────────────────────────────────────
 // Turns a pending profile into an active personal user or trainer.
-// Trainees are only created through acceptInvite (Phase 4).
+// Trainees are only created through acceptInvite.
 
 export const adminApprove = onCall(async req => {
   const adminUid = await requireAdmin(req);
