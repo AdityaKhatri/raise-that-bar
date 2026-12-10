@@ -158,6 +158,7 @@ service cloud.firestore {
     // Can the owner of profile p write their own data right now?
     function canWrite(p) {
       return p.status == 'active' && (
+        p.role == 'admin' ||
         (p.role == 'personal' && request.time < p.expiresAt + duration.value(7, 'd')) ||
         (p.role == 'trainer'  && request.time < p.expiresAt) ||
         (p.role == 'trainee'  && request.time < p.expiresAt && trainerOk(p))
@@ -321,13 +322,14 @@ Store to collection mapping (doc id = the local key):
 | `bodyweight` | `date` | `bodyweight/{date}` | none |
 | `profile` (single record) | `"profile"` | `bodyProfile/profile` | none |
 | `nutritionLog` | `id` | `foodLogs/{id}` | nutrition |
-| `calorieGoalLog` | `id` | `targets/{id}` (adds `effectiveFrom`, `setBy`, `setByRole`) | nutrition |
+| `calorieGoalLog` | `id` | `targets/{id}` (adds `setBy`, `setByRole`, `updatedAt`; `date` is the effective date) | nutrition |
 
 - `plan` is the user's own day schedule; trainer-assigned `programs` come in Phase 7. `meta` (preferences, active session, sync state) is not synced.
 - **Push is write-through.** Every local put or delete also writes the matching doc. The Firestore SDK queues writes while offline.
 - **Deletes are tombstones**: `{ deleted: true, updatedAt }`, never a hard delete, so devices that were offline still learn about them.
 - **Pull** runs after sign-in and on live snapshots: a remote doc wins when its `updatedAt` is newer than the local record. A tombstone deletes the local record. A local record missing remotely is pushed.
 - **Rejected writes** (expired, module off, offline past the queue) are kept in an outbox in `meta` and shown as "not synced". They are retried when access allows writes again.
+- **Rules** (`firestore.rules`, tests in `tests/rules/data.test.ts`): every doc is validated on create and update (allowed fields, types, sizes; nested lists by length only). An update may not move `updatedAt` backwards (server-side LWW), and `updatedAt` may be at most one day ahead of server time. Hard deletes are denied. Admins write their own data like any active user. `programs`, `comments` and `measurements` stay denied until the features that write them (Phase 7).
 - **Read-only and module gating**: in read-only state the app blocks new writes at the data layer and explains why. Modules that are off are hidden from navigation and screens.
 
 ## 6. Legacy mode

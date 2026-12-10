@@ -10,8 +10,7 @@ import {
 import type { Firestore } from 'firebase/firestore';
 
 // Profile and invite rows of the test matrix in docs/spec/subscriptions.md §4a.
-// Data-subcollection rows land with the Phase 3 rules; here we only check
-// that subcollections are denied by default.
+// Data-subcollection rows are in data.test.ts.
 
 let env: RulesTestEnvironment;
 
@@ -185,8 +184,8 @@ describe('default deny', () => {
   it('pending user cannot write own data', async () => {
     await assertFails(setDoc(doc(db('bob'), 'users', 'bob', 'sessions', 's1'), { id: 's1', updatedAt: 1 }));
   });
-  it('active user cannot write data before Phase 3 rules exist', async () => {
-    await assertFails(setDoc(doc(db('alice'), 'users', 'alice', 'sessions', 's2'), { id: 's2', updatedAt: 1 }));
+  it('subcollections without rules are denied (programs)', async () => {
+    await assertFails(setDoc(doc(db('alice'), 'users', 'alice', 'programs', 'p1'), { assignedBy: null, updatedAt: 1 }));
   });
   it('unknown top-level collections are denied', async () => {
     await assertFails(getDoc(doc(db('alice'), 'anything', 'x')));

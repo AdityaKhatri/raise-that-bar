@@ -1,31 +1,392 @@
 rules_version = '2';
 
-// Phase 1: profiles and invites only. See docs/spec/subscriptions.md §4.
-// User data subcollections get their rules in Phase 3. Until then they are
-// denied, because there is no catch-all match.
+// Raise That Bar: profiles, invites and per-user data (docs/spec/subscriptions.md §2, §4, §4a).
+//
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users            Document ID: Firebase Auth uid
+//   Written only by Cloud Functions or in the console (role, status, expiresAt,
+//   modules, trainerId, planModules, targetsSetBy, ...). See spec §2.
+//   Clients never write it, so no client can change its own role or access.
+//
+// Collection: invites          Server-only. No client access.
+//
+// Per-user data: subcollections of users/{uid}. Mirrors the IndexedDB stores
+// (spec "FirestoreSync design"). Each doc id is the local key. Every live doc
+// carries updatedAt (number, epoch ms, required) for last-write-wins sync.
+// A deleted record is a tombstone: exactly { deleted: true, updatedAt }.
+// Docs are never hard-deleted by clients.
+//
+// sessions/{id}           (workout module)
+//   - id: string (required, == doc id, <= 100)
+//   - date: string (required, YYYY-MM-DD)
+//   - groups: list (required, <= 50) - nested groups/blocks/sets
+//   - updatedAt: number (required)
+//   - startedAt: number | finishedAt: number|null | durationMs: number|null (optional)
+//   - workoutId: string|null (<= 100), workoutName: string (<= 200) (optional)
+//   - unplanned: bool, notes: string (<= 5000), estimatedKcal: number|null (optional)
+//
+// workouts/{id}           (workout module)
+//   - id (== doc id), name: string (1..200), groups: list (<= 50), updatedAt (required)
+//   - notes: string (<= 5000), archived: bool (optional)
+//
+// plan/{date}             (workout module)
+//   - date (== doc id, YYYY-MM-DD), workouts: list (<= 20), updatedAt (required)
+//   - notes: string (<= 5000) (optional)
+//
+// exercises/{id}          (workout module; custom exercises only)
+//   - id (== doc id), name: string (1..200), source == 'custom', updatedAt (required)
+//   - muscleGroup: string (<= 50), secondaryMuscles: list (<= 20),
+//     equipment / category / defaultUnit: enums, videoUrl: string (<= 500)|null,
+//     archived: bool (optional)
+//
+// bodyweight/{date}       (always on; owner writes, trainer reads)
+//   - date (== doc id), weight: number (0..1000), unit: 'kg'|'lb', updatedAt (required)
+//   - notes: string (<= 1000) (optional)
+//
+// bodyProfile/profile     (always on; owner writes, trainer reads)
+//   - id == 'profile', updatedAt (required)
+//   - name: string (<= 100), dateOfBirth: YYYY-MM-DD|null, heightCm: number|null,
+//     sex: 'male'|'female'|null, activityLevel: number|null, unit: 'kg'|'lb',
+//     goalWeight: number|null (optional)
+//
+// foodLogs/{id}           (nutrition module)
+//   - id (== doc id), date, kcal: number (0..20000), estimateState: enum, updatedAt (required)
+//   - name (<= 200), category: enum, protein/carbs: number (0..5000), time (<= 5),
+//     notes (<= 2000), aiDescription (<= 2000), estimateError (<= 500),
+//     createdAt: string (<= 40) (optional)
+//
+// targets/{id}            (nutrition module; versioned calorie goals)
+//   - id (== doc id), date (effective from), targetCalories: number (0..20000),
+//     setBy == caller uid, setByRole == 'self', updatedAt (required)
+//   - calculatedMaintenance / weightAtTime: number|null, note: string (<= 1000) (optional)
+//   Trainer-set targets are written by trainerSetTargets (Admin SDK), never here.
+//
+// Not yet opened (denied by default): sessions/{id}/comments, programs,
+// measurements. They get rules with the features that write them (Phase 7).
+//
+// Limits of these rules:
+//   - Nested lists (session groups, plan workouts, secondary muscles) are
+//     checked for type and length only; rules cannot loop over their items.
+//     The 1 MiB document limit bounds the rest, and only the owner (and their
+//     trainer, read-only) ever sees the data.
+//   - updatedAt comes from the client clock. It may be at most 1 day ahead of
+//     server time, and an update may not move it backwards (server-side LWW).
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{db}/documents {
 
-    function signedIn() { return request.auth != null; }
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() { return request.auth != null; }
+    function isOwner(uid) { return isAuthenticated() && request.auth.uid == uid; }
+
+    function userPath(uid) { return /databases/$(db)/documents/users/$(uid); }
+    function profile(uid) { return get(userPath(uid)).data; }
+
     // Admin = the caller's own profile says role 'admin' and is active. Profiles
     // are written only by Cloud Functions or in the console, so a client can
     // never make itself admin. The `admin` custom claim is not trusted here
-    // (spec §3, "Admin role").
+    // (ADR 0002).
     function isAdmin() {
-      let me = /databases/$(db)/documents/users/$(request.auth.uid);
-      return signedIn() && exists(me)
-          && get(me).data.role == 'admin' && get(me).data.status == 'active';
+      return isAuthenticated() && exists(userPath(request.auth.uid))
+          && profile(request.auth.uid).role == 'admin'
+          && profile(request.auth.uid).status == 'active';
     }
-    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+
+    // ----- Access (mirrors src/access/computeAccess.ts) -----
+
+    function trainerOk(p) {
+      let t = profile(p.trainerId);
+      return t.status == 'active' && t.expiresAt is timestamp && request.time < t.expiresAt;
+    }
+
+    // Can the owner of profile p write their own data right now?
+    function canWrite(p) {
+      return p.status == 'active' && (
+        p.role == 'admin' ||
+        (p.role == 'personal' && p.expiresAt is timestamp
+            && request.time < p.expiresAt + duration.value(7, 'd')) ||
+        (p.role == 'trainer' && p.expiresAt is timestamp && request.time < p.expiresAt) ||
+        (p.role == 'trainee' && p.expiresAt is timestamp && request.time < p.expiresAt
+            && trainerOk(p))
+      );
+    }
+
+    // Module m is on for profile p (trainees: also on in the trainer's plan).
+    function moduleOn(p, m) {
+      return p.modules[m] == true
+          && (p.role != 'trainee' || profile(p.trainerId).planModules[m] == true);
+    }
+
+    // The owner may write their data now, with module m on ('' = always-on data).
+    function ownerCanWrite(uid, m) {
+      return isOwner(uid) && exists(userPath(uid))
+          && canWrite(profile(uid))
+          && (m == '' || moduleOn(profile(uid), m));
+    }
+
+    // The caller is the current, active trainer of user uid.
+    function isTrainerOf(uid) {
+      let p = profile(uid);
+      return isAuthenticated() && p.role == 'trainee' && p.trainerId == request.auth.uid
+          && profile(request.auth.uid).status == 'active';
+    }
+
+    // User data: owner and their current trainer only. Admin is deliberately excluded.
+    function canRead(uid) {
+      return isOwner(uid) || (isAuthenticated() && exists(userPath(uid)) && isTrainerOf(uid));
+    }
+
+    // ----- Validation helpers (d = request.resource.data) -----
+
+    function isDate(s) { return s is string && s.matches('^\\d{4}-\\d{2}-\\d{2}$'); }
+
+    function validUpdatedAt(d) {
+      return d.updatedAt is number && d.updatedAt >= 0
+          && d.updatedAt <= request.time.toMillis() + 86400000;
+    }
+
+    // Server-side last-write-wins: an update never moves updatedAt backwards.
+    function notOlder() {
+      return request.resource.data.updatedAt >= resource.data.updatedAt;
+    }
+
+    function isTombstone(d) {
+      return d.keys().hasOnly(['deleted', 'updatedAt']) && d.deleted == true && validUpdatedAt(d);
+    }
+
+    function str(d, f, max) { return d[f] is string && d[f].size() <= max; }
+    function optStr(d, f, max) { return !(f in d) || str(d, f, max); }
+    function optStrOrNull(d, f, max) { return !(f in d) || d[f] == null || str(d, f, max); }
+    function num(d, f, lo, hi) { return d[f] is number && d[f] >= lo && d[f] <= hi; }
+    function optNum(d, f, lo, hi) { return !(f in d) || num(d, f, lo, hi); }
+    function optNumOrNull(d, f, lo, hi) { return !(f in d) || d[f] == null || num(d, f, lo, hi); }
+    function optBool(d, f) { return !(f in d) || d[f] is bool; }
+    function optList(d, f, max) { return !(f in d) || (d[f] is list && d[f].size() <= max); }
+    function optIn(d, f, values) { return !(f in d) || d[f] in values; }
+
+    // ----- Domain validators (used on create AND update) -----
+
+    function isValidSession(d, id) {
+      return d.keys().hasOnly(['id', 'date', 'startedAt', 'finishedAt', 'durationMs', 'workoutId',
+                               'workoutName', 'unplanned', 'groups', 'notes', 'estimatedKcal', 'updatedAt'])
+          && d.keys().hasAll(['id', 'date', 'groups', 'updatedAt'])
+          && d.id == id && str(d, 'id', 100)
+          && isDate(d.date)
+          && d.groups is list && d.groups.size() <= 50
+          && validUpdatedAt(d)
+          && optNum(d, 'startedAt', 0, 9999999999999)
+          && optNumOrNull(d, 'finishedAt', 0, 9999999999999)
+          && optNumOrNull(d, 'durationMs', 0, 9999999999999)
+          && optStrOrNull(d, 'workoutId', 100)
+          && optStr(d, 'workoutName', 200)
+          && optBool(d, 'unplanned')
+          && optStr(d, 'notes', 5000)
+          && optNumOrNull(d, 'estimatedKcal', 0, 100000);
+    }
+
+    function isValidWorkout(d, id) {
+      return d.keys().hasOnly(['id', 'name', 'notes', 'groups', 'archived', 'updatedAt'])
+          && d.keys().hasAll(['id', 'name', 'groups', 'updatedAt'])
+          && d.id == id && str(d, 'id', 100)
+          && str(d, 'name', 200) && d.name.size() > 0
+          && d.groups is list && d.groups.size() <= 50
+          && validUpdatedAt(d)
+          && optStr(d, 'notes', 5000)
+          && optBool(d, 'archived');
+    }
+
+    function isValidPlanDay(d, date) {
+      return d.keys().hasOnly(['date', 'workouts', 'notes', 'updatedAt'])
+          && d.keys().hasAll(['date', 'workouts', 'updatedAt'])
+          && d.date == date && isDate(d.date)
+          && d.workouts is list && d.workouts.size() <= 20
+          && validUpdatedAt(d)
+          && optStr(d, 'notes', 5000);
+    }
+
+    function isValidExercise(d, id) {
+      return d.keys().hasOnly(['id', 'name', 'muscleGroup', 'secondaryMuscles', 'equipment', 'category',
+                               'videoUrl', 'defaultUnit', 'source', 'archived', 'updatedAt'])
+          && d.keys().hasAll(['id', 'name', 'source', 'updatedAt'])
+          && d.id == id && str(d, 'id', 100)
+          && str(d, 'name', 200) && d.name.size() > 0
+          && d.source == 'custom'
+          && validUpdatedAt(d)
+          && optStr(d, 'muscleGroup', 50)
+          && optList(d, 'secondaryMuscles', 20)
+          && optIn(d, 'equipment', ['bodyweight', 'barbell', 'dumbbell', 'cable', 'machine',
+                                    'kettlebell', 'band', 'other'])
+          && optIn(d, 'category', ['warmup', 'stretching', 'muscle', 'cardio', 'cooldown',
+                                   'yoga', 'meditation', 'breathing'])
+          && optStrOrNull(d, 'videoUrl', 500)
+          && optIn(d, 'defaultUnit', ['kg', 'lb', 'sec', 'min', null])
+          && optBool(d, 'archived');
+    }
+
+    function isValidBodyweight(d, date) {
+      return d.keys().hasOnly(['date', 'weight', 'unit', 'notes', 'updatedAt'])
+          && d.keys().hasAll(['date', 'weight', 'unit', 'updatedAt'])
+          && d.date == date && isDate(d.date)
+          && d.weight is number && d.weight > 0 && d.weight < 1000
+          && d.unit in ['kg', 'lb']
+          && validUpdatedAt(d)
+          && optStr(d, 'notes', 1000);
+    }
+
+    function isValidBodyProfile(d) {
+      return d.keys().hasOnly(['id', 'name', 'dateOfBirth', 'heightCm', 'sex', 'activityLevel',
+                               'unit', 'goalWeight', 'updatedAt'])
+          && d.keys().hasAll(['id', 'updatedAt'])
+          && d.id == 'profile'
+          && validUpdatedAt(d)
+          && optStr(d, 'name', 100)
+          && (!('dateOfBirth' in d) || d.dateOfBirth == null || isDate(d.dateOfBirth))
+          && optNumOrNull(d, 'heightCm', 0, 300)
+          && optIn(d, 'sex', ['male', 'female', null])
+          && optNumOrNull(d, 'activityLevel', 1, 3)
+          && optIn(d, 'unit', ['kg', 'lb'])
+          && optNumOrNull(d, 'goalWeight', 0, 1000);
+    }
+
+    function isValidFoodLog(d, id) {
+      return d.keys().hasOnly(['id', 'date', 'name', 'category', 'kcal', 'protein', 'carbs', 'time',
+                               'notes', 'aiDescription', 'estimateState', 'estimateError',
+                               'createdAt', 'updatedAt'])
+          && d.keys().hasAll(['id', 'date', 'kcal', 'estimateState', 'updatedAt'])
+          && d.id == id && str(d, 'id', 100)
+          && isDate(d.date)
+          && num(d, 'kcal', 0, 20000)
+          && d.estimateState in ['pending', 'ai-triggered', 'user-updated']
+          && validUpdatedAt(d)
+          && optStr(d, 'name', 200)
+          && optIn(d, 'category', ['breakfast', 'lunch', 'dinner', 'snack', 'misc'])
+          && optNum(d, 'protein', 0, 5000)
+          && optNum(d, 'carbs', 0, 5000)
+          && optStr(d, 'time', 5)
+          && optStr(d, 'notes', 2000)
+          && optStr(d, 'aiDescription', 2000)
+          && optStr(d, 'estimateError', 500)
+          && optStr(d, 'createdAt', 40);
+    }
+
+    function isValidOwnTarget(d, id) {
+      return d.keys().hasOnly(['id', 'date', 'targetCalories', 'calculatedMaintenance',
+                               'weightAtTime', 'note', 'setBy', 'setByRole', 'updatedAt'])
+          && d.keys().hasAll(['id', 'date', 'targetCalories', 'setBy', 'setByRole', 'updatedAt'])
+          && d.id == id && str(d, 'id', 100)
+          && isDate(d.date)
+          && num(d, 'targetCalories', 0, 20000)
+          && d.setBy == request.auth.uid
+          && d.setByRole == 'self'
+          && validUpdatedAt(d)
+          && optNumOrNull(d, 'calculatedMaintenance', 0, 20000)
+          && optNumOrNull(d, 'weightAtTime', 0, 1000)
+          && optStr(d, 'note', 1000);
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
 
     match /users/{uid} {
       // Owner, admin, or current trainer. Uses resource.data so a trainer can
       // list their trainees; the query must filter on both
       // role == 'trainee' and trainerId == <own uid>, or rules deny it.
       allow read: if isOwner(uid) || isAdmin()
-                  || (signedIn() && resource.data.role == 'trainee'
+                  || (isAuthenticated() && resource.data.role == 'trainee'
                       && resource.data.trainerId == request.auth.uid);
       allow write: if false;   // Cloud Functions only
+
+      // Each data collection: read by owner or current trainer; created and
+      // updated by the owner only while they may write (and the module is on);
+      // never hard-deleted from the client (deletes are tombstones).
+
+      match /sessions/{id} {
+        allow read: if canRead(uid);
+        allow create: if ownerCanWrite(uid, 'workout')
+                      && (isValidSession(request.resource.data, id) || isTombstone(request.resource.data));
+        allow update: if ownerCanWrite(uid, 'workout') && notOlder()
+                      && (isValidSession(request.resource.data, id) || isTombstone(request.resource.data));
+        allow delete: if false;
+      }
+
+      match /workouts/{id} {
+        allow read: if canRead(uid);
+        allow create: if ownerCanWrite(uid, 'workout')
+                      && (isValidWorkout(request.resource.data, id) || isTombstone(request.resource.data));
+        allow update: if ownerCanWrite(uid, 'workout') && notOlder()
+                      && (isValidWorkout(request.resource.data, id) || isTombstone(request.resource.data));
+        allow delete: if false;
+      }
+
+      match /plan/{date} {
+        allow read: if canRead(uid);
+        allow create: if ownerCanWrite(uid, 'workout')
+                      && (isValidPlanDay(request.resource.data, date) || isTombstone(request.resource.data));
+        allow update: if ownerCanWrite(uid, 'workout') && notOlder()
+                      && (isValidPlanDay(request.resource.data, date) || isTombstone(request.resource.data));
+        allow delete: if false;
+      }
+
+      match /exercises/{id} {
+        allow read: if canRead(uid);
+        allow create: if ownerCanWrite(uid, 'workout')
+                      && (isValidExercise(request.resource.data, id) || isTombstone(request.resource.data));
+        allow update: if ownerCanWrite(uid, 'workout') && notOlder()
+                      && (isValidExercise(request.resource.data, id) || isTombstone(request.resource.data));
+        allow delete: if false;
+      }
+
+      // Body data: owner writes, trainer reads only. No module gate.
+      match /bodyweight/{date} {
+        allow read: if canRead(uid);
+        allow create: if ownerCanWrite(uid, '')
+                      && (isValidBodyweight(request.resource.data, date) || isTombstone(request.resource.data));
+        allow update: if ownerCanWrite(uid, '') && notOlder()
+                      && (isValidBodyweight(request.resource.data, date) || isTombstone(request.resource.data));
+        allow delete: if false;
+      }
+
+      match /bodyProfile/{id} {
+        allow read: if canRead(uid);
+        allow create: if id == 'profile' && ownerCanWrite(uid, '')
+                      && isValidBodyProfile(request.resource.data);
+        allow update: if id == 'profile' && ownerCanWrite(uid, '') && notOlder()
+                      && isValidBodyProfile(request.resource.data);
+        allow delete: if false;
+      }
+
+      match /foodLogs/{id} {
+        allow read: if canRead(uid);
+        allow create: if ownerCanWrite(uid, 'nutrition')
+                      && (isValidFoodLog(request.resource.data, id) || isTombstone(request.resource.data));
+        allow update: if ownerCanWrite(uid, 'nutrition') && notOlder()
+                      && (isValidFoodLog(request.resource.data, id) || isTombstone(request.resource.data));
+        allow delete: if false;
+      }
+
+      // Versioned calorie targets. The owner writes only their own ('self')
+      // targets, and not at all once their trainer has taken targets over.
+      // A target the trainer set is never changed from the client.
+      match /targets/{id} {
+        allow read: if canRead(uid);
+        allow create: if ownerCanWrite(uid, 'nutrition')
+                      && profile(uid).get('targetsSetBy', 'self') != 'trainer'
+                      && (isValidOwnTarget(request.resource.data, id) || isTombstone(request.resource.data));
+        allow update: if ownerCanWrite(uid, 'nutrition') && notOlder()
+                      && profile(uid).get('targetsSetBy', 'self') != 'trainer'
+                      && resource.data.get('setByRole', 'self') == 'self'
+                      && (isValidOwnTarget(request.resource.data, id) || isTombstone(request.resource.data));
+        allow delete: if false;
+      }
     }
 
     match /invites/{inviteId} {
