@@ -3,6 +3,7 @@ import type { ComponentType, ReactNode } from 'react';
 import { hideSplash } from '../lib/splash';
 import { resolveMode, LEGACY_MODE_ENABLED, FIREBASE_CONFIGURED } from './mode';
 import type { AppMode } from './mode';
+import { clearPendingInvite, getPendingInvite } from '../lib/invite';
 
 /** Shown if the gate chunk can't be fetched (e.g. first account-mode launch while offline). */
 function GateLoadError() {
@@ -38,11 +39,39 @@ export function ModeGate({ children }: { children: ReactNode }) {
   if (mode === null) return null; // splash stays up
 
   const gated = FIREBASE_CONFIGURED && (mode === 'account' || !LEGACY_MODE_ENABLED);
-  if (!gated) return <>{children}</>;
+  if (!gated) return <>{children}<LegacyInviteNotice /></>;
 
   return (
     <Suspense fallback={null}>
       <AuthGate legacy={mode === 'legacy'}>{children}</AuthGate>
     </Suspense>
+  );
+}
+
+/**
+ * An invite opened on an install that runs without an account (legacy mode).
+ * Accepting needs this device's data moved to an account, which comes with
+ * the legacy migration (spec §7, Phase 8), so the invite is only explained.
+ */
+function LegacyInviteNotice() {
+  const [shown, setShown] = useState(() => FIREBASE_CONFIGURED && getPendingInvite() !== null);
+  if (!shown) return null;
+  return (
+    <div role="status" style={{
+      position: 'fixed', left: 12, right: 12, top: 'calc(var(--safe-top, 0px) + 8px)', zIndex: 450,
+      display: 'flex', gap: 10, alignItems: 'flex-start', padding: '10px 12px', borderRadius: 10,
+      background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--fg)',
+      fontFamily: 'var(--body)', fontSize: 13, lineHeight: 1.4, boxShadow: '0 6px 20px rgba(0,0,0,0.25)',
+    }}>
+      <span style={{ flex: 1 }}>
+        You opened an invite, but this device uses the app without an account. Open the link in a browser
+        where you haven't used the app yet to accept it. Moving this device's data to an account is coming soon.
+      </span>
+      <button
+        aria-label="Dismiss"
+        onClick={() => { clearPendingInvite(); setShown(false); }}
+        style={{ background: 'none', border: 'none', color: 'var(--fg-dim)', fontSize: 18, cursor: 'pointer' }}
+      >×</button>
+    </div>
   );
 }

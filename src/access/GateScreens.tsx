@@ -4,7 +4,7 @@ import { LogoFull } from '../components/Logo/Logo';
 import { signInWithGoogle, signOut } from './auth';
 import './AuthGate.css';
 
-function Shell({ children }: { children: ReactNode }) {
+export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="gate-root">
       <div className="gate-step">
@@ -18,7 +18,7 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-function SignOutButton() {
+export function SignOutButton() {
   const [busy, setBusy] = useState(false);
   return (
     <button
@@ -62,7 +62,7 @@ function LockIcon() {
 
 // ─── Screens ─────────────────────────────────────────────────────────────────
 
-export function SignInScreen({ redirectError }: { redirectError: string | null }) {
+export function SignInScreen({ redirectError, invited = false }: { redirectError: string | null; invited?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const shownError = busy ? null : error ?? redirectError;
@@ -85,7 +85,11 @@ export function SignInScreen({ redirectError }: { redirectError: string | null }
         {busy ? <span className="gate-spinner" aria-label="Signing in" /> : <GoogleIcon />}
         Continue with Google
       </button>
-      <p className="gate-note">New accounts are reviewed before they can log workouts.</p>
+      <p className="gate-note">
+        {invited
+          ? 'You have an invite. Sign in with Google to see it and accept.'
+          : 'New accounts are reviewed before they can log workouts.'}
+      </p>
       {shownError && <div className="gate-error" role="alert">{shownError}</div>}
     </Shell>
   );

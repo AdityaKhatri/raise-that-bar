@@ -8,6 +8,8 @@ import {
   SignInScreen, PendingScreen, DisabledScreen, LoadingScreen, ErrorScreen,
 } from './GateScreens';
 import { AccountSync } from './AccountSync';
+import { InviteScreen } from './InviteScreen';
+import { getPendingInvite } from '../lib/invite';
 
 interface Props {
   /** True when a legacy install is going through the claim flow (requestAccess source). */
@@ -28,6 +30,8 @@ export default function AuthGate({ legacy, children }: Props) {
   const [redirectError, setRedirectError] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<{ uid: string; message: string } | null>(null);
   const requestedFor = useRef<string | null>(null);
+  // An invite link opened on this device (stored by main.tsx), until it is used or dropped.
+  const [invite, setInvite] = useState(getPendingInvite);
 
   const uid = access.user?.uid ?? null;
   const authReady = access.user !== undefined;
@@ -42,13 +46,14 @@ export default function AuthGate({ legacy, children }: Props) {
 
   // First sign-in: the server confirmed there is no profile, so create the pending one.
   useEffect(() => {
-    if (!uid || !access.profileMissing || requestedFor.current === uid) return;
+    // With an invite waiting, accepting it creates the profile instead.
+    if (!uid || invite || !access.profileMissing || requestedFor.current === uid) return;
     requestedFor.current = uid;
     requestAccess(legacy)
       .catch((e: Error) => setRequestError({ uid, message: e.message }))
       // Only guards against duplicate calls in flight; if the profile goes missing again later, ask again.
       .finally(() => { requestedFor.current = null; });
-  }, [uid, access.profileMissing, legacy]);
+  }, [uid, invite, access.profileMissing, legacy]);
 
   function retryRequest() {
     if (!uid) return;
@@ -58,9 +63,15 @@ export default function AuthGate({ legacy, children }: Props) {
 
   if (!authReady) return null; // splash stays up while Firebase restores the session
 
-  if (access.state === 'signed-out') return <SignInScreen redirectError={redirectError} />;
+  if (access.state === 'signed-out') return <SignInScreen redirectError={redirectError} invited={!!invite} />;
 
   if (access.error) return <ErrorScreen message={access.error} onRetry={() => window.location.reload()} />;
+
+  if (invite) {
+    return (
+      <InviteScreen invite={invite} email={access.user?.email} profile={access.profile} onDone={() => setInvite(null)} />
+    );
+  }
 
   const currentRequestError = requestError && requestError.uid === uid ? requestError.message : null;
   if (!access.profile && currentRequestError) {
