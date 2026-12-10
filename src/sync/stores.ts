@@ -1,0 +1,172 @@
+// IndexedDB store <-> Firestore collection mapping for account-mode sync
+// (docs/spec/subscriptions.md, "FirestoreSync design"). Pure: no Firebase or
+// IndexedDB imports, so it is unit-tested and shared by the engine and the
+// write guard. The field lists mirror the validators in firestore.rules.
+
+import type { Modules } from '../access/types';
+
+export type SyncedStore =
+  | 'sessions' | 'workouts' | 'plan' | 'exercises'
+  | 'bodyweight' | 'profile' | 'nutritionLog' | 'calorieGoalLog';
+
+type Rec = Record<string, unknown>;
+
+export interface StoreSpec {
+  store: SyncedStore;
+  /** Subcollection of users/{uid}. */
+  collection: string;
+  /** IndexedDB keyPath; its value is the Firestore doc id. */
+  keyPath: 'id' | 'date';
+  /** null = always on (body data). */
+  module: keyof Modules | null;
+  /** Fields copied to Firestore. Anything else stays local. */
+  fields: readonly string[];
+  /** Whether a local record syncs at all. */
+  include?: (r: Rec) => boolean;
+  /** Fills fields the rules require that older local records may lack. */
+  normalize?: (r: Rec, uid: string) => Rec;
+}
+
+const TS_IN_ID = /_(\d{12,})$/;
+
+export const STORE_SPECS: readonly StoreSpec[] = [
+  {
+    store: 'sessions', collection: 'sessions', keyPath: 'id', module: 'workout',
+    fields: ['id', 'date', 'startedAt', 'finishedAt', 'durationMs', 'workoutId', 'workoutName',
+      'unplanned', 'groups', 'notes', 'estimatedKcal', 'updatedAt'],
+  },
+  {
+    store: 'workouts', collection: 'workouts', keyPath: 'id', module: 'workout',
+    fields: ['id', 'name', 'notes', 'groups', 'archived', 'updatedAt'],
+  },
+  {
+    store: 'plan', collection: 'plan', keyPath: 'date', module: 'workout',
+    fields: ['date', 'workouts', 'notes', 'updatedAt'],
+  },
+  {
+    // The shared library comes from library.csv on every device; only custom exercises sync.
+    store: 'exercises', collection: 'exercises', keyPath: 'id', module: 'workout',
+    fields: ['id', 'name', 'muscleGroup', 'secondaryMuscles', 'equipment', 'category',
+      'videoUrl', 'defaultUnit', 'source', 'archived', 'updatedAt'],
+    include: r => r.source === 'custom',
+  },
+  {
+    store: 'bodyweight', collection: 'bodyweight', keyPath: 'date', module: null,
+    fields: ['date', 'weight', 'unit', 'notes', 'updatedAt'],
+  },
+  {
+    store: 'profile', collection: 'bodyProfile', keyPath: 'id', module: null,
+    fields: ['id', 'name', 'dateOfBirth', 'heightCm', 'sex', 'activityLevel', 'unit', 'goalWeight', 'updatedAt'],
+  },
+  {
+    store: 'nutritionLog', collection: 'foodLogs', keyPath: 'id', module: 'nutrition',
+    fields: ['id', 'date', 'name', 'category', 'kcal', 'protein', 'carbs', 'time', 'notes',
+      'aiDescription', 'estimateState', 'estimateError', 'createdAt', 'updatedAt'],
+    // Same backfill as src/db/nutritionLog.ts applies when reading.
+    normalize: r => ({
+      ...r,
+      category: r.category ?? 'misc',
+      estimateState: r.estimateState ?? 'user-updated',
+      updatedAt: r.updatedAt ?? (Date.parse(String(r.createdAt)) || 0),
+    }),
+  },
+  {
+    // Calorie goals are append-only locally and had no updatedAt; the id carries
+    // the creation time ('cg_<ms>'). Trainer-set targets keep their own setBy.
+    store: 'calorieGoalLog', collection: 'targets', keyPath: 'id', module: 'nutrition',
+    fields: ['id', 'date', 'targetCalories', 'calculatedMaintenance', 'weightAtTime', 'note',
+      'setBy', 'setByRole', 'updatedAt'],
+    normalize: (r, uid) => ({
+      ...r,
+      setBy: r.setBy ?? uid,
+      setByRole: r.setByRole ?? 'self',
+      updatedAt: r.updatedAt ?? Number(TS_IN_ID.exec(String(r.id))?.[1] ?? 0),
+    }),
+  },
+];
+
+const BY_STORE = new Map(STORE_SPECS.map(s => [s.store, s]));
+const BY_COLLECTION = new Map(STORE_SPECS.map(s => [s.collection, s]));
+
+export function specFor(store: string): StoreSpec | undefined {
+  return BY_STORE.get(store as SyncedStore);
+}
+
+export function specForCollection(collection: string): StoreSpec | undefined {
+  return BY_COLLECTION.get(collection);
+}
+
+export function keyOf(spec: StoreSpec, r: Rec): string {
+  return String(r[spec.keyPath]);
+}
+
+export function updatedAtOf(r: Rec | undefined | null): number {
+  const v = r?.updatedAt;
+  return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+}
+
+export function syncs(spec: StoreSpec, r: Rec): boolean {
+  return spec.include ? spec.include(r) : true;
+}
+
+/**
+ * The Firestore doc for a local record: normalized, only the synced fields,
+ * no undefined values (Firestore rejects them).
+ */
+export function toDoc(spec: StoreSpec, r: Rec, uid: string): Rec {
+  const n = spec.normalize ? spec.normalize(r, uid) : r;
+  const out: Rec = {};
+  for (const f of spec.fields) {
+    if (n[f] !== undefined) out[f] = n[f];
+  }
+  // Plain JSON data only (drops nested undefined, copies nested arrays).
+  return JSON.parse(JSON.stringify(out)) as Rec;
+}
+
+export type Tombstone = { deleted: true; updatedAt: number };
+
+export function tombstone(updatedAt: number): Tombstone {
+  return { deleted: true, updatedAt };
+}
+
+export function isTombstone(d: Rec): boolean {
+  return d.deleted === true;
+}
+
+/** The local record for a remote doc (the doc is the record; the key comes from the doc id). */
+export function fromDoc(spec: StoreSpec, id: string, d: Rec): Rec {
+  return { ...d, [spec.keyPath]: id };
+}
+
+export type Decision = 'pull' | 'push' | 'delete-local' | 'none';
+
+/**
+ * Last-write-wins between a local record and the remote doc (either may be missing).
+ * Ties keep what is there: equal updatedAt means the same write.
+ */
+export function decide(local: Rec | undefined, remote: Rec | undefined): Decision {
+  if (!remote) return local ? 'push' : 'none';
+  const r = updatedAtOf(remote);
+  if (isTombstone(remote)) {
+    if (!local) return 'none';
+    return updatedAtOf(local) > r ? 'push' : 'delete-local';
+  }
+  if (!local) return 'pull';
+  const l = updatedAtOf(local);
+  if (r > l) return 'pull';
+  if (l > r) return 'push';
+  return 'none';
+}
+
+/** Why a write to this store is blocked right now, or null if it is allowed. */
+export function writeBlockReason(
+  spec: StoreSpec | undefined,
+  access: { canWrite: boolean; modules: Modules },
+): string | null {
+  if (!spec) return null;
+  if (!access.canWrite) return 'Your access is read-only, so changes are not saved.';
+  if (spec.module && !access.modules[spec.module]) {
+    return `The ${spec.module} module is turned off for your account.`;
+  }
+  return null;
+}
