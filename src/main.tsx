@@ -7,6 +7,10 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+// Keep an invite link (#invite=…) before anything else reads the URL.
+import { captureInviteFromUrl } from './lib/invite';
+captureInviteFromUrl();
+
 // Apply saved theme before first render (avoids flash)
 import { applyTheme, listenForSystemThemeChange } from './lib/theme';
 applyTheme();
