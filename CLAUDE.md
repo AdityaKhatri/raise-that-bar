@@ -69,11 +69,13 @@ Proxy contract: `POST <PROXY_URL>` with `{ "prompt": string }` → raw Gemini AP
 
 ### Accounts & subscriptions (Firebase)
 
-Decided in `docs/adr/0001-firebase-multi-tenant-subscriptions.md`; implementation reference is `docs/spec/subscriptions.md` (build order in its §7). **Phase 1 (foundation) is built**; later phases are not.
+Decided in `docs/adr/0001-firebase-multi-tenant-subscriptions.md`; implementation reference is `docs/spec/subscriptions.md` (build order in its §7). **Phases 1 (foundation), 5 (admin view, without invite links) and 3 (Firestore sync) are built**; the rest are not.
 
 - `meta.mode` (`'legacy' | 'account'`) is set once per install by `src/access/mode.ts`. Existing data → `legacy` (the app exactly as before, no Firebase loaded). Empty install → `account` (sign-in gate). With no `VITE_FIREBASE_*` config the app stays legacy and saves no mode.
 - `src/access/ModeGate.tsx` wraps the app in `main.tsx`; the account gate (`AuthGate.tsx`, Firebase SDK) is lazy-loaded.
 - `src/access/computeAccess.ts` is the pure client mirror of the rules; `useAccess()` subscribes to `users/{uid}`.
+- Account-mode sync: `src/access/AccountSync.tsx` runs `src/sync/firestoreSync.ts` for the signed-in user. `src/sync/stores.ts` maps stores to `users/{uid}/…` collections and mirrors the rules' field lists: add a field there and in `firestore.rules` together. Every write must go through `idbPut` / `idbPutMany` / `idbDelete` in `src/db/connection.ts` so it syncs and passes the write guard (`src/db/changes.ts`); the `*Quiet` variants are for the sync engine only.
+- Views read `useModules()` / `useCanWrite()` from `src/access/accountContext.ts` (all on in legacy mode) to hide modules that are off and write actions when read-only. Data hooks reload on remote changes via `useDataChanged`.
 - Profiles are written only by Cloud Functions (`functions/`); clients never write `users/{uid}` (`firestore.rules`).
 - Admin view: separate page at `/admin/` (`admin/index.html` → `src/admin/`), a second Vite input. Needs `role: 'admin'` and `status: 'active'` on the caller's `users/{uid}` profile (ADR 0002; the `admin` custom claim is kept but unused). Memory-only Firestore cache, no service worker caching (`public/sw.js` skips `/admin`).
 - Firebase project `raise-that-bar` (`.firebaserc`): Firestore `(default)` Standard in `eur3`, Cloud Functions in `europe-west1`. Local web config lives in the gitignored `.env.local`; CI reads it from GitHub repo variables.

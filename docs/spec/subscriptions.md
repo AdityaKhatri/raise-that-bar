@@ -330,6 +330,9 @@ Store to collection mapping (doc id = the local key):
 - **Pull** runs after sign-in and on live snapshots: a remote doc wins when its `updatedAt` is newer than the local record. A tombstone deletes the local record. A local record missing remotely is pushed.
 - **Rejected writes** (expired, module off, offline past the queue) are kept in an outbox in `meta` and shown as "not synced". They are retried when access allows writes again.
 - **Rules** (`firestore.rules`, tests in `tests/rules/data.test.ts`): every doc is validated on create and update (allowed fields, types, sizes; nested lists by length only). An update may not move `updatedAt` backwards (server-side LWW), and `updatedAt` may be at most one day ahead of server time. Hard deletes are denied. Admins write their own data like any active user. `programs`, `comments` and `measurements` stay denied until the features that write them (Phase 7).
+- **One account per install.** The install remembers which uid its data belongs to (`meta.syncUid`). When a different account signs in, the synced stores (and the custom exercises) are cleared first, so one account's data is never pushed into another.
+- **First launch** waits for the first server snapshot (up to 8 s, not at all when offline) before showing the app, and skips onboarding when the account already has data.
+- **Live updates** reach views through the data hooks (`useDataChanged`); views that load data directly pick changes up the next time they open.
 - **Read-only and module gating**: in read-only state the app blocks new writes at the data layer and explains why. Modules that are off are hidden from navigation and screens.
 
 ## 6. Legacy mode
@@ -378,7 +381,7 @@ Phases keep their original numbers; they are built in the order listed (reordere
 
 - **Phase 1.** Foundation: Firebase project, Google sign-in, `requestAccess`, profile doc, `computeAccess`, pending screen, mode detection, rules for `users` and `invites`. **Done.**
 - **Phase 5.** Admin view (separate entry): pending list, approve, expiry, plan modules, seat limits. Invite links are added once Phase 4 exists. **Done** (without invite links).
-- **Phase 3.** `FirestoreSync`, data rules, read-only and module gating in the UI. Built as its own path for account mode; the Drive code stays as it is (legacy installs only).
+- **Phase 3.** `FirestoreSync`, data rules, read-only and module gating in the UI. Built as its own path for account mode; the Drive code stays as it is (legacy installs only). **Done.**
 - **Phase 4.** Invites: token links, `previewInvite`, `acceptInvite`, accept screen, QR display. Adds invite links to the admin view.
 - **Phase 10.** Desktop layout: the main app uses the width of a laptop or desktop screen (navigation and content laid out for wide screens) instead of a stretched phone layout. Mobile stays as it is. Comes before Phase 6 so the trainer workspace is built into it.
 - **Phase 6.** Trainer client view, read side: client list, per-client training and nutrition charts, overview.
