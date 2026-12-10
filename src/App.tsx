@@ -21,6 +21,7 @@ import {
 import type { SharePayload, ImportPreview } from './lib/share';
 import { ImportSheet } from './components/ImportSheet/ImportSheet';
 import type { ViewId } from './types';
+import { isViewVisible, useModules } from './access/accountContext';
 
 // ─── More Sheet ───────────────────────────────────────────────────────────────
 
@@ -71,6 +72,7 @@ const MORE_ITEMS: { id: ViewId; label: string; icon: React.ReactNode }[] = [
 ];
 
 function MoreSheet({ onClose, onNavigate }: { onClose: () => void; onNavigate: (v: ViewId) => void }) {
+  const modules = useModules();
   return (
     <div
       style={{
@@ -97,7 +99,7 @@ function MoreSheet({ onClose, onNavigate }: { onClose: () => void; onNavigate: (
           <div style={{ width: 36, height: 4, borderRadius: 2, background: 'var(--line-2)' }} />
         </div>
 
-        {MORE_ITEMS.map(item => (
+        {MORE_ITEMS.filter(item => isViewVisible(item.id, modules)).map(item => (
           <button
             key={item.id}
             onClick={() => onNavigate(item.id)}
@@ -174,7 +176,10 @@ function useUpdatePrompt() {
 export function App() {
   const { updateAvailable, applyUpdate } = useUpdatePrompt();
   const [onboardingDone, setOnboardingDoneState] = useState<boolean | null>(null);
-  const [view, setView] = useState<ViewId>('today');
+  const [requestedView, setView] = useState<ViewId>('today');
+  const modules = useModules();
+  // A module turned off while its view is open falls back to Today.
+  const view: ViewId = isViewVisible(requestedView, modules) ? requestedView : 'today';
   const [moreOpen, setMoreOpen] = useState(false);
   const [importState, setImportState] = useState<{
     payload: SharePayload;

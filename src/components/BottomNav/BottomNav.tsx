@@ -1,5 +1,6 @@
 import './BottomNav.css';
 import type { ViewId } from '../../types';
+import { isViewVisible, useModules } from '../../access/accountContext';
 
 const PRIMARY_TABS: { id: ViewId; label: string; icon: React.ReactNode }[] = [
   {
@@ -49,10 +50,11 @@ interface BottomNavProps {
 
 export function BottomNav({ current, onChange, onMore }: BottomNavProps) {
   const moreActive = MORE_VIEWS.includes(current);
+  const modules = useModules();
 
   return (
     <nav className="botnav">
-      {PRIMARY_TABS.map(item => (
+      {PRIMARY_TABS.filter(t => isViewVisible(t.id, modules)).map(item => (
         <button
           key={item.id}
           className={`tab${current === item.id ? ' active' : ''}`}

@@ -29,6 +29,7 @@ import { BodySvg } from '../Analyze/BodySvg';
 import { useSyncContext } from '../../context/SyncContext';
 import { useOnline } from '../../hooks/useOnline';
 import type { Session, SessionGroup, SessionBlock, SessionSet, Workout, Exercise, NutritionLog, CalorieGoalLog, MealCategory, EstimateState } from '../../types';
+import { useCanWrite, useModules } from '../../access/accountContext';
 import './Today.css';
 
 const TODAY = today();
@@ -105,6 +106,8 @@ function templateToSessionGroups(workout: Workout, exerciseMap: Map<string, Exer
 export function TodayView() {
   const { session, paused, startSession, resumeSession, unpauseSession } = useActiveSession();
   const { account, syncing, lastSync, syncNow } = useSyncContext();
+  const modules = useModules();
+  const canWrite = useCanWrite();
   const [selectedNutritionDate, setSelectedNutritionDate] = useState(TODAY);
   const { day } = usePlanDay(selectedNutritionDate);
   // All finished sessions for the selected date, keyed by session id
@@ -356,7 +359,7 @@ export function TodayView() {
         <DateNav date={selectedNutritionDate} onChange={setSelectedNutritionDate} />
 
         {/* Workouts / Movement */}
-        {(() => {
+        {modules.workout && (() => {
           const allSessions = Array.from(doneSessions.values());
           const plannedWorkoutIds = new Set(day?.workouts.map(pw => pw.workoutId) ?? []);
           const unplannedSessions = allSessions.filter(
@@ -377,7 +380,7 @@ export function TodayView() {
                     return totalBurned > 0 ? <span className="nutrition-burned-pill">{`−${totalBurned}`} kcal</span> : null;
                   })()}
                 </div>
-                {!pausedSession && (
+                {!pausedSession && canWrite && (
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button className="btn outline btn-sm" onClick={() => setShowWorkoutPicker(true)}>
                       <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -451,7 +454,7 @@ export function TodayView() {
         })()}
 
         {/* Nutrition */}
-        <NutritionSection
+        {modules.nutrition && <NutritionSection
           logs={nutritionLogs}
           goal={calorieGoal}
           proteinGoalG={proteinGoalG}
@@ -467,7 +470,7 @@ export function TodayView() {
             setNutritionLogs(prev => prev.filter(l => l.id !== id));
             bumpNutrition();
           }}
-        />
+        />}
       </div>
 
       <WorkoutPickerModal

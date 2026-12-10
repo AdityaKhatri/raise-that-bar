@@ -7,6 +7,8 @@ import { getAllCalorieGoals } from '../../db/calorieGoalLog';
 import { getAllExercises } from '../../db/exercises';
 import { getProfile } from '../../db/profile';
 import type { Session, Bodyweight, NutritionLog, CalorieGoalLog, Exercise } from '../../types';
+import { useModules } from '../../access/accountContext';
+import type { Modules } from '../../access/types';
 import './Progress.css';
 
 interface Props {
@@ -671,15 +673,18 @@ function NutritionTab({ logs, goals, unit }: {
 
 type Tab = 'training' | 'records' | 'body' | 'nutrition';
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'training', label: 'Training' },
-  { id: 'records', label: 'Records' },
-  { id: 'body', label: 'Body' },
-  { id: 'nutrition', label: 'Nutrition' },
+const TABS: { id: Tab; label: string; module: keyof Modules | null }[] = [
+  { id: 'training', label: 'Training', module: 'workout' },
+  { id: 'records', label: 'Records', module: 'workout' },
+  { id: 'body', label: 'Body', module: null },
+  { id: 'nutrition', label: 'Nutrition', module: 'nutrition' },
 ];
 
 export function ProgressView({ onBack }: Props) {
-  const [tab, setTab] = useState<Tab>('training');
+  const modules = useModules();
+  const tabs = TABS.filter(t => !t.module || modules[t.module]);
+  const [requestedTab, setTab] = useState<Tab>(tabs[0].id);
+  const tab = tabs.some(t => t.id === requestedTab) ? requestedTab : tabs[0].id;
   const [sessions, setSessions] = useState<Session[]>([]);
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [bodyweight, setBodyweight] = useState<Bodyweight[]>([]);
@@ -713,7 +718,7 @@ export function ProgressView({ onBack }: Props) {
 
       {/* Tab bar */}
       <div className="prog-tabbar">
-        {TABS.map(t => (
+        {tabs.map(t => (
           <button
             key={t.id}
             className={`prog-tab${tab === t.id ? ' active' : ''}`}

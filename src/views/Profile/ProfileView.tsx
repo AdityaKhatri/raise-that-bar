@@ -12,11 +12,13 @@ import { exportToBackup, mergeFromBackup } from '../../lib/sync';
 import { getDb } from '../../db/connection';
 import type { ProfileRecord, Bodyweight, CalorieGoalLog } from '../../types';
 import type { BackupData } from '../../lib/sync';
+import { useModules } from '../../access/accountContext';
 import './Profile.css';
 
 const TODAY = today();
 
 export function ProfileView() {
+  const modules = useModules();
   const [profile, setProfileState] = useState<ProfileRecord>({
     id: 'profile', name: '', dateOfBirth: null, heightCm: null,
     sex: null, activityLevel: null, unit: 'kg', goalWeight: null, updatedAt: 0,
@@ -217,7 +219,7 @@ export function ProfileView() {
         </section>
 
         {/* ── Calorie Goal ── */}
-        <section className="profile-section">
+        {modules.nutrition && <section className="profile-section">
           <div className="profile-section-label">Calorie Goal</div>
 
           {!canShowCalorieSection ? (
@@ -326,7 +328,7 @@ export function ProfileView() {
               )}
             </>
           )}
-        </section>
+        </section>}
 
         {/* ── Settings ── */}
         <SettingsSection />
@@ -581,3 +583,4 @@ function ProfileField({ label, children, last }: { label: string; children: Reac
     </div>
   );
 }
+
