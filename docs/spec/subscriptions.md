@@ -40,7 +40,7 @@ type Profile = {
 };
 ```
 
-### `invites/{inviteId}` (server-only, no client access)
+### `invites/{inviteId}` (server-written; readable by its inviter and admins)
 
 Invites are **link-based and bound to a token**, not to an email. Any Google account that opens the link and signs in can accept it.
 
@@ -48,8 +48,8 @@ Invites are **link-based and bound to a token**, not to an email. Any Google acc
 - `token`: 32 random bytes, base64url. Only its SHA-256 hash is stored. The plain token exists only in the link.
 - Single use, and the link expires after `linkExpiresAt` (default 7 days, adjustable per invite).
 - The URL fragment is never sent to GitHub Pages, so the token stays out of server logs.
-- The inviter sees which email accepted and can remove that person.
-- An optional `emailHint` lets the invite also show up in the invitee's in-app list as a fallback.
+- The inviter sees which email accepted. Removing that person comes with Phase 7.
+- An optional `emailHint` lets the invite also show up in the invitee's in-app list as a fallback. The field is stored; the in-app list is not built yet.
 
 ```ts
 type Invite = {
@@ -386,9 +386,9 @@ Store to collection mapping (doc id = the local key):
 Phases keep their original numbers; they are built in the order listed (reordered 2026-12-10).
 
 - **Phase 1.** Foundation: Firebase project, Google sign-in, `requestAccess`, profile doc, `computeAccess`, pending screen, mode detection, rules for `users` and `invites`. **Done.**
-- **Phase 5.** Admin view (separate entry): pending list, approve, expiry, plan modules, seat limits. Invite links are added once Phase 4 exists. **Done** (without invite links).
+- **Phase 5.** Admin view (separate entry): pending list, approve, expiry, plan modules, seat limits. Invite links were added with Phase 4. **Done.**
 - **Phase 3.** `FirestoreSync`, data rules, read-only and module gating in the UI. Built as its own path for account mode; the Drive code stays as it is (legacy installs only). **Done.**
-- **Phase 4.** Invites: token links, `previewInvite`, `acceptInvite`, accept screen, QR display. Adds invite links to the admin view.
+- **Phase 4.** Invites: token links, `previewInvite`, `acceptInvite`, accept screen, QR display. Adds invite links to the admin view. **Done.** Trainers create client invites from Profile. Not built yet: the in-app invite list by `emailHint`, removing an accepted trainee (Phase 7), and accepting on a legacy install, which only shows a notice until Phase 8.
 - **Phase 10.** Desktop layout: the main app uses the width of a laptop or desktop screen (navigation and content laid out for wide screens) instead of a stretched phone layout. Mobile stays as it is. Comes before Phase 6 so the trainer workspace is built into it.
 - **Phase 6.** Trainer client view, read side: client list, per-client training and nutrition charts, overview.
 - **Phase 7.** Trainer client view, write side: bulk program planning, `trainerSetTargets`, session comments, module toggles and trainee expiry.
