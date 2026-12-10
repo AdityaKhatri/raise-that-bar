@@ -1,3 +1,5 @@
+import { checkWrite, emitChange, hasWriteHooks } from './changes';
+
 // Keep legacy name to preserve existing user data across the rename
 export const DB_NAME = 'iron-log';
 export const DB_VERSION = 3;
@@ -97,7 +99,34 @@ export function idbGetByIndex<T>(
   });
 }
 
-export function idbPut<T>(db: IDBDatabase, store: string, value: T): Promise<void> {
+// Writes go through the account-mode hooks in ./changes (no-ops in legacy
+// mode). The *Quiet variants skip them: only the sync engine uses those, to
+// store records it pulled without pushing them straight back.
+
+type Rec = Record<string, unknown>;
+
+export async function idbPut<T>(db: IDBDatabase, store: string, value: T): Promise<void> {
+  checkWrite(store, [value as Rec]);
+  await idbPutQuiet(db, store, value);
+  emitChange({ store, puts: [value as Rec], deletes: [] });
+}
+
+export async function idbDelete(db: IDBDatabase, store: string, key: IDBValidKey): Promise<void> {
+  if (!hasWriteHooks()) return idbDeleteQuiet(db, store, key);
+  const previous = await idbGet<Rec>(db, store, key);
+  checkWrite(store, previous ? [previous] : []);
+  await idbDeleteQuiet(db, store, key);
+  emitChange({ store, puts: [], deletes: [{ key: String(key), previous }] });
+}
+
+/** Bulk put many records in a single transaction */
+export async function idbPutMany<T>(db: IDBDatabase, store: string, values: T[]): Promise<void> {
+  checkWrite(store, values as Rec[]);
+  await idbPutManyQuiet(db, store, values);
+  emitChange({ store, puts: values as Rec[], deletes: [] });
+}
+
+export function idbPutQuiet<T>(db: IDBDatabase, store: string, value: T): Promise<void> {
   return new Promise((resolve, reject) => {
     const req = db.transaction(store, 'readwrite').objectStore(store).put(value);
     req.onsuccess = () => resolve();
@@ -105,7 +134,7 @@ export function idbPut<T>(db: IDBDatabase, store: string, value: T): Promise<voi
   });
 }
 
-export function idbDelete(db: IDBDatabase, store: string, key: IDBValidKey): Promise<void> {
+export function idbDeleteQuiet(db: IDBDatabase, store: string, key: IDBValidKey): Promise<void> {
   return new Promise((resolve, reject) => {
     const req = db.transaction(store, 'readwrite').objectStore(store).delete(key);
     req.onsuccess = () => resolve();
@@ -113,13 +142,20 @@ export function idbDelete(db: IDBDatabase, store: string, key: IDBValidKey): Pro
   });
 }
 
-/** Bulk put many records in a single transaction */
-export function idbPutMany<T>(db: IDBDatabase, store: string, values: T[]): Promise<void> {
+export function idbPutManyQuiet<T>(db: IDBDatabase, store: string, values: T[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(store, 'readwrite');
     const st = tx.objectStore(store);
     values.forEach(v => st.put(v));
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+  });
+}
+
+export function idbClearQuiet(db: IDBDatabase, store: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const req = db.transaction(store, 'readwrite').objectStore(store).clear();
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
   });
 }
