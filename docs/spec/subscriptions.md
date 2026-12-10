@@ -344,15 +344,18 @@ interface SyncAdapter {
 
 ## 7. Build order
 
-1. Foundation: Firebase project, Google sign-in, `requestAccess`, profile doc, `computeAccess`, pending screen, mode detection, rules for `users` and `invites`.
-2. Sync adapter refactor: move existing Drive code behind `SyncAdapter`. No behavior change.
-3. `FirestoreSync`, data rules, read-only and module gating in the UI.
-4. Invites: token links, `previewInvite`, `acceptInvite`, accept screen, QR display.
-5. Admin view (separate entry): pending list, approve, invite links, expiry, plan modules, seat limits.
-6. Trainer client view, read side: client list, per-client training and nutrition charts, overview.
-7. Trainer client view, write side: bulk program planning, `trainerSetTargets`, session comments, module toggles and trainee expiry.
-8. Legacy claim migration and Drive restore on a new device.
-9. Later: legacy sunset, 4 Percent Training onto the platform.
+Phases keep their original numbers; they are built in the order listed (reordered 2026-12-10).
+
+- **Phase 1.** Foundation: Firebase project, Google sign-in, `requestAccess`, profile doc, `computeAccess`, pending screen, mode detection, rules for `users` and `invites`. **Done.**
+- **Phase 5.** Admin view (separate entry): pending list, approve, expiry, plan modules, seat limits. Invite links are added once Phase 4 exists.
+- **Phase 3.** `FirestoreSync`, data rules, read-only and module gating in the UI. Built as its own path for account mode; the Drive code stays as it is (legacy installs only).
+- **Phase 4.** Invites: token links, `previewInvite`, `acceptInvite`, accept screen, QR display. Adds invite links to the admin view.
+- **Phase 10.** Desktop layout: the main app uses the width of a laptop or desktop screen (navigation and content laid out for wide screens) instead of a stretched phone layout. Mobile stays as it is. Comes before Phase 6 so the trainer workspace is built into it.
+- **Phase 6.** Trainer client view, read side: client list, per-client training and nutrition charts, overview.
+- **Phase 7.** Trainer client view, write side: bulk program planning, `trainerSetTargets`, session comments, module toggles and trainee expiry.
+- **Phase 2.** Sync adapter refactor: move existing Drive code behind `SyncAdapter`. No behavior change. Moved later: account and legacy installs never sync both ways, so Phase 3 does not need it; it is done together with Phase 8, where Drive data flows into Firestore.
+- **Phase 8.** Legacy claim migration and Drive restore on a new device.
+- **Phase 9.** Later: legacy sunset, 4 Percent Training onto the platform.
 
 ## 8. Open items
 
