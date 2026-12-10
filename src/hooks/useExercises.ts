@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getAllExercises, putExercise } from '../db/exercises';
 import type { Exercise, ExerciseFilters } from '../types';
+import { useDataChanged } from './useDataChanged';
 
 function applyFilters(exercises: Exercise[], filters?: ExerciseFilters): Exercise[] {
   let result = exercises;
@@ -46,6 +47,7 @@ export function useExercises(filters?: ExerciseFilters) {
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load(); }, [load]);
+  useDataChanged(['exercises'], load);
 
   const saveExercise = useCallback(async (ex: Exercise) => {
     const updated = { ...ex, updatedAt: Date.now() };
