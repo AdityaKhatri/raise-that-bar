@@ -9,12 +9,11 @@ import '../access/AuthGate.css';
 
 /**
  * Admin view (spec §6a, Phase 5). A separate page at /admin/, desktop layout,
- * profiles only. Access needs the `admin: true` custom claim
- * (scripts/set-admin.ts); the rules and Cloud Functions enforce it, this page
- * only reflects it.
+ * profiles only. Access needs an active profile with role 'admin'; the rules
+ * and Cloud Functions enforce it, this page only reflects it.
  */
 export default function AdminApp() {
-  const { auth, recheck } = useAdminAuth();
+  const auth = useAdminAuth();
   const [redirectError, setRedirectError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -30,7 +29,7 @@ export default function AdminApp() {
       return (
         <Centered>
           <div className="gate-error" role="alert">{auth.message}</div>
-          <button className="btn outline btn-sm" onClick={recheck}>Try again</button>
+          <button className="btn outline btn-sm" onClick={() => window.location.reload()}>Try again</button>
         </Centered>
       );
     case 'not-admin':
@@ -39,14 +38,13 @@ export default function AdminApp() {
           <div className="gate-panel">
             <span className="gate-title">This account is not an admin</span>
             <p className="gate-text">
-              Admin access comes from a flag on your sign-in, not from the role in your profile.
-              Set it with <code>npm run set-admin -- {auth.user.uid} --key &lt;service-account.json&gt;</code>,
-              then check again.
+              Admin access comes from your profile. In the Firestore console, set <code>role</code> to
+              {' '}<code>admin</code> and <code>status</code> to <code>active</code> on
+              {' '}<code>users/{auth.user.uid}</code>. This page updates by itself.
             </p>
             {auth.user.email && <span className="gate-email">{auth.user.email}</span>}
           </div>
           <div className="gate-actions">
-            <button className="btn outline btn-sm" onClick={recheck}>Check again</button>
             <button className="btn ghost btn-sm" onClick={() => signOut()}>Sign out</button>
           </div>
         </Centered>

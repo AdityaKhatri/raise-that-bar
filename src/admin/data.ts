@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
-import { getIdTokenResult, onAuthStateChanged } from 'firebase/auth';
+import { useEffect, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import type { User } from 'firebase/auth';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { FirebaseError } from 'firebase/app';
 import { firebase } from '../lib/firebase';
@@ -16,39 +16,36 @@ export type AdminAuth =
   | { kind: 'error'; message: string };
 
 /**
- * Signed-in user plus whether their token carries `admin: true`. Forces a token
- * refresh, so a claim set with scripts/set-admin.ts shows up on the next load
- * (or on "Check again") without waiting for the hourly refresh.
+ * Signed-in user plus whether their own profile makes them admin: role 'admin'
+ * and status 'active', the same check as the rules and functions (spec §3,
+ * "Admin role"). Watches the profile live, so a change made in the console
+ * applies without a reload.
  */
-export function useAdminAuth(): { auth: AdminAuth; recheck: () => void } {
+export function useAdminAuth(): AdminAuth {
   const [user, setUser] = useState<User | null | undefined>(undefined);
-  const [nonce, setNonce] = useState(0);
-  // Result of the last claim check, tagged with the user and attempt it belongs to.
-  const [check, setCheck] = useState<{ key: string; admin: boolean } | { key: string; error: string } | null>(null);
+  // Result for the profile of `uid`, so a result for a previous user is ignored.
+  const [check, setCheck] = useState<{ uid: string; admin: boolean } | { uid: string; error: string } | null>(null);
 
   useEffect(() => onAuthStateChanged(firebase().auth, setUser), []);
 
-  const key = user ? `${user.uid}:${nonce}` : null;
   useEffect(() => {
-    if (!user || !key) return;
-    let live = true;
-    getIdTokenResult(user, true).then(
-      r => { if (live) setCheck({ key, admin: r.claims.admin === true }); },
-      e => { if (live) setCheck({ key, error: errorMessage(e) }); },
+    if (!user) return;
+    const uid = user.uid;
+    return onSnapshot(
+      doc(firebase().db, 'users', uid),
+      s => {
+        const p = s.data();
+        setCheck({ uid, admin: !!p && p.role === 'admin' && p.status === 'active' });
+      },
+      e => setCheck({ uid, error: errorMessage(e) }),
     );
-    return () => { live = false; };
-  }, [user, key]);
+  }, [user]);
 
-  const recheck = useCallback(() => setNonce(n => n + 1), []);
-
-  let auth: AdminAuth;
-  if (user === undefined) auth = { kind: 'loading' };
-  else if (user === null) auth = { kind: 'signed-out' };
-  else if (!check || check.key !== key) auth = { kind: 'loading' };
-  else if ('error' in check) auth = { kind: 'error', message: check.error };
-  else auth = check.admin ? { kind: 'admin', user } : { kind: 'not-admin', user };
-
-  return { auth, recheck };
+  if (user === undefined) return { kind: 'loading' };
+  if (user === null) return { kind: 'signed-out' };
+  if (!check || check.uid !== user.uid) return { kind: 'loading' };
+  if ('error' in check) return { kind: 'error', message: check.error };
+  return check.admin ? { kind: 'admin', user } : { kind: 'not-admin', user };
 }
 
 export interface ProfilesState {
