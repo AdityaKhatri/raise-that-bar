@@ -37,11 +37,14 @@ const PROFILES: Record<string, Record<string, unknown>> = {
   carol: base('personal', 'active'),
   // Former trainee of trainerX, removed: personal + pending, trainerId cleared.
   dave: base('personal', 'pending', { expiresAt: future }),
+  // Admin rights come from the profile role (spec §3, "Admin role").
+  adminUser: base('admin', 'active', { expiresAt: null }),
+  disabledAdmin: base('admin', 'disabled', { expiresAt: null }),
 };
 
 const db = (uid: string | null, claims: Record<string, unknown> = {}): Firestore =>
   (uid ? env.authenticatedContext(uid, claims) : env.unauthenticatedContext()).firestore() as unknown as Firestore;
-const admin = () => db('adminUser', { admin: true });
+const admin = () => db('adminUser');
 
 beforeAll(async () => {
   const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080').split(':');
@@ -128,8 +131,16 @@ describe('admin', () => {
   it('cannot read user data subcollections', async () => {
     await assertFails(getDoc(doc(admin(), 'users', 'alice', 'sessions', 's1')));
   });
-  it('a non-true admin claim is not admin', async () => {
-    await assertFails(getDoc(doc(db('alice', { admin: 'true' }), 'users', 'bob')));
+  it('the admin custom claim alone is not admin', async () => {
+    await assertFails(getDoc(doc(db('alice', { admin: true }), 'users', 'bob')));
+    await assertFails(getDocs(collection(db('alice', { admin: true }), 'users')));
+  });
+  it('a disabled admin profile is not admin', async () => {
+    await assertFails(getDoc(doc(db('disabledAdmin'), 'users', 'bob')));
+    await assertFails(getDocs(collection(db('disabledAdmin'), 'users')));
+  });
+  it('a signed-in user with no profile is not admin', async () => {
+    await assertFails(getDoc(doc(db('nobody'), 'users', 'bob')));
   });
 });
 

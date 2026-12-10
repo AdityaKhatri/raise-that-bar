@@ -7,7 +7,15 @@ service cloud.firestore {
   match /databases/{db}/documents {
 
     function signedIn() { return request.auth != null; }
-    function isAdmin() { return signedIn() && request.auth.token.admin == true; }
+    // Admin = the caller's own profile says role 'admin' and is active. Profiles
+    // are written only by Cloud Functions or in the console, so a client can
+    // never make itself admin. The `admin` custom claim is not trusted here
+    // (spec §3, "Admin role").
+    function isAdmin() {
+      let me = /databases/$(db)/documents/users/$(request.auth.uid);
+      return signedIn() && exists(me)
+          && get(me).data.role == 'admin' && get(me).data.status == 'active';
+    }
     function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
 
     match /users/{uid} {
