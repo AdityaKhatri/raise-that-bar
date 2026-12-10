@@ -143,15 +143,35 @@ describe('admin', () => {
   });
 });
 
-describe('invites: no client access', () => {
+describe('invites: read by admin and inviter, written by functions only', () => {
+  it('the inviter reads their invite and lists their invites', async () => {
+    await assertSucceeds(getDoc(doc(db('trainerX'), 'invites', 'inv1')));
+    await assertSucceeds(getDocs(query(collection(db('trainerX'), 'invites'), where('invitedBy', '==', 'trainerX'))));
+  });
+  it('admin reads and lists every invite', async () => {
+    await assertSucceeds(getDoc(doc(admin(), 'invites', 'inv1')));
+    await assertSucceeds(getDocs(collection(admin(), 'invites')));
+  });
+  it('the invitee cannot read the invite (they use the link through functions)', async () => {
+    await assertFails(getDoc(doc(db('carol'), 'invites', 'inv1')));
+  });
+  it('another trainer cannot read or list it', async () => {
+    await assertFails(getDoc(doc(db('trainerY'), 'invites', 'inv1')));
+    await assertFails(getDocs(collection(db('trainerY'), 'invites')));
+  });
+  it('a trainer cannot list invites without filtering on themselves', async () => {
+    await assertFails(getDocs(collection(db('trainerX'), 'invites')));
+  });
+  it('a disabled admin cannot read invites', async () => {
+    await assertFails(getDoc(doc(db('disabledAdmin'), 'invites', 'inv1')));
+  });
+
   const actors: [string, () => Firestore][] = [
     ['personal user', () => db('carol')],
     ['trainer', () => db('trainerX')],
     ['admin', admin],
   ];
   for (const [name, fs] of actors) {
-    it(`${name} cannot read an invite`, async () => { await assertFails(getDoc(doc(fs(), 'invites', 'inv1'))); });
-    it(`${name} cannot list invites`, async () => { await assertFails(getDocs(collection(fs(), 'invites'))); });
     it(`${name} cannot create an invite`, async () => { await assertFails(setDoc(doc(fs(), 'invites', 'inv2'), { status: 'open' })); });
     it(`${name} cannot update an invite`, async () => { await assertFails(updateDoc(doc(fs(), 'invites', 'inv1'), { status: 'accepted' })); });
     it(`${name} cannot delete an invite`, async () => { await assertFails(deleteDoc(doc(fs(), 'invites', 'inv1'))); });

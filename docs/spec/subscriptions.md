@@ -44,7 +44,7 @@ type Profile = {
 
 Invites are **link-based and bound to a token**, not to an email. Any Google account that opens the link and signs in can accept it.
 
-- Link format: `https://adityakhatri.github.io/raise-that-bar/#invite=<inviteId>.<token>`. Shared by the inviter over WhatsApp, Viber or SMS, or shown as a QR code (reuses the planned QR sharing code).
+- Link format: `https://app.raisethatbar.com/#invite=<inviteId>.<token>` (the client builds it from its own origin). Shared by the inviter over WhatsApp, Viber or SMS, or shown as a QR code (reuses the planned QR sharing code).
 - `token`: 32 random bytes, base64url. Only its SHA-256 hash is stored. The plain token exists only in the link.
 - Single use, and the link expires after `linkExpiresAt` (default 7 days, adjustable per invite).
 - The URL fragment is never sent to GitHub Pages, so the token stays out of server logs.
@@ -113,14 +113,14 @@ All use the Admin SDK and validate the caller.
 - `listMyInvites()`: fallback list of open invites whose `emailHint` matches the caller's verified email.
 
 **Admin** (own profile has `role: 'admin'` and `status: 'active'`; see ADR 0002)
-- `adminInvite({ role: 'trainer' | 'personal', accessExpiresAt, modules | planModules, seatLimit?, emailHint? })`: returns the invite link.
+- `adminInvite({ role: 'trainer' | 'personal', accessExpiresAt, modules | planModules, seatLimit?, linkDays?, emailHint? })`: returns `{ inviteId, token, linkExpiresAt }`; the client builds the link.
 - `adminRevokeInvite({ inviteId })`
 - `adminApprove({ uid, role, expiresAt, modules | planModules, seatLimit? })`
 - `adminUpdate({ uid, expiresAt?, modules?, planModules?, seatLimit?, status? })`
   - Reducing a trainer's `planModules` also turns those modules off on their trainees.
 
 **Trainer** (active, not expired)
-- `trainerInvite({ modules, accessExpiresAt, emailHint? })`: returns the invite link.
+- `trainerInvite({ modules, accessExpiresAt, linkDays?, emailHint? })`: returns `{ inviteId, token, linkExpiresAt }`.
   - Rejects if active trainees + open invites >= `seatLimit`.
   - Rejects if `modules` is not a subset of `planModules`.
   - Rejects if `accessExpiresAt` > trainer's own `expiresAt`.
@@ -231,7 +231,11 @@ service cloud.firestore {
       // workouts, exercises: same pattern as sessions.
     }
 
-    match /invites/{inviteId} { allow read, write: if false; }
+    // Admin and the inviter read (status, who accepted); only functions write.
+    match /invites/{inviteId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.invitedBy == request.auth.uid);
+      allow write: if false;
+    }
 
     // No catch-all match. Anything not matched above is denied.
   }
@@ -275,7 +279,9 @@ Goal: a user's data is readable only by that user and their current trainer.
 | Admin | any user profile | allow read |
 | Admin | any user data subcollection | deny |
 | Pending user | own data writes | deny |
-| Anyone | `invites` | deny |
+| Admin, or the user who sent it | `invites` | allow read |
+| Anyone else | `invites` | deny |
+| Anyone | write to `invites` | deny (functions only) |
 | Anyone | write to `users/{uid}` profile | deny |
 
 ### Console access (what the admin can see)

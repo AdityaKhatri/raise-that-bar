@@ -11,7 +11,9 @@ rules_version = '2';
 //   modules, trainerId, planModules, targetsSetBy, ...). See spec §2.
 //   Clients never write it, so no client can change its own role or access.
 //
-// Collection: invites          Server-only. No client access.
+// Collection: invites          Written only by Cloud Functions (spec §2).
+//   Read by an admin, or by the user who sent it (invitedBy) so they can see
+//   its status and who accepted. Holds only a hash of the link token.
 //
 // Per-user data: subcollections of users/{uid}. Mirrors the IndexedDB stores
 // (spec "FirestoreSync design"). Each doc id is the local key. Every live doc
@@ -390,7 +392,10 @@ service cloud.firestore {
     }
 
     match /invites/{inviteId} {
-      allow read, write: if false;   // Cloud Functions only
+      // Uses resource.data so the inviter's list query (where invitedBy == me) passes.
+      allow read: if isAdmin()
+                  || (isAuthenticated() && resource.data.invitedBy == request.auth.uid);
+      allow write: if false;   // Cloud Functions only
     }
 
     // No catch-all match. Anything not matched above is denied.
