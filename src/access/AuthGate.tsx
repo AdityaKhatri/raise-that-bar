@@ -5,8 +5,9 @@ import { hideSplash } from '../lib/splash';
 import { consumeRedirectError, requestAccess } from './auth';
 import { useAccess } from './useAccess';
 import {
-  SignInScreen, PendingScreen, DisabledScreen, ExpiredScreen, LoadingScreen, ErrorScreen,
+  SignInScreen, PendingScreen, DisabledScreen, LoadingScreen, ErrorScreen,
 } from './GateScreens';
+import { AccountSync } from './AccountSync';
 
 interface Props {
   /** True when a legacy install is going through the claim flow (requestAccess source). */
@@ -16,8 +17,9 @@ interface Props {
 
 /**
  * Account-mode gate (spec §6, handoff Phase 1). Lazy-loaded, so legacy
- * installs never download Firebase. Active and grace users see the app;
- * everyone else sees a gate screen. Approval moves the user past the gate
+ * installs never download Firebase. Active, grace and read-only users see
+ * the app (read-only: history visible, writes blocked); everyone else sees a
+ * gate screen. Approval moves the user past the gate
  * live, through the profile snapshot.
  */
 export default function AuthGate({ legacy, children }: Props) {
@@ -70,11 +72,10 @@ export default function AuthGate({ legacy, children }: Props) {
   switch (access.state) {
     case 'active':
     case 'grace':
-      return <>{children}</>;
+    case 'read-only':
+      return <AccountSync access={access}>{children}</AccountSync>;
     case 'disabled':
       return <DisabledScreen email={access.user?.email} />;
-    case 'read-only':
-      return <ExpiredScreen profile={access.profile} />;
     default:
       return <PendingScreen email={access.user?.email} />;
   }

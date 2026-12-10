@@ -2,7 +2,6 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { LogoFull } from '../components/Logo/Logo';
 import { signInWithGoogle, signOut } from './auth';
-import type { AccessProfile } from './types';
 import './AuthGate.css';
 
 function Shell({ children }: { children: ReactNode }) {
@@ -59,11 +58,6 @@ function LockIcon() {
       <path d="M8 11V7a4 4 0 0 1 8 0v4" />
     </svg>
   );
-}
-
-function formatDate(ms: number | null | undefined): string | null {
-  if (!ms) return null;
-  return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 // ─── Screens ─────────────────────────────────────────────────────────────────
@@ -125,24 +119,13 @@ export function DisabledScreen({ email }: { email: string | null | undefined }) 
   );
 }
 
-/** Placeholder until the read-only app lands in Phase 3. */
-export function ExpiredScreen({ profile }: { profile: AccessProfile | null }) {
-  const isTrainee = profile?.role === 'trainee';
-  const ownExpiry = formatDate(profile?.expiresAt);
+export function SyncingScreen() {
   return (
     <Shell>
       <div className="gate-panel">
-        <div className="gate-panel__icon gate-panel__icon--muted"><ClockIcon /></div>
-        <span className="gate-title">Your access has expired</span>
-        <p className="gate-text">
-          {isTrainee
-            ? `Your access through ${profile?.trainerName || 'your trainer'} has ended. Ask your trainer to renew it.`
-            : 'Renew your subscription to keep logging. Your history is safe.'}
-        </p>
-        {!isTrainee && ownExpiry && <span className="gate-email">Expired {ownExpiry}</span>}
-        <p className="gate-note">Read-only access to your history is coming soon.</p>
+        <span className="gate-spinner" aria-label="Loading" />
+        <span className="gate-title">Loading your data</span>
       </div>
-      <div className="gate-actions"><SignOutButton /></div>
     </Shell>
   );
 }
