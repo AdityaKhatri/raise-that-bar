@@ -12,7 +12,7 @@ import { exportToBackup, mergeFromBackup } from '../../lib/sync';
 import { getDb } from '../../db/connection';
 import type { ProfileRecord, Bodyweight, CalorieGoalLog } from '../../types';
 import type { BackupData } from '../../lib/sync';
-import { useModules } from '../../access/accountContext';
+import { useAccount, useModules } from '../../access/accountContext';
 import './Profile.css';
 
 const TODAY = today();
@@ -347,6 +347,7 @@ function SettingsSection() {
   const [currentTheme, setCurrentTheme] = useState<ThemeKey>(getTheme);
   const [mode, setMode] = useState<ThemeMode>(getThemeMode);
   const driveConfigured = !!(import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined);
+  const accountInfo = useAccount();
 
   const effectiveDark = mode === 'auto'
     ? window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -446,7 +447,9 @@ function SettingsSection() {
       <div className="profile-section-label">Settings</div>
 
       {/* ── Sync & Backup ── */}
-      {driveConfigured ? (
+      {accountInfo ? (
+        <AccountSettings email={accountInfo.profile?.email ?? null} unsynced={accountInfo.unsynced} />
+      ) : driveConfigured ? (
         <>
           <div className="profile-settings-group-label">Sync &amp; Backup</div>
           <div className="profile-card" style={{ marginBottom: 16 }}>
@@ -584,3 +587,38 @@ function ProfileField({ label, children, last }: { label: string; children: Reac
   );
 }
 
+/** Account mode: data syncs through the account, so Drive sync is not offered. */
+function AccountSettings({ email, unsynced }: { email: string | null; unsynced: number }) {
+  const [busy, setBusy] = useState(false);
+  async function handleSignOut() {
+    setBusy(true);
+    try {
+      // Loaded on demand so legacy installs never download Firebase.
+      const { signOut } = await import('../../access/auth');
+      await signOut();
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <div className="profile-settings-group-label">Account</div>
+      <div className="profile-card" style={{ marginBottom: 16 }}>
+        <div className="profile-field">
+          <span className="profile-field-label">Signed in</span>
+          <div className="profile-field-value" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
+            <span style={{ fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--fg)' }}>{email}</span>
+            <span className="profile-field-hint">
+              {unsynced > 0 ? `${unsynced} change${unsynced === 1 ? '' : 's'} not synced` : 'Synced with your account'}
+            </span>
+          </div>
+        </div>
+        <div className="profile-field last" style={{ justifyContent: 'flex-end' }}>
+          <button className="btn ghost btn-sm" onClick={handleSignOut} disabled={busy} style={{ color: 'var(--fg-mute)' }}>
+            Sign out
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
