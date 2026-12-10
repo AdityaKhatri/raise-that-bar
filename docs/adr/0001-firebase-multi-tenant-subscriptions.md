@@ -36,7 +36,7 @@ Existing users are anonymous Drive-sync users. We do not know who they are, so t
 ## Access rules (summary)
 
 | Role | Can write while | After expiry |
-|---|---|---|
+| --- | --- | --- |
 | Admin | Always | N/A |
 | Personal | `now < expiresAt + 7 days` (grace chosen by Aditya) | Read-only, history visible |
 | Trainer | `now < expiresAt` | Read-only; dashboard view only; trainees also go read-only |
@@ -49,7 +49,7 @@ Existing users are anonymous Drive-sync users. We do not know who they are, so t
 - A user's data is readable only by the user and their current trainer. A trainer link is only created when the user accepts an invite, and access ends when the link is removed.
 - The admin can read profiles through the app but not user data. The Firebase console still gives the project owner technical access; this is mitigated with audit logs and disclosure, not encryption, in v1.
 
-## Alternatives considered
+## Considered Options
 
 - **Keep Drive as the only store.** Rejected: `appDataFolder` cannot be shared, so trainers could never read trainee data, and expiry could only be enforced in the client.
 - **Drive sync target for personal users, Firestore for trainees.** Rejected for new accounts: two sync paths to maintain, and expiry not enforceable. Kept only for legacy users.
