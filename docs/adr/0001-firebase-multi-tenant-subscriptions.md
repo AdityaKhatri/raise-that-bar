@@ -24,7 +24,7 @@ Existing users are anonymous Drive-sync users. We do not know who they are, so t
 2. **IndexedDB stays** as the local store in every mode. Sync goes through an adapter interface with two implementations: `DriveSync` (legacy) and `FirestoreSync` (accounts).
 3. **The `users/{uid}` profile doc is server-written only.** Role, status, trainer link, modules and expiry are set by Cloud Functions using the Admin SDK. Clients can read their own profile but never write it.
 4. **Expiry and module access are enforced in Firestore security rules**, not only in the UI. The client mirrors the same logic (`computeAccess`) to show read-only state offline.
-5. **The admin role is a Firebase Auth custom claim** (`admin: true`), the same pattern as the 4 Percent Training app. All other roles live in the profile doc, so expiry changes apply without a token refresh.
+5. **The admin role is a Firebase Auth custom claim** (`admin: true`), the same pattern as the 4 Percent Training app. All other roles live in the profile doc, so expiry changes apply without a token refresh. *Superseded by [ADR 0002](0002-admin-role-from-profile.md): admin rights now come from the profile role.*
 6. **Legacy mode** keeps existing installs working exactly as today (IndexedDB + Drive, no account). It is behind a `LEGACY_MODE_ENABLED` flag so it can be sunset later. The sunset date is not decided yet.
 7. **Legacy claim flow:** a legacy user signs in, lands as `pending`, and keeps using legacy mode until the admin approves them. On approval the app migrates local data to Firestore once.
 8. **Payments are manual in v1.** The admin sets expiry dates in the admin panel. No payment gateway.
