@@ -60,7 +60,7 @@ export function firebase(): FirebaseHandles {
       ? memoryLocalCache()
       : persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
   });
-  // Must match setGlobalOptions({ region }) in functions/src/index.ts.
+  // Must match setGlobalOptions({ region }) in functions/src/setup.ts.
   const functions = getFunctions(app, 'europe-west1');
 
   if (useEmulators) {

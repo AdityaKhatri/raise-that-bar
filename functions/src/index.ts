@@ -1,16 +1,11 @@
-import { initializeApp } from 'firebase-admin/app';
+import './setup.js';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
-import { setGlobalOptions } from 'firebase-functions/v2';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import {
   requireVerifiedUser, requireAdmin, asObject, parseUid, parseTimestamp,
   parseModules, parseSeatLimit, parseStatus,
 } from './validate.js';
 import type { Profile, ProfileJson, Modules } from './types.js';
-
-initializeApp();
-// Next to the Firestore database (eur3). The client must call the same region (src/lib/firebase.ts).
-setGlobalOptions({ region: 'europe-west1', maxInstances: 10 });
 
 const db = getFirestore();
 const userRef = (uid: string) => db.collection('users').doc(uid);
