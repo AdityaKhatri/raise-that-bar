@@ -67,6 +67,17 @@ Today shows a pending banner (count across all dates). Each tap sends up to `MAX
 
 Proxy contract: `POST <PROXY_URL>` with `{ "prompt": string }` → raw Gemini API JSON. The client builds the prompt and parses the response. On failure, `estimateMeals` returns per-meal `{ ok: false, error }` (never throws) — show the error / "AI unavailable — try again or enter manually", never an auth prompt.
 
+### Accounts & subscriptions (Firebase)
+
+Decided in `docs/adr/0001-firebase-multi-tenant-subscriptions.md`; implementation reference is `docs/spec/subscriptions.md` (build order in its §7). **Phase 1 (foundation) is built**; later phases are not.
+
+- `meta.mode` (`'legacy' | 'account'`) is set once per install by `src/access/mode.ts`. Existing data → `legacy` (the app exactly as before, no Firebase loaded). Empty install → `account` (sign-in gate). With no `VITE_FIREBASE_*` config the app stays legacy and saves no mode.
+- `src/access/ModeGate.tsx` wraps the app in `main.tsx`; the account gate (`AuthGate.tsx`, Firebase SDK) is lazy-loaded.
+- `src/access/computeAccess.ts` is the pure client mirror of the rules; `useAccess()` subscribes to `users/{uid}`.
+- Profiles are written only by Cloud Functions (`functions/`); clients never write `users/{uid}` (`firestore.rules`).
+- Firebase project `raise-that-bar` (`.firebaserc`): Firestore `(default)` Standard in `eur3`, Cloud Functions in `europe-west1`. Local web config lives in the gitignored `.env.local`; CI reads it from GitHub repo variables.
+- Tests: `npm test` (unit), `npm run test:emulators` (rules + functions; needs JDK 21+). Local dev against emulators: `npm run emulators` + `npm run dev:emulator`.
+
 ---
 
 ## Data model

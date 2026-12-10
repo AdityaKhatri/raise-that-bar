@@ -1,0 +1,77 @@
+import { HttpsError } from 'firebase-functions/v2/https';
+import type { CallableRequest } from 'firebase-functions/v2/https';
+import { Timestamp } from 'firebase-admin/firestore';
+import type { Modules, ProfileStatus } from './types.js';
+
+// ─── Caller checks ───────────────────────────────────────────────────────────
+
+/** Signed-in caller with a verified email. Returns the uid from the token, never from data. */
+export function requireVerifiedUser(req: CallableRequest<unknown>): {
+  uid: string;
+  email: string;
+  name: string;
+} {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const token = req.auth.token;
+  if (token.email_verified !== true) {
+    throw new HttpsError('permission-denied', 'Your Google account email is not verified.');
+  }
+  return { uid: req.auth.uid, email: token.email ?? '', name: (token.name as string | undefined) ?? '' };
+}
+
+/** Caller must carry the `admin: true` custom claim. */
+export function requireAdmin(req: CallableRequest<unknown>): string {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  if (req.auth.token.admin !== true) throw new HttpsError('permission-denied', 'Admin only.');
+  return req.auth.uid;
+}
+
+// ─── Field parsers ───────────────────────────────────────────────────────────
+
+export function asObject(data: unknown): Record<string, unknown> {
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+    throw new HttpsError('invalid-argument', 'Expected an object.');
+  }
+  return data as Record<string, unknown>;
+}
+
+export function parseUid(v: unknown): string {
+  if (typeof v !== 'string' || v.length === 0 || v.length > 128 || v.includes('/')) {
+    throw new HttpsError('invalid-argument', '`uid` must be a user id.');
+  }
+  return v;
+}
+
+/** Accepts epoch milliseconds or an ISO-8601 string. */
+export function parseTimestamp(v: unknown, field: string): Timestamp {
+  let ms: number;
+  if (typeof v === 'number') ms = v;
+  else if (typeof v === 'string') ms = Date.parse(v);
+  else throw new HttpsError('invalid-argument', `\`${field}\` must be epoch ms or an ISO date.`);
+  if (!Number.isFinite(ms)) throw new HttpsError('invalid-argument', `\`${field}\` is not a valid date.`);
+  return Timestamp.fromMillis(ms);
+}
+
+export function parseModules(v: unknown, field: string): Modules {
+  const o = v as Record<string, unknown> | null;
+  if (!o || typeof o !== 'object' || typeof o.workout !== 'boolean' || typeof o.nutrition !== 'boolean') {
+    throw new HttpsError('invalid-argument', `\`${field}\` must be { workout: boolean, nutrition: boolean }.`);
+  }
+  return { workout: o.workout, nutrition: o.nutrition };
+}
+
+export function parseSeatLimit(v: unknown): number {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > 10000) {
+    throw new HttpsError('invalid-argument', '`seatLimit` must be a non-negative integer.');
+  }
+  return v;
+}
+
+const STATUSES: readonly ProfileStatus[] = ['pending', 'active', 'disabled'];
+
+export function parseStatus(v: unknown): ProfileStatus {
+  if (!STATUSES.includes(v as ProfileStatus)) {
+    throw new HttpsError('invalid-argument', '`status` must be pending, active or disabled.');
+  }
+  return v as ProfileStatus;
+}

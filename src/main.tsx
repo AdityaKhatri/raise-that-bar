@@ -14,15 +14,18 @@ listenForSystemThemeChange(() => applyTheme());
 
 import { ActiveSessionProvider } from './context/ActiveSessionContext';
 import { PreferencesProvider } from './context/PreferencesContext';
+import { ModeGate } from './access/ModeGate';
 import './styles/global.css';
 import App from './App';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <PreferencesProvider>
-      <ActiveSessionProvider>
-        <App />
-      </ActiveSessionProvider>
+      <ModeGate>
+        <ActiveSessionProvider>
+          <App />
+        </ActiveSessionProvider>
+      </ModeGate>
     </PreferencesProvider>
   </StrictMode>
 );

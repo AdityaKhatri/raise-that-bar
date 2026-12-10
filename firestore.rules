@@ -1,0 +1,29 @@
+rules_version = '2';
+
+// Phase 1: profiles and invites only. See docs/spec/subscriptions.md §4.
+// User data subcollections get their rules in Phase 3. Until then they are
+// denied, because there is no catch-all match.
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isAdmin() { return signedIn() && request.auth.token.admin == true; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+
+    match /users/{uid} {
+      // Owner, admin, or current trainer. Uses resource.data so a trainer can
+      // list their trainees; the query must filter on both
+      // role == 'trainee' and trainerId == <own uid>, or rules deny it.
+      allow read: if isOwner(uid) || isAdmin()
+                  || (signedIn() && resource.data.role == 'trainee'
+                      && resource.data.trainerId == request.auth.uid);
+      allow write: if false;   // Cloud Functions only
+    }
+
+    match /invites/{inviteId} {
+      allow read, write: if false;   // Cloud Functions only
+    }
+
+    // No catch-all match. Anything not matched above is denied.
+  }
+}

@@ -1,0 +1,159 @@
+/* Account-mode gate screens. Same language as Onboarding.css. */
+
+.gate-root {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  z-index: 200;
+  padding: calc(var(--safe-top) + 24px) 20px calc(var(--safe-bottom) + 24px);
+  overflow-y: auto;
+}
+
+.gate-step {
+  width: 100%;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 32px;
+}
+
+.gate-tagline {
+  font-family: var(--display);
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--fg);
+  letter-spacing: 0.01em;
+  text-align: center;
+  margin-top: 16px;
+}
+
+.gate-panel {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  text-align: center;
+}
+
+.gate-panel__icon {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: var(--accent-tint, rgba(255, 90, 31, 0.12));
+  color: var(--accent);
+}
+
+.gate-panel__icon--muted {
+  background: var(--surface-2);
+  color: var(--fg-dim);
+}
+
+.gate-title {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.gate-text {
+  font-family: var(--body);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--fg-dim);
+}
+
+.gate-email {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--fg-mute);
+  word-break: break-all;
+}
+
+.gate-google {
+  width: 100%;
+  min-height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 14px 18px;
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.gate-google:hover:not(:disabled),
+.gate-google:focus-visible {
+  background: var(--accent-tint, rgba(255, 90, 31, 0.08));
+  outline: none;
+}
+
+.gate-google:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.gate-note {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--fg-mute);
+  text-align: center;
+  line-height: 1.6;
+}
+
+.gate-error {
+  width: 100%;
+  padding: 12px 14px;
+  background: rgba(229, 62, 62, 0.1);
+  border: 1px solid rgba(229, 62, 62, 0.3);
+  border-radius: 8px;
+  font-family: var(--body);
+  font-size: 13px;
+  color: #fc8181;
+  text-align: center;
+}
+
+.gate-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.gate-spinner {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--line-2);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: gate-spin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes gate-spin {
+  to { transform: rotate(360deg); }
+}

@@ -23,3 +23,17 @@ dist-ssr
 *.sln
 *.sw?
 .claude/*
+
+handover-docs
+handover-docs/*
+
+# Firebase
+.firebase/
+*-debug.log
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+# Service account keys (scripts/set-admin.ts). Never commit these.
+*service-account*.json
+*serviceAccount*.json
+*-firebase-adminsdk-*.json
