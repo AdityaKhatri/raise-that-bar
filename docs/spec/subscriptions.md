@@ -302,6 +302,30 @@ interface SyncAdapter {
 - `DriveSync`: wraps the existing Drive JSON backup. No behavior change.
 - `FirestoreSync`: per-doc upsert keyed by local `id`, last-write-wins on `updatedAt`.
 
+### FirestoreSync design (Phase 3)
+
+Account-mode installs only. IndexedDB stays the app's data layer; Firestore is the sync transport.
+
+Store to collection mapping (doc id = the local key):
+
+| IndexedDB store | Key | Firestore collection | Module |
+|---|---|---|---|
+| `sessions` | `id` | `sessions/{id}` | workout |
+| `workouts` | `id` | `workouts/{id}` | workout |
+| `plan` | `date` | `plan/{date}` | workout |
+| `exercises` (`source: "custom"` only) | `id` | `exercises/{id}` | workout |
+| `bodyweight` | `date` | `bodyweight/{date}` | none |
+| `profile` (single record) | `"profile"` | `bodyProfile/profile` | none |
+| `nutritionLog` | `id` | `foodLogs/{id}` | nutrition |
+| `calorieGoalLog` | `id` | `targets/{id}` (adds `effectiveFrom`, `setBy`, `setByRole`) | nutrition |
+
+- `plan` is the user's own day schedule; trainer-assigned `programs` come in Phase 7. `meta` (preferences, active session, sync state) is not synced.
+- **Push is write-through.** Every local put or delete also writes the matching doc. The Firestore SDK queues writes while offline.
+- **Deletes are tombstones**: `{ deleted: true, updatedAt }`, never a hard delete, so devices that were offline still learn about them.
+- **Pull** runs after sign-in and on live snapshots: a remote doc wins when its `updatedAt` is newer than the local record. A tombstone deletes the local record. A local record missing remotely is pushed.
+- **Rejected writes** (expired, module off, offline past the queue) are kept in an outbox in `meta` and shown as "not synced". They are retried when access allows writes again.
+- **Read-only and module gating**: in read-only state the app blocks new writes at the data layer and explains why. Modules that are off are hidden from navigation and screens.
+
 ## 6. Legacy mode
 
 - Mode stored in IndexedDB `meta.mode`: `'legacy' | 'account'`.
