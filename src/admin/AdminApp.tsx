@@ -39,7 +39,9 @@ export default function AdminApp() {
           <div className="gate-panel">
             <span className="gate-title">This account is not an admin</span>
             <p className="gate-text">
-              Grant the admin claim with <code>npm run set-admin -- {auth.user.uid}</code>, then check again.
+              Admin access comes from a flag on your sign-in, not from the role in your profile.
+              Set it with <code>npm run set-admin -- {auth.user.uid} --key &lt;service-account.json&gt;</code>,
+              then check again.
             </p>
             {auth.user.email && <span className="gate-email">{auth.user.email}</span>}
           </div>
