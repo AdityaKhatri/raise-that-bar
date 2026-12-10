@@ -4,7 +4,7 @@ import { getAuth, connectAuthEmulator } from 'firebase/auth';
 import type { Auth } from 'firebase/auth';
 import {
   initializeFirestore, connectFirestoreEmulator,
-  persistentLocalCache, persistentMultipleTabManager,
+  persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
 } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
@@ -35,6 +35,16 @@ interface FirebaseHandles {
 }
 
 let handles: FirebaseHandles | null = null;
+let cacheMode: 'persistent' | 'memory' = 'persistent';
+
+/**
+ * Keep Firestore data in memory only (nothing written to IndexedDB). For the
+ * admin page, which must not leave profiles on the device. Call before firebase().
+ */
+export function keepFirestoreInMemory(): void {
+  if (handles) throw new Error('keepFirestoreInMemory() must be called before firebase().');
+  cacheMode = 'memory';
+}
 
 export function firebase(): FirebaseHandles {
   if (handles) return handles;
@@ -46,7 +56,9 @@ export function firebase(): FirebaseHandles {
   const auth = getAuth(app);
   // Persistent cache so the last known profile is available offline (spec §5).
   const db = initializeFirestore(app, {
-    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+    localCache: cacheMode === 'memory'
+      ? memoryLocalCache()
+      : persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
   });
   // Must match setGlobalOptions({ region }) in functions/src/index.ts.
   const functions = getFunctions(app, 'europe-west1');

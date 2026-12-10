@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import type { User } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
-import type { DocumentData } from 'firebase/firestore';
 import { firebase } from '../lib/firebase';
 import { computeAccess } from './computeAccess';
+import { toProfile } from './profile';
 import type { AccessProfile, AccessState, Modules, Role } from './types';
 
 export interface AccessResult {
@@ -38,16 +38,6 @@ const NO_MODULES: Modules = { workout: false, nutrition: false };
 const TICK_MS = 60_000;
 
 /** Firestore Timestamps to epoch ms, so the profile is plain data for computeAccess. */
-function toProfile(data: DocumentData): AccessProfile {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(data)) {
-    out[k] = v && typeof v === 'object' && typeof (v as { toMillis?: unknown }).toMillis === 'function'
-      ? (v as { toMillis(): number }).toMillis()
-      : v;
-  }
-  return out as unknown as AccessProfile;
-}
-
 /**
  * Subscribes to the signed-in user's `users/{uid}` profile and derives the
  * access state (spec §5). Re-evaluates every minute so expiry takes effect

@@ -337,7 +337,7 @@ interface SyncAdapter {
 - Charts use Chart.js, already in the stack.
 
 **Admin view: separate Vite entry in the same repo**
-- Built to `/raise-that-bar/admin/` from the same codebase, sharing Firebase setup, types and `computeAccess`.
+- Built to `/admin/` (`admin/index.html`, `src/admin/`) from the same codebase, sharing Firebase setup, types and `computeAccess`.
 - Not in the PWA manifest or the service worker cache, so it is never installed or cached on user devices.
 - Desktop-only layout: users table with filters (role, status, expiring soon), pending approvals, invite links, bulk expiry edits, trainer seat limits and plan modules.
 - Shows profiles only, never user logs (enforced by rules, not by the UI).
@@ -347,7 +347,7 @@ interface SyncAdapter {
 Phases keep their original numbers; they are built in the order listed (reordered 2026-12-10).
 
 - **Phase 1.** Foundation: Firebase project, Google sign-in, `requestAccess`, profile doc, `computeAccess`, pending screen, mode detection, rules for `users` and `invites`. **Done.**
-- **Phase 5.** Admin view (separate entry): pending list, approve, expiry, plan modules, seat limits. Invite links are added once Phase 4 exists.
+- **Phase 5.** Admin view (separate entry): pending list, approve, expiry, plan modules, seat limits. Invite links are added once Phase 4 exists. **Done** (without invite links).
 - **Phase 3.** `FirestoreSync`, data rules, read-only and module gating in the UI. Built as its own path for account mode; the Drive code stays as it is (legacy installs only).
 - **Phase 4.** Invites: token links, `previewInvite`, `acceptInvite`, accept screen, QR display. Adds invite links to the admin view.
 - **Phase 10.** Desktop layout: the main app uses the width of a laptop or desktop screen (navigation and content laid out for wide screens) instead of a stretched phone layout. Mobile stays as it is. Comes before Phase 6 so the trainer workspace is built into it.

@@ -75,6 +75,7 @@ Decided in `docs/adr/0001-firebase-multi-tenant-subscriptions.md`; implementatio
 - `src/access/ModeGate.tsx` wraps the app in `main.tsx`; the account gate (`AuthGate.tsx`, Firebase SDK) is lazy-loaded.
 - `src/access/computeAccess.ts` is the pure client mirror of the rules; `useAccess()` subscribes to `users/{uid}`.
 - Profiles are written only by Cloud Functions (`functions/`); clients never write `users/{uid}` (`firestore.rules`).
+- Admin view: separate page at `/admin/` (`admin/index.html` → `src/admin/`), a second Vite input. Needs the `admin: true` custom claim. Memory-only Firestore cache, no service worker caching (`public/sw.js` skips `/admin`).
 - Firebase project `raise-that-bar` (`.firebaserc`): Firestore `(default)` Standard in `eur3`, Cloud Functions in `europe-west1`. Local web config lives in the gitignored `.env.local`; CI reads it from GitHub repo variables.
 - Tests: `npm test` (unit), `npm run test:emulators` (rules + functions; needs JDK 21+). Local dev against emulators: `npm run emulators` + `npm run dev:emulator`.
 
