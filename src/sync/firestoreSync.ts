@@ -63,10 +63,10 @@ const PUSH_DELAY_MS = 800;
 const DIRTY_SAVE_DELAY_MS = 2000;
 /**
  * Listeners start a little before the watermark. A server snapshot is
- * consistent, so this is only a safety net (ms rounding); re-applying a doc is
- * a no-op.
+ * consistent (it holds every change committed up to its newest syncedAt), so
+ * this only covers rounding syncedAt to ms; re-applying a doc is a no-op.
  */
-const MARGIN_MS = 5 * 60 * 1000;
+const MARGIN_MS = 1000;
 const RETRY_MS = 15_000;
 
 /** meta keys that belong to the signed-in user's data, cleared when another user signs in. */
