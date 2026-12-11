@@ -1,7 +1,10 @@
 import type { AccessProfile, AccessState, Modules, Role, TrainerInfo } from './types';
 
-/** Personal users keep write access for 7 days after `expiresAt` (ADR 0001). */
-export const PERSONAL_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * Personal users and trainees keep write access for 7 days after their access
+ * ends (ADR 0001, ADR 0003). A free trial and trainers get none.
+ */
+export const GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
 const NO_MODULES: Modules = { workout: false, nutrition: false };
 
@@ -44,9 +47,7 @@ export function computeAccess(
 
     case 'personal': {
       if (own === null) return readOnly(profile, profile.modules);
-      if (now < own) return open('active', profile, profile.modules, own + PERSONAL_GRACE_MS);
-      if (now < own + PERSONAL_GRACE_MS) return open('grace', profile, profile.modules, own + PERSONAL_GRACE_MS);
-      return readOnly(profile, profile.modules);
+      return byExpiry(profile, profile.modules, own, profile.trial === true ? 0 : GRACE_MS, now);
     }
 
     case 'trainer': {
@@ -67,13 +68,19 @@ export function computeAccess(
         workout: profile.modules.workout && plan.workout,
         nutrition: profile.modules.nutrition && plan.nutrition,
       };
-      const trainerOk = !!t && t.status === 'active' && t.expiresAt !== null && now < t.expiresAt;
-      if (own !== null && now < own && trainerOk) {
-        return open('active', profile, modules, Math.min(own, t!.expiresAt!));
-      }
-      return readOnly(profile, modules);
+      // Access ends at the earlier of the trainee's and the trainer's end date
+      // (a disabled trainer ends it at once), then the grace.
+      if (own === null || !t || t.status !== 'active' || t.expiresAt === null) return readOnly(profile, modules);
+      return byExpiry(profile, modules, Math.min(own, t.expiresAt), GRACE_MS, now);
     }
   }
+}
+
+/** Active until `end`, then in grace for `grace` ms, then read-only. */
+function byExpiry(p: AccessProfile, modules: Modules, end: number, grace: number, now: number): Access {
+  if (now < end) return open('active', p, modules, end + grace);
+  if (now < end + grace) return open('grace', p, modules, end + grace);
+  return readOnly(p, modules);
 }
 
 function open(state: 'active' | 'grace', p: AccessProfile, modules: Modules, writableUntil: number | null): Access {

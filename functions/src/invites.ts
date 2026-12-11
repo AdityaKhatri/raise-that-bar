@@ -300,7 +300,8 @@ export const acceptInvite = onCall(async req => {
     }
 
     if (me) {
-      tx.update(ref, update);
+      // Access granted by invite replaces a free trial.
+      tx.update(ref, { ...update, trial: FieldValue.delete() });
     } else {
       const created: Record<string, unknown> = {
         email: caller.email, displayName: caller.name, source: 'invite', createdAt: now, ...update,

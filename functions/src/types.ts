@@ -19,6 +19,8 @@ export type Profile = {
   trainerExpiresAt?: Timestamp;
   trainerPlanModules?: Modules;
   targetsSetBy?: 'self' | 'trainer';
+  /** Self-signup on its free trial: no grace after expiresAt. Cleared once access is granted another way. */
+  trial?: boolean;
   planModules?: Modules;
   seatLimit?: number;
   source: 'invite' | 'self-signup' | 'legacy-claim';

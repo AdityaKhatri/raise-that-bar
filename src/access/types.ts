@@ -29,6 +29,8 @@ export interface AccessProfile {
   trainerExpiresAt?: number;
   trainerPlanModules?: Modules;
   targetsSetBy?: 'self' | 'trainer';
+  /** Self-signup on its free trial (no grace after expiresAt). */
+  trial?: boolean;
   // trainer only
   planModules?: Modules;
   seatLimit?: number;

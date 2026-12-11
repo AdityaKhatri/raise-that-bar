@@ -38,6 +38,8 @@ const PROFILES: Record<string, Record<string, unknown>> = {
   bob: base('personal', 'pending', { expiresAt: null }),
   grace: base('personal', 'active', { expiresAt: ts(NOW - 2 * DAY) }),     // in the 7-day grace
   expired: base('personal', 'active', { expiresAt: ts(NOW - 8 * DAY) }),   // past grace
+  trialUser: base('personal', 'active', { trial: true, expiresAt: ts(NOW + 3 * DAY) }),
+  trialEnded: base('personal', 'active', { trial: true, expiresAt: ts(NOW - DAY) }), // no grace after a trial
   disabled: base('personal', 'disabled'),
   noNutrition: base('personal', 'active', { modules: workoutOnly }),
   adminUser: base('admin', 'active', { expiresAt: null }),
@@ -45,11 +47,15 @@ const PROFILES: Record<string, Record<string, unknown>> = {
   trainerY: base('trainer', 'active', { planModules: both, seatLimit: 5 }),
   trainerZ: base('trainer', 'active', { planModules: workoutOnly, seatLimit: 5 }),
   trainerOld: base('trainer', 'active', { planModules: both, seatLimit: 5, expiresAt: ts(NOW - DAY) }),
+  trainerLapsed: base('trainer', 'active', { planModules: both, seatLimit: 5, expiresAt: ts(NOW - 8 * DAY) }),
   trainerBanned: base('trainer', 'disabled', { planModules: both, seatLimit: 5 }),
   traineeT1: trainee('trainerX'),
   traineeT2: trainee('trainerY'),
   traineeZ: trainee('trainerZ'),                 // nutrition off in the trainer's plan
-  traineeOld: trainee('trainerOld'),             // own access fine, trainer expired
+  traineeOld: trainee('trainerOld'),             // own access fine, trainer expired a day ago (grace)
+  traineeLapsed: trainee('trainerLapsed'),       // own access fine, trainer expired past the grace
+  traineeGrace: trainee('trainerX', { expiresAt: ts(NOW - 2 * DAY) }),   // own access ended 2 days ago
+  traineeEnded: trainee('trainerX', { expiresAt: ts(NOW - 8 * DAY) }),   // past the grace
   traineeBanned: trainee('trainerBanned'),
   traineeLocked: trainee('trainerX', { targetsSetBy: 'trainer' }),
   carol: base('personal', 'active'),             // open, unaccepted invite from trainerX
@@ -211,9 +217,22 @@ describe('owner writes by access state', () => {
   it('active trainee with an active trainer writes', async () => {
     await assertSucceeds(setDoc(ref('traineeT1', 'traineeT1', 'sessions', 't1'), session('t1')));
   });
-  it('trainee whose trainer expired is read-only, even with own access unexpired', async () => {
-    await assertFails(setDoc(ref('traineeOld', 'traineeOld', 'sessions', 'o1'), session('o1')));
-    await assertFails(setDoc(ref('traineeOld', 'traineeOld', 'bodyweight', '2026-12-11'), bodyweight('2026-12-11')));
+  it('trainee in the 7-day grace after their access ends can still write', async () => {
+    await assertSucceeds(setDoc(ref('traineeGrace', 'traineeGrace', 'sessions', 'tg1'), session('tg1')));
+  });
+  it('trainee past the grace is read-only', async () => {
+    await assertFails(setDoc(ref('traineeEnded', 'traineeEnded', 'sessions', 'te1'), session('te1')));
+    await assertSucceeds(getDocs(collection(db('traineeEnded'), 'users', 'traineeEnded', 'sessions')));
+  });
+  it('trainee whose trainer expired keeps the grace, then is read-only even with own access unexpired', async () => {
+    await assertSucceeds(setDoc(ref('traineeOld', 'traineeOld', 'sessions', 'o1'), session('o1')));
+    await assertFails(setDoc(ref('traineeLapsed', 'traineeLapsed', 'sessions', 'l1'), session('l1')));
+    await assertFails(setDoc(ref('traineeLapsed', 'traineeLapsed', 'bodyweight', '2026-12-11'), bodyweight('2026-12-11')));
+  });
+  it('a free trial writes until it ends, with no grace after', async () => {
+    await assertSucceeds(setDoc(ref('trialUser', 'trialUser', 'sessions', 'tr1'), session('tr1')));
+    await assertFails(setDoc(ref('trialEnded', 'trialEnded', 'sessions', 'tr2'), session('tr2')));
+    await assertSucceeds(getDocs(collection(db('trialEnded'), 'users', 'trialEnded', 'sessions')));
   });
   it('trainee of a disabled trainer is read-only', async () => {
     await assertFails(setDoc(ref('traineeBanned', 'traineeBanned', 'sessions', 'x1'), session('x1')));

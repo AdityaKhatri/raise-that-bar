@@ -83,13 +83,30 @@ describe('requestAccess', () => {
     await expectCode(c.call('requestAccess', { legacy: false }), 'permission-denied');
   });
 
-  it('creates a pending personal self-signup profile, keyed by the caller uid', async () => {
+  it('starts a 14-day free trial for a self-signup, keyed by the caller uid', async () => {
     const u = await createUser();
     const c = await client(u);
+    const before = Date.now();
     await c.call('requestAccess', { legacy: false, uid: 'someone-else' });
     const p = await profileOf(u.uid);
-    expect(p).toMatchObject({ status: 'pending', role: 'personal', source: 'self-signup', email: u.email, expiresAt: null });
+    expect(p).toMatchObject({
+      status: 'active', role: 'personal', source: 'self-signup', email: u.email, trial: true,
+      modules: { workout: true, nutrition: true },
+    });
+    const ends = p!.expiresAt.toMillis() as number;
+    expect(ends).toBeGreaterThanOrEqual(before + 14 * DAY - 5000);
+    expect(ends).toBeLessThanOrEqual(Date.now() + 14 * DAY + 5000);
     expect(await profileOf('someone-else')).toBeUndefined();
+  });
+
+  it('a second call never restarts the trial', async () => {
+    const u = await createUser();
+    const c = await client(u);
+    await c.call('requestAccess', { legacy: false });
+    const first = (await profileOf(u.uid))!.expiresAt.toMillis();
+    await new Promise(r => setTimeout(r, 20));
+    await c.call('requestAccess', { legacy: false });
+    expect((await profileOf(u.uid))!.expiresAt.toMillis()).toBe(first);
   });
 
   it('is a no-op once a profile exists', async () => {
@@ -104,7 +121,9 @@ describe('requestAccess', () => {
   it('marks legacy claims', async () => {
     const u = await createUser();
     await (await client(u)).call('requestAccess', { legacy: true });
-    expect(await profileOf(u.uid)).toMatchObject({ source: 'legacy-claim', status: 'pending' });
+    const p = await profileOf(u.uid);
+    expect(p).toMatchObject({ source: 'legacy-claim', status: 'pending', expiresAt: null });
+    expect(p!.trial).toBeUndefined();
   });
 });
 
@@ -112,13 +131,13 @@ describe('adminApprove', () => {
   it('rejects non-admins', async () => {
     const u = await createUser();
     const c = await client(u);
-    await c.call('requestAccess', { legacy: false });
+    await c.call('requestAccess', { legacy: true });
     await expectCode(c.call('adminApprove', { uid: u.uid, role: 'personal', expiresAt: Date.now() + DAY, modules: { workout: true, nutrition: true } }), 'permission-denied');
   });
 
   it('rejects a caller with only the admin custom claim', async () => {
     const u = await createUser();
-    await (await client(u)).call('requestAccess', { legacy: false });
+    await (await client(u)).call('requestAccess', { legacy: true });
     const c = await client(await createUser({ adminClaimOnly: true }));
     await expectCode(c.call('adminApprove', { uid: u.uid, role: 'personal', expiresAt: Date.now() + DAY, modules: { workout: true, nutrition: true } }), 'permission-denied');
   });
@@ -126,7 +145,7 @@ describe('adminApprove', () => {
   it('turns a pending user active, and their live profile listener sees it without a reload', async () => {
     const u = await createUser();
     const user = await client(u);
-    await user.call('requestAccess', { legacy: false });
+    await user.call('requestAccess', { legacy: true });
 
     const states: string[] = [];
     const becameActive = new Promise<void>((resolve, reject) => {
@@ -154,7 +173,7 @@ describe('adminApprove', () => {
 
   it('approves a trainer with plan modules and seat limit', async () => {
     const u = await createUser();
-    await (await client(u)).call('requestAccess', { legacy: false });
+    await (await client(u)).call('requestAccess', { legacy: true });
     const a = await client(await createUser({ admin: true }));
     await a.call('adminApprove', { uid: u.uid, role: 'trainer', expiresAt: new Date(Date.now() + DAY).toISOString(), planModules: { workout: true, nutrition: true }, seatLimit: 10 });
     expect(await profileOf(u.uid)).toMatchObject({ role: 'trainer', status: 'active', planModules: { workout: true, nutrition: true }, modules: { workout: true, nutrition: true }, seatLimit: 10 });
@@ -162,7 +181,7 @@ describe('adminApprove', () => {
 
   it('refuses trainee and admin roles, and non-pending profiles', async () => {
     const u = await createUser();
-    await (await client(u)).call('requestAccess', { legacy: false });
+    await (await client(u)).call('requestAccess', { legacy: true });
     const a = await client(await createUser({ admin: true }));
     const args = { uid: u.uid, expiresAt: Date.now() + DAY, modules: { workout: true, nutrition: true } };
     await expectCode(a.call('adminApprove', { ...args, role: 'trainee' }), 'invalid-argument');
@@ -197,9 +216,22 @@ describe('adminUpdate', () => {
     await expectCode(a.call('adminUpdate', { uid: u.uid }), 'invalid-argument');
   });
 
+  it('setting an end date on a free trial ends the trial (the grace applies again)', async () => {
+    const u = await createUser();
+    await (await client(u)).call('requestAccess', { legacy: false });
+    const a = await client(await createUser({ admin: true }));
+    await a.call('adminUpdate', { uid: u.uid, modules: { workout: true, nutrition: false } });
+    expect((await profileOf(u.uid))!.trial).toBe(true);
+    const expiresAt = Date.now() + 60 * DAY;
+    await a.call('adminUpdate', { uid: u.uid, expiresAt });
+    const p = await profileOf(u.uid);
+    expect(p!.trial).toBeUndefined();
+    expect(p!.expiresAt.toMillis()).toBe(expiresAt);
+  });
+
   it('cascades trainer changes onto trainees and turns off modules the plan drops', async () => {
     const t = await createUser();
-    await (await client(t)).call('requestAccess', { legacy: false });
+    await (await client(t)).call('requestAccess', { legacy: true });
     const a = await client(await createUser({ admin: true }));
     await a.call('adminApprove', { uid: t.uid, role: 'trainer', expiresAt: Date.now() + 30 * DAY, planModules: { workout: true, nutrition: true }, seatLimit: 5 });
 

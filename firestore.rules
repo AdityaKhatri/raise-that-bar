@@ -8,7 +8,7 @@ rules_version = '2';
 //
 // Collection: users            Document ID: Firebase Auth uid
 //   Written only by Cloud Functions or in the console (role, status, expiresAt,
-//   modules, trainerId, planModules, targetsSetBy, ...). See spec §2.
+//   modules, trial, trainerId, planModules, targetsSetBy, ...). See spec §2.
 //   Clients never write it, so no client can change its own role or access.
 //
 // Collection: invites          Written only by Cloud Functions (spec §2).
@@ -131,20 +131,28 @@ service cloud.firestore {
 
     // ----- Access (mirrors src/access/computeAccess.ts) -----
 
+    // Personal users and trainees keep writing for 7 days after their access
+    // ends (the grace). A free trial (trial: true) has none. Trainers have none.
+    function inGrace(t) {
+      return t is timestamp && request.time < t + duration.value(7, 'd');
+    }
+
+    // A trainee's trainer is active, and their subscription has not ended more
+    // than the grace ago.
     function trainerOk(p) {
       let t = profile(p.trainerId);
-      return t.status == 'active' && t.expiresAt is timestamp && request.time < t.expiresAt;
+      return t.status == 'active' && inGrace(t.expiresAt);
     }
 
     // Can the owner of profile p write their own data right now?
     function canWrite(p) {
       return p.status == 'active' && (
         p.role == 'admin' ||
-        (p.role == 'personal' && p.expiresAt is timestamp
-            && request.time < p.expiresAt + duration.value(7, 'd')) ||
+        (p.role == 'personal' && p.get('trial', false) == true
+            && p.expiresAt is timestamp && request.time < p.expiresAt) ||
+        (p.role == 'personal' && p.get('trial', false) != true && inGrace(p.expiresAt)) ||
         (p.role == 'trainer' && p.expiresAt is timestamp && request.time < p.expiresAt) ||
-        (p.role == 'trainee' && p.expiresAt is timestamp && request.time < p.expiresAt
-            && trainerOk(p))
+        (p.role == 'trainee' && inGrace(p.expiresAt) && trainerOk(p))
       );
     }
 

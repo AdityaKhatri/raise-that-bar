@@ -24,8 +24,14 @@ function toJson(p: Profile): ProfileJson {
 }
 
 // ─── requestAccess ───────────────────────────────────────────────────────────
-// Any signed-in user with a verified email. Creates a pending personal profile
-// on first call; afterwards a no-op that returns the existing profile.
+// Any signed-in user with a verified email. On first call creates the profile:
+// a self-signup starts a TRIAL_DAYS free trial (active personal, both modules,
+// `trial: true`); a legacy claim waits as pending for the admin (ADR 0003).
+// Afterwards a no-op that returns the existing profile, so a trial is given
+// once per account.
+
+export const TRIAL_DAYS = 14;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const requestAccess = onCall(async req => {
   const caller = requireVerifiedUser(req);
@@ -35,16 +41,29 @@ export const requestAccess = onCall(async req => {
   const profile = await db.runTransaction(async tx => {
     const snap = await tx.get(ref);
     if (snap.exists) return snap.data() as Profile;
-    const created: Profile = {
-      email: caller.email,
-      displayName: caller.name,
-      role: 'personal',
-      status: 'pending',
-      expiresAt: null,
-      modules: { workout: false, nutrition: false },
-      source: legacy ? 'legacy-claim' : 'self-signup',
-      createdAt: Timestamp.now(),
-    };
+    const now = Timestamp.now();
+    const created: Profile = legacy
+      ? {
+          email: caller.email,
+          displayName: caller.name,
+          role: 'personal',
+          status: 'pending',
+          expiresAt: null,
+          modules: { workout: false, nutrition: false },
+          source: 'legacy-claim',
+          createdAt: now,
+        }
+      : {
+          email: caller.email,
+          displayName: caller.name,
+          role: 'personal',
+          status: 'active',
+          expiresAt: Timestamp.fromMillis(now.toMillis() + TRIAL_DAYS * DAY_MS),
+          modules: { workout: true, nutrition: true },
+          trial: true,
+          source: 'self-signup',
+          createdAt: now,
+        };
     tx.create(ref, created);
     return created;
   });
@@ -72,6 +91,7 @@ export const adminApprove = onCall(async req => {
     expiresAt,
     approvedAt: Timestamp.now(),
     approvedBy: adminUid,
+    trial: FieldValue.delete(),
   };
   for (const f of TRAINEE_FIELDS) update[f] = FieldValue.delete();
 
@@ -125,6 +145,8 @@ export const adminUpdate = onCall(async req => {
     } else {
       update.expiresAt = parseTimestamp(data.expiresAt, 'expiresAt');
     }
+    // Setting an end date is the admin granting access: the free trial is over.
+    if (current.trial) update.trial = FieldValue.delete();
   }
   if (data.modules !== undefined) update.modules = parseModules(data.modules, 'modules');
   if (data.status !== undefined) update.status = parseStatus(data.status);

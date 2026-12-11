@@ -202,6 +202,16 @@ describe('trainer invites', () => {
     await expectCode(t.call('trainerInvite', { modules: both, accessExpiresAt: inFuture(30) }), 'resource-exhausted');
   });
 
+  it('accepting an invite ends a free trial', async () => {
+    const t = await user(trainerProfile());
+    const r = await t.call<{ inviteId: string; token: string }>('trainerInvite', { modules: both, accessExpiresAt: inFuture(30) });
+    const u = await user(personal({ trial: true, expiresAt: Timestamp.fromMillis(inFuture(10)) }));
+    await u.call('acceptInvite', r);
+    const p = await profileOf(u.uid);
+    expect(p).toMatchObject({ role: 'trainee', trainerId: t.uid });
+    expect(p?.trial).toBeUndefined();
+  });
+
   it('a personal user accepts and becomes the trainer\'s trainee', async () => {
     const t = await user(trainerProfile());
     const r = await t.call<{ inviteId: string; token: string }>('trainerInvite', { modules: { workout: true, nutrition: false }, accessExpiresAt: inFuture(30) });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeAccess, PERSONAL_GRACE_MS } from './computeAccess';
+import { computeAccess, GRACE_MS } from './computeAccess';
 import type { AccessProfile, Modules, TrainerInfo } from './types';
 
 const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
@@ -68,7 +68,7 @@ describe('computeAccess: personal and the 7-day grace', () => {
 
   it('active before expiry', () => {
     const a = computeAccess(profile({ expiresAt: exp }), null, exp - 1);
-    expect(a).toMatchObject({ state: 'active', canWrite: true, writableUntil: exp + PERSONAL_GRACE_MS });
+    expect(a).toMatchObject({ state: 'active', canWrite: true, writableUntil: exp + GRACE_MS });
   });
 
   it('grace exactly at expiry (expiry is exclusive)', () => {
@@ -76,11 +76,11 @@ describe('computeAccess: personal and the 7-day grace', () => {
   });
 
   it('grace on the last millisecond of the 7 days', () => {
-    expect(computeAccess(profile({ expiresAt: exp }), null, exp + PERSONAL_GRACE_MS - 1).state).toBe('grace');
+    expect(computeAccess(profile({ expiresAt: exp }), null, exp + GRACE_MS - 1).state).toBe('grace');
   });
 
   it('read-only exactly when grace ends', () => {
-    const a = computeAccess(profile({ expiresAt: exp }), null, exp + PERSONAL_GRACE_MS);
+    const a = computeAccess(profile({ expiresAt: exp }), null, exp + GRACE_MS);
     expect(a).toMatchObject({ state: 'read-only', canWrite: false, writableUntil: null });
   });
 
@@ -96,6 +96,21 @@ describe('computeAccess: personal and the 7-day grace', () => {
   it('modules are the profile modules, no layering', () => {
     expect(computeAccess(profile({ modules: { workout: false, nutrition: true } }), null, NOW).modules)
       .toEqual({ workout: false, nutrition: true });
+  });
+});
+
+describe('computeAccess: free trial', () => {
+  it('active until expiresAt, writable until then (no grace)', () => {
+    expect(computeAccess(profile({ trial: true, expiresAt: NOW + 3 * DAY }), null, NOW))
+      .toMatchObject({ state: 'active', canWrite: true, writableUntil: NOW + 3 * DAY });
+  });
+
+  it('read-only exactly when the trial ends', () => {
+    expect(computeAccess(profile({ trial: true, expiresAt: NOW }), null, NOW)).toMatchObject({ state: 'read-only', canWrite: false });
+  });
+
+  it('once the trial flag is cleared the grace applies again', () => {
+    expect(computeAccess(profile({ trial: false, expiresAt: NOW }), null, NOW).state).toBe('grace');
   });
 });
 
@@ -120,20 +135,22 @@ describe('computeAccess: trainee', () => {
     expect(computeAccess(trainee(), null, NOW)).toMatchObject({ state: 'active', canWrite: true });
   });
 
-  it('writable until the earlier of own and trainer expiry', () => {
+  it('writable until the earlier of own and trainer expiry, plus the grace', () => {
     expect(computeAccess(trainee({ expiresAt: NOW + 5 * DAY, trainerExpiresAt: NOW + 2 * DAY }), null, NOW).writableUntil)
-      .toBe(NOW + 2 * DAY);
+      .toBe(NOW + 2 * DAY + GRACE_MS);
     expect(computeAccess(trainee({ expiresAt: NOW + 2 * DAY, trainerExpiresAt: NOW + 5 * DAY }), null, NOW).writableUntil)
-      .toBe(NOW + 2 * DAY);
+      .toBe(NOW + 2 * DAY + GRACE_MS);
   });
 
-  it('capped by trainer expiry: expired trainer with an unexpired trainee is read-only', () => {
-    expect(computeAccess(trainee({ expiresAt: NOW + 30 * DAY, trainerExpiresAt: NOW }), null, NOW).state).toBe('read-only');
+  it('7-day grace from own expiry (exclusive), then read-only', () => {
+    expect(computeAccess(trainee({ expiresAt: NOW }), null, NOW)).toMatchObject({ state: 'grace', canWrite: true, writableUntil: NOW + GRACE_MS });
+    expect(computeAccess(trainee({ expiresAt: NOW - GRACE_MS + 1 }), null, NOW).state).toBe('grace');
+    expect(computeAccess(trainee({ expiresAt: NOW - GRACE_MS }), null, NOW)).toMatchObject({ state: 'read-only', canWrite: false });
   });
 
-  it('read-only exactly at own expiry, no grace for trainees', () => {
-    expect(computeAccess(trainee({ expiresAt: NOW }), null, NOW).state).toBe('read-only');
-    expect(computeAccess(trainee({ expiresAt: NOW - 1 }), null, NOW).state).toBe('read-only');
+  it('7-day grace from the trainer\'s expiry too, when it comes first', () => {
+    expect(computeAccess(trainee({ expiresAt: NOW + 30 * DAY, trainerExpiresAt: NOW }), null, NOW).state).toBe('grace');
+    expect(computeAccess(trainee({ expiresAt: NOW + 30 * DAY, trainerExpiresAt: NOW - GRACE_MS }), null, NOW).state).toBe('read-only');
   });
 
   it('read-only when the trainer is disabled', () => {
@@ -172,7 +189,7 @@ describe('computeAccess: module layering', () => {
   });
 
   it('layering still applies when read-only', () => {
-    const a = computeAccess(trainee({ expiresAt: NOW - DAY, trainerPlanModules: { workout: true, nutrition: false } }), null, NOW);
+    const a = computeAccess(trainee({ expiresAt: NOW - 8 * DAY, trainerPlanModules: { workout: true, nutrition: false } }), null, NOW);
     expect(a).toMatchObject({ state: 'read-only', modules: { workout: true, nutrition: false } });
   });
 

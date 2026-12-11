@@ -38,6 +38,8 @@ const CLIENTS = [
   { uid: 'local_client_bikash', email: 'bikash@example.com', name: 'Bikash', modules: { workout: true, nutrition: false }, expiresAt: inDays(10), sex: 'male' as const, bodyweight: 80, strength: 1.4 },
 ];
 const PENDING: Account = { uid: 'local_pending', email: 'pending@example.com', name: 'Pending User' };
+// Self-signup on the 14-day free trial (ADR 0003), 3 days left: shows the trial banner.
+const TRIAL: Account = { uid: 'local_trial', email: 'trial@example.com', name: 'Trial User' };
 
 try {
   await db.listCollections();
@@ -47,7 +49,7 @@ try {
 }
 
 // Auth accounts with a Google provider, so they are listed in the emulator's sign-in popup.
-const accounts = [ADMIN, TRAINER, ...CLIENTS, PENDING];
+const accounts = [ADMIN, TRAINER, ...CLIENTS, PENDING, TRIAL];
 // importUsers cannot overwrite in the emulator: remove these accounts first (missing ones are ignored).
 await auth.deleteUsers(accounts.map(a => a.uid));
 const result = await auth.importUsers(accounts.map(a => ({
@@ -88,7 +90,9 @@ for (const c of CLIENTS) {
   console.log(`  ${c.name} <${c.email}>: ${countDocs(docs)}`);
 }
 
-await resetProfile(PENDING, { email: PENDING.email, displayName: PENDING.name, role: 'personal', status: 'pending', modules: both, expiresAt: null, source: 'self-signup', createdAt: now });
+// Only legacy claims (and former trainees) wait for approval; self-signups start a trial.
+await resetProfile(PENDING, { email: PENDING.email, displayName: PENDING.name, role: 'personal', status: 'pending', modules: both, expiresAt: null, source: 'legacy-claim', createdAt: now });
+await resetProfile(TRIAL, { email: TRIAL.email, displayName: TRIAL.name, role: 'personal', status: 'active', modules: both, expiresAt: inDays(3), trial: true, source: 'self-signup', createdAt: now });
 
 console.log(`
 Seeded the emulators (${PROJECT}). In the Google sign-in popup, pick:
@@ -96,5 +100,6 @@ Seeded the emulators (${PROJECT}). In the Google sign-in popup, pick:
   ${CLIENTS.map(c => `${c.name.padEnd(14)} ${c.email.padEnd(22)} client of ${TRAINER.name}`).join('\n  ')}
   ${ADMIN.name.padEnd(14)} ${ADMIN.email.padEnd(22)} admin: /admin/
   ${PENDING.name.padEnd(14)} ${PENDING.email.padEnd(22)} waiting for approval (approve it in /admin/)
+  ${TRIAL.name.padEnd(14)} ${TRIAL.email.padEnd(22)} free trial, 3 days left (Trials tab in /admin/)
 Data is lost when the emulators stop; run this again after restarting them.`);
 process.exit(0);
