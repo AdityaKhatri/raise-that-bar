@@ -69,7 +69,7 @@ Proxy contract: `POST <PROXY_URL>` with `{ "prompt": string }` → raw Gemini AP
 
 ### Accounts & subscriptions (Firebase)
 
-Decided in `docs/adr/0001-firebase-multi-tenant-subscriptions.md`; implementation reference is `docs/spec/subscriptions.md` (build order in its §7). **Phases 1 (foundation), 5 (admin view), 3 (Firestore sync), 4 (invites), 6 and 7a (trainer Clients tab) are built**; the rest are not.
+Decided in `docs/adr/0001-firebase-multi-tenant-subscriptions.md`; implementation reference is `docs/spec/subscriptions.md` (build order in its §7). **Phases 1 (foundation), 5 (admin view), 3 (Firestore sync), 4 (invites), 6 and 7a (trainer Clients tab) and 10 (desktop layout) are built**; the rest are not.
 
 - `meta.mode` (`'legacy' | 'account'`) is set once per install by `src/access/mode.ts`. Existing data → `legacy` (the app exactly as before, no Firebase loaded). Empty install → `account` (sign-in gate). With no `VITE_FIREBASE_*` config the app stays legacy and saves no mode.
 - `src/access/ModeGate.tsx` wraps the app in `main.tsx`; the account gate (`AuthGate.tsx`, Firebase SDK) is lazy-loaded.
@@ -418,6 +418,7 @@ Each phase should ship in a working state before moving on. Don't half-build pha
 - **Denormalize names** in sessions and history records. Renames in templates/exercises shouldn't rewrite history.
 - **Update `updatedAt`** on every mutation. This is what Phase 5 sync depends on.
 - **Escape user input** rendered as HTML. `escapeHtml()` helper exists.
+- **Wide screens** (≥1024px) are styled only in `src/styles/desktop.css`, loaded last: side nav instead of the bottom nav, content centred at a per-view `--page-max`. A new view gets its width and centring there; view stylesheets stay mobile-only.
 
 ---
 
