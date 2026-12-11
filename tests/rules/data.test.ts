@@ -54,6 +54,7 @@ const PROFILES: Record<string, Record<string, unknown>> = {
   traineeLocked: trainee('trainerX', { targetsSetBy: 'trainer' }),
   carol: base('personal', 'active'),             // open, unaccepted invite from trainerX
   dave: base('personal', 'pending'),             // former trainee of trainerX
+  traineeNoWorkout: trainee('trainerX', { modules: { workout: false, nutrition: true } }),
 };
 
 const db = (uid: string | null): Firestore =>
@@ -86,6 +87,12 @@ const target = (id: string, setBy: string) => ({
   id, date: '2026-12-10', targetCalories: 2400, calculatedMaintenance: 2700, weightAtTime: 81,
   note: '', setBy, setByRole: 'self', updatedAt: NOW,
 });
+const assigned = (id: string, assignedBy: string, updatedAt = NOW) => ({
+  id, date: '2026-12-14', sourceWorkoutId: 'w1', note: 'Go easy on the last set', assignedBy,
+  assignedByName: 'Coach X', exercises: [],
+  workout: { name: 'Upper A', notes: '', groups: [{ id: 'g1', name: 'Main', groupType: 'main', blocks: [] }] },
+  updatedAt,
+});
 const tomb = (updatedAt = NOW) => ({ deleted: true, updatedAt });
 const omit = (d: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== key));
 
@@ -106,6 +113,9 @@ beforeAll(async () => {
     await setDoc(doc(fs, 'users', 'alice', 'sessions', 'newer'), session('newer', NOW));
     await setDoc(doc(fs, 'users', 'traineeT1', 'targets', 'cg_trainer'), { ...target('cg_trainer', 'trainerX'), setByRole: 'trainer' });
     await setDoc(doc(fs, 'users', 'traineeT1', 'programs', 'p1'), { assignedBy: 'trainerX', updatedAt: NOW });
+    await setDoc(doc(fs, 'users', 'traineeT1', 'assignedWorkouts', 'aw1'), assigned('aw1', 'trainerX'));
+    // Planned by trainerY back when traineeT1 trained with them.
+    await setDoc(doc(fs, 'users', 'traineeT1', 'assignedWorkouts', 'awOld'), assigned('awOld', 'trainerY'));
   });
 });
 
@@ -314,5 +324,57 @@ describe('tombstones and last-write-wins', () => {
   });
   it('the body profile cannot be tombstoned', async () => {
     await assertFails(setDoc(ref('alice', 'alice', 'bodyProfile', 'profile'), tomb(NOW + 10)));
+  });
+});
+
+describe('trainer-planned workouts (assignedWorkouts)', () => {
+  it('the client and their trainer read them; nobody else does', async () => {
+    await assertSucceeds(getDoc(ref('traineeT1', 'traineeT1', 'assignedWorkouts', 'aw1')));
+    await assertSucceeds(getDocs(collection(db('trainerX'), 'users', 'traineeT1', 'assignedWorkouts')));
+    await assertFails(getDoc(ref('trainerY', 'traineeT1', 'assignedWorkouts', 'aw1')));
+    await assertFails(getDoc(ref('alice', 'traineeT1', 'assignedWorkouts', 'aw1')));
+    await assertFails(getDoc(ref('adminUser', 'traineeT1', 'assignedWorkouts', 'aw1')));
+  });
+  it('the current trainer plans, moves and removes workouts', async () => {
+    await assertSucceeds(setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'awNew'), assigned('awNew', 'trainerX')));
+    await assertSucceeds(setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'awNew'),
+      { ...assigned('awNew', 'trainerX', NOW + 5), date: '2026-12-15' }));
+    await assertSucceeds(setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'awNew'), tomb(NOW + 10)));
+  });
+  it('the client cannot write them, not even to remove one', async () => {
+    await assertFails(setDoc(ref('traineeT1', 'traineeT1', 'assignedWorkouts', 'aw1'), assigned('aw1', 'trainerX', NOW + 5)));
+    await assertFails(setDoc(ref('traineeT1', 'traineeT1', 'assignedWorkouts', 'aw1'), tomb(NOW + 5)));
+    await assertFails(setDoc(ref('traineeT1', 'traineeT1', 'assignedWorkouts', 'mine'), assigned('mine', 'traineeT1')));
+    await assertFails(deleteDoc(ref('traineeT1', 'traineeT1', 'assignedWorkouts', 'aw1')));
+  });
+  it('a trainer writes only as themselves, only for their own clients', async () => {
+    await assertFails(setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'forged'), assigned('forged', 'trainerY')));
+    await assertFails(setDoc(ref('trainerY', 'traineeT1', 'assignedWorkouts', 'x1'), assigned('x1', 'trainerY')));
+    await assertFails(setDoc(ref('trainerX', 'alice', 'assignedWorkouts', 'x2'), assigned('x2', 'trainerX')));
+    await assertFails(setDoc(ref('alice', 'alice', 'assignedWorkouts', 'x3'), assigned('x3', 'alice')));
+  });
+  it('a trainer cannot change or remove what a former trainer planned', async () => {
+    await assertFails(setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'awOld'), assigned('awOld', 'trainerX', NOW + 5)));
+    await assertFails(setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'awOld'), tomb(NOW + 5)));
+  });
+  it('an expired or disabled trainer cannot plan; nor with the client\'s workout module off', async () => {
+    await assertFails(setDoc(ref('trainerOld', 'traineeOld', 'assignedWorkouts', 'o1'), assigned('o1', 'trainerOld')));
+    await assertFails(setDoc(ref('trainerBanned', 'traineeBanned', 'assignedWorkouts', 'b1'), assigned('b1', 'trainerBanned')));
+    await assertFails(setDoc(ref('trainerX', 'traineeNoWorkout', 'assignedWorkouts', 'n1'), assigned('n1', 'trainerX')));
+  });
+  it('validates the doc and keeps last-write-wins', async () => {
+    const w = (d: Record<string, unknown>) => setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'v1'), d);
+    await assertFails(w({ ...assigned('v1', 'trainerX'), extra: 1 }));
+    await assertFails(w(omit(assigned('v1', 'trainerX'), 'workout')));
+    await assertFails(w({ ...assigned('v1', 'trainerX'), workout: { name: '', groups: [] } }));
+    await assertFails(w({ ...assigned('v1', 'trainerX'), workout: { name: 'A', groups: [], secret: 1 } }));
+    await assertFails(w({ ...assigned('v1', 'trainerX'), date: '14/12/2026' }));
+    await assertFails(w({ ...assigned('v1', 'trainerX'), id: 'other' }));
+    await assertSucceeds(w(assigned('v1', 'trainerX', NOW + 20)));
+    await assertFails(w(assigned('v1', 'trainerX', NOW + 10)));
+  });
+  it('a session may record which planned workout it came from', async () => {
+    await assertSucceeds(setDoc(ref('traineeT1', 'traineeT1', 'sessions', 'fromPlan'), { ...session('fromPlan'), assignedId: 'aw1' }));
+    await assertFails(setDoc(ref('traineeT1', 'traineeT1', 'sessions', 'badRef'), { ...session('badRef'), assignedId: 42 }));
   });
 });

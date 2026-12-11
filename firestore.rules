@@ -29,6 +29,14 @@ rules_version = '2';
 //   - startedAt: number | finishedAt: number|null | durationMs: number|null (optional)
 //   - workoutId: string|null (<= 100), workoutName: string (<= 200) (optional)
 //   - unplanned: bool, notes: string (<= 5000), estimatedKcal: number|null (optional)
+//   - assignedId: string|null (<= 100) (optional) - the assignedWorkouts doc it was started from
+//
+// assignedWorkouts/{id}   (workout module; written by the current trainer only)
+//   - id (== doc id), date (YYYY-MM-DD), updatedAt (required)
+//   - workout: map (required) { name: string (1..200), groups: list (<= 50), notes: string (<= 5000, optional) }
+//   - assignedBy: string (required, == the writing trainer's uid; immutable per doc)
+//   - exercises: list (<= 100), sourceWorkoutId: string|null (<= 100), note: string (<= 1000),
+//     assignedByName: string (<= 200) (optional)
 //
 // workouts/{id}           (workout module)
 //   - id (== doc id), name: string (1..200), groups: list (<= 50), updatedAt (required)
@@ -146,6 +154,14 @@ service cloud.firestore {
       return isOwner(uid) || (isAuthenticated() && exists(userPath(uid)) && isTrainerOf(uid));
     }
 
+    // The caller is uid's current trainer, may write right now (active, not
+    // expired), and uid's workout module is on: may plan workouts for uid.
+    function trainerCanPlan(uid) {
+      return isAuthenticated() && exists(userPath(uid)) && isTrainerOf(uid)
+          && canWrite(profile(request.auth.uid))
+          && moduleOn(profile(uid), 'workout');
+    }
+
     // ----- Validation helpers (d = request.resource.data) -----
 
     function isDate(s) { return s is string && s.matches('^\\d{4}-\\d{2}-\\d{2}$'); }
@@ -178,7 +194,8 @@ service cloud.firestore {
 
     function isValidSession(d, id) {
       return d.keys().hasOnly(['id', 'date', 'startedAt', 'finishedAt', 'durationMs', 'workoutId',
-                               'workoutName', 'unplanned', 'groups', 'notes', 'estimatedKcal', 'updatedAt'])
+                               'workoutName', 'unplanned', 'groups', 'notes', 'estimatedKcal', 'assignedId',
+                               'updatedAt'])
           && d.keys().hasAll(['id', 'date', 'groups', 'updatedAt'])
           && d.id == id && str(d, 'id', 100)
           && isDate(d.date)
@@ -191,7 +208,8 @@ service cloud.firestore {
           && optStr(d, 'workoutName', 200)
           && optBool(d, 'unplanned')
           && optStr(d, 'notes', 5000)
-          && optNumOrNull(d, 'estimatedKcal', 0, 100000);
+          && optNumOrNull(d, 'estimatedKcal', 0, 100000)
+          && optStrOrNull(d, 'assignedId', 100);
     }
 
     function isValidWorkout(d, id) {
@@ -203,6 +221,27 @@ service cloud.firestore {
           && validUpdatedAt(d)
           && optStr(d, 'notes', 5000)
           && optBool(d, 'archived');
+    }
+
+    // A trainer-planned workout: written only by the trainer, as themselves.
+    function isValidAssignedWorkout(d, id) {
+      return d.keys().hasOnly(['id', 'date', 'workout', 'exercises', 'sourceWorkoutId', 'note',
+                               'assignedBy', 'assignedByName', 'updatedAt'])
+          && d.keys().hasAll(['id', 'date', 'workout', 'assignedBy', 'updatedAt'])
+          && d.id == id && str(d, 'id', 100)
+          && isDate(d.date)
+          && d.assignedBy == request.auth.uid
+          && d.workout is map
+          && d.workout.keys().hasOnly(['name', 'notes', 'groups'])
+          && d.workout.keys().hasAll(['name', 'groups'])
+          && str(d.workout, 'name', 200) && d.workout.name.size() > 0
+          && optStr(d.workout, 'notes', 5000)
+          && d.workout.groups is list && d.workout.groups.size() <= 50
+          && optList(d, 'exercises', 100)
+          && optStrOrNull(d, 'sourceWorkoutId', 100)
+          && optStr(d, 'note', 1000)
+          && optStr(d, 'assignedByName', 200)
+          && validUpdatedAt(d);
     }
 
     function isValidPlanDay(d, date) {
@@ -335,6 +374,19 @@ service cloud.firestore {
                       && (isValidPlanDay(request.resource.data, date) || isTombstone(request.resource.data));
         allow update: if ownerCanWrite(uid, 'workout') && notOlder()
                       && (isValidPlanDay(request.resource.data, date) || isTombstone(request.resource.data));
+        allow delete: if false;
+      }
+
+      // Trainer-planned workouts: written only by the current trainer (while
+      // they may write and the client's workout module is on), never over a
+      // doc another trainer assigned. The client only reads them.
+      match /assignedWorkouts/{id} {
+        allow read: if canRead(uid);
+        allow create: if trainerCanPlan(uid)
+                      && (isValidAssignedWorkout(request.resource.data, id) || isTombstone(request.resource.data));
+        allow update: if trainerCanPlan(uid) && notOlder()
+                      && resource.data.get('assignedBy', request.auth.uid) == request.auth.uid
+                      && (isValidAssignedWorkout(request.resource.data, id) || isTombstone(request.resource.data));
         allow delete: if false;
       }
 
