@@ -86,6 +86,7 @@ Mirrors the current IndexedDB stores. Every doc keeps the local `id` as its doc 
 | `foodLogs/{id}` | owner | nutrition |
 | `targets/{id}` | owner, or trainer through `trainerSetTargets` (see below) | nutrition |
 | `exercises/{id}` | owner, `source: "custom"` rows only | workout |
+| `stats/{id}` | Cloud Functions only (triggers, see "Per-user stats"); the owner and their trainer read | none |
 
 - **Body data belongs to the user.** Bodyweight, measurements and body profile are written only by the user. Trainers can read them, never write them.
 - **Calorie targets are versioned.** Each change is a new doc `targets/cg_<ms>`, the app's existing `calorieGoalLog` record plus sync fields: `{ id, date (effective date, YYYY-MM-DD), targetCalories, calculatedMaintenance, weightAtTime, note, setBy: uid, setByRole: 'self' | 'trainer', updatedAt }`. The target in force on a day is the latest doc with `date` on or before it. The Progress screen's step-line goal reads this history. Macro targets are not stored: the protein goal is derived from bodyweight (2 g/kg).
@@ -368,17 +369,49 @@ Store to collection mapping (doc id = the local key):
 | `calorieGoalLog` | `id` | `targets/{id}` (adds `setBy`, `setByRole`, `updatedAt`; `date` is the effective date) | nutrition |
 | `assignedWorkouts` (pull-only) | `id` | `assignedWorkouts/{id}` | workout |
 | `sessionComments` (pull-only) | `id` | `sessionComments/{id}` | workout |
+| `stats` (pull-only) | `id` | `stats/{id}` | none |
 
 - `plan` is the user's own day schedule; trainer-planned workouts are the pull-only `assignedWorkouts` store (Phase 7a), trainer comments the pull-only `sessionComments` store (Phase 7b). Local writes to pull-only stores are refused by the write guard, and so are `calorieGoalLog` writes once `targetsSetBy` is `trainer`. `meta` (preferences, active session, sync state) is not synced.
 - **Push is write-through.** Every local put or delete also writes the matching doc. The Firestore SDK queues writes while offline.
 - **Deletes are tombstones**: `{ deleted: true, updatedAt }`, never a hard delete, so devices that were offline still learn about them.
-- **Pull** runs after sign-in and on live snapshots: a remote doc wins when its `updatedAt` is newer than the local record. A tombstone deletes the local record. A local record missing remotely is pushed.
+- **Pull** runs after sign-in and on live snapshots: a remote doc wins when its `updatedAt` is newer than the local record. A tombstone deletes the local record. Listeners read only docs changed since the device last synced (see "Change-only sync"). Local changes the server has not confirmed yet are kept in a dirty list and sent on the next start.
 - **Rejected writes** (expired, module off, offline past the queue) are kept in an outbox in `meta` and shown as "not synced". They are retried when access allows writes again.
 - **Rules** (`firestore.rules`, tests in `tests/rules/data.test.ts`): every doc is validated on create and update (allowed fields, types, sizes; nested lists by length only). An update may not move `updatedAt` backwards (server-side LWW), and `updatedAt` may be at most one day ahead of server time. Hard deletes are denied. Admins write their own data like any active user. `sessionComments` is written only by the trainer (Phase 7b); `measurements` stays denied until a feature writes it.
 - **One account per install.** The install remembers which uid its data belongs to (`meta.syncUid`). When a different account signs in, the synced stores (and the custom exercises) are cleared first, so one account's data is never pushed into another.
 - **First launch** waits for the first server snapshot (up to 8 s, not at all when offline) before showing the app, and skips onboarding when the account already has data.
 - **Live updates** reach views through the data hooks (`useDataChanged`); views that load data directly pick changes up the next time they open.
 - **Read-only and module gating**: in read-only state the app blocks new writes at the data layer and explains why. Modules that are off are hidden from navigation and screens.
+
+### Change-only sync
+
+A listener that re-reads a whole collection on every start bills every doc each time, and Firestore bills a listener that was disconnected for more than 30 minutes as a new query. So each device reads only what changed since it last synced, and a new device reads only recent history.
+
+- **`syncedAt` on every doc.** Every write to `users/{uid}/…` sets `syncedAt` to `serverTimestamp()`: the app, the trainer's writes, the callables (`trainerSetTargets`) and the stats triggers. The rules require it on every create and update (`stamped()`: `syncedAt == request.time`) and list it in each validator's fields. `fromDoc` drops it, so it never reaches IndexedDB. A doc without `syncedAt` is invisible to change-only listeners; there is no production account-mode data yet, so no backfill is needed.
+- **Watermarks.** Per collection, the device keeps the newest `syncedAt` it has applied (`meta.syncWatermarks`). Listeners query `syncedAt > watermark − 1 s`. A server snapshot is consistent (it holds every change committed up to its newest `syncedAt`), so the margin only covers rounding to milliseconds; re-applying a doc is a no-op.
+- **First start of a collection on a device** (no watermark yet):
+  1. Read the newest doc by `syncedAt` from the server, and start the listener from there.
+  2. Pull the window: dated collections (`sessions`, `plan`, `foodLogs`, `assignedWorkouts`) from `today − WINDOW_DAYS` (35 days); `bodyweight` the newest 60 by date (the latest weight drives the protein goal and kcal estimates however old it is); `foodLogs` also every meal still `pending`, so the pending banner counts all of them. Other collections (`workouts`, `exercises`, `bodyProfile`, `targets`, `sessionComments`, `stats`) are pulled whole.
+  3. Record the oldest date the device holds every doc from (`meta.syncHistoryFrom`, per store; `''` = all), then save the watermark.
+  Docs pulled this way are applied pull-only: they never cause a push.
+- **Older history on demand** (`src/sync/history.ts`, no Firebase imports). `ensureHistory(stores, from)` fetches the docs dated from `from` up to what the device holds and moves `syncHistoryFrom` back. Today and Plan call it (through `useHistory`) when the selected day or month is older; Profile calls `ensureAllHistory()` before exporting or importing a backup. In legacy mode there is no fetcher and the device holds everything.
+- **Dirty list.** A local change is added to `meta.syncDirty` before it is sent, and removed once the server confirms it (removal saved after 2 s). On start, entries still there are sent again. This replaces "push local records missing remotely", which needed a full read.
+- `syncDirty`, `syncWatermarks` and `syncHistoryFrom` belong to the signed-in user and are cleared with their data when another account signs in.
+
+### Per-user stats
+
+Streaks, totals, charts, records and "Prev:" need every session, not the last 35 days. Rather than pull the whole history, Cloud Functions keep small summaries in `users/{uid}/stats` (`functions/src/stats.ts`, with the pure summary code in `functions/src/shared/stats.ts`, which the app imports too):
+
+| Doc id | Field | Holds |
+|---|---|---|
+| `training_<yyyy-mm>` | `sessions: { [sessionId]: SessionSummary }` | per finished session (by session date): date, start, workout id and name, unplanned, assigned id, duration, kcal, volume, and per exercise: completed sets, time, distance, top set, best e1RM set, chart volume, the heaviest set ("Prev:") |
+| `nutrition_<yyyy>` | `days: { [date]: DaySummary }` | per day: kcal, protein, carbs, meals, pending meals |
+| `bodyweight` | `entries: { [date]: { weight, unit } }` | every bodyweight |
+
+- **Triggers** (`statsOnSession`, `statsOnFoodLog`, `statsOnBodyweight`; v2 `onDocumentWritten`, `europe-west1`). Each rebuilds the one entry its doc feeds from the data as it is now, inside a transaction (a food log re-reads its whole day), and removes the entry from the doc it was in when the date moved. Retried or out-of-order events therefore converge. Unfinished sessions and tombstones have no entry. Every write sets `syncedAt` and an `updatedAt` that always grows, so devices pick it up.
+- **Rules**: the owner and their current trainer read (`canRead`); nobody writes from a client.
+- **Client**: `stats` is a pull-only store. `src/stats/derive.ts` merges the server's summaries with the device's own records: local records for every date from `syncHistoryFrom` (and any record held locally), server summaries for older dates. With all history held (and in legacy mode) the views use local records only, so legacy installs never need stats. Hooks: `useTrainingSummaries`, `useNutritionDays`, `useBodyweightSeries`.
+- **Trainer**: client progress reads the client's stats docs; plan, overview and copy-week read only the month or week shown; the sessions list pages 20 at a time.
+- Size: a month of daily sessions with ten exercises each is well under 100 KB, far below the 1 MiB doc limit.
 
 ## 6. Legacy mode
 
@@ -439,6 +472,7 @@ Phases keep their original numbers; they are built in the order listed (reordere
 - **Phase 7a.** Trainer client view, write side, first part: planning workouts for one or several clients (`assignedWorkouts`), module toggles and trainee expiry (`trainerUpdateTrainee`), removing a client (`trainerRemoveTrainee`). Invites move from Profile to the Clients tab. Phases 6 and 7a were moved ahead of Phase 10 on 2026-12-11 at the user's request. **Done.** Clients see trainer-planned workouts on Today and in Plan and start them like templates; they cannot change them (pull-only `assignedWorkouts` store). The trainer callables and the `assignedWorkouts` rules are tested on the emulators but not deployed to production yet.
 - **Phase 10.** Desktop layout: the main app uses the width of a laptop or desktop screen (navigation and content laid out for wide screens) instead of a stretched phone layout. Mobile stays as it is. The Clients tab is already responsive (list | detail on wide screens). **Done.** From 1024px a side nav (icon rail, labels from 1280px) replaces the bottom nav and More sheet, and views centre their content at a per-view width, with two columns where they fit (`src/styles/desktop.css`).
 - **Phase 7b.** Trainer client view, write side, rest: `trainerSetTargets`, session comments, copying a week between clients, overview across clients, `leaveTrainer` for trainees, `listMyInvites`. **Done.** Trainers set a client's calorie target from Manage (then only the trainer can change it; the client's Profile shows "Set by <trainer>"), comment on sessions (clients see them on Today and the session page), copy a planned week to another week and other clients from the Plan tab, and see every client's week when no client is picked ("This week" on phones). Trainees can leave their trainer from Profile. Invites take an optional email; the pending screen lists invites sent to the user's email and opens them without the link. Tested on the emulators, not deployed to production yet. Still open from §6a: adjusting dates or sets across selected clients in bulk.
+- **Phase 3b.** Change-only sync and per-user stats (§5, "Change-only sync" and "Per-user stats"), added 2026-12-11 to keep reads and listener costs down. **Done.** Tested on the emulators, not deployed to production yet.
 - **Phase 2.** Sync adapter refactor: move existing Drive code behind `SyncAdapter`. No behavior change. Moved later: account and legacy installs never sync both ways, so Phase 3 does not need it; it is done together with Phase 8, where Drive data flows into Firestore.
 - **Phase 8.** Legacy claim migration and Drive restore on a new device.
 - **Phase 9.** Later: legacy sunset, 4 Percent Training onto the platform.
