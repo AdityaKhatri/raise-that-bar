@@ -14,6 +14,9 @@ describe('accessSummary', () => {
     expect(accessSummary({ status: 'active', expiresAt: NOW + 3 * DAY }, NOW)).toMatchObject({ tone: 'warn', short: '3 days left' });
     expect(accessSummary({ status: 'active', expiresAt: NOW - DAY }, NOW)).toMatchObject({ tone: 'warn', short: 'Grace' });
     expect(accessSummary({ status: 'active', expiresAt: NOW - 7 * DAY }, NOW)).toMatchObject({ tone: 'off', short: 'Ended' });
+    // The trainer's own end comes first: it decides.
+    expect(accessSummary({ status: 'active', expiresAt: NOW + 40 * DAY, trainerExpiresAt: NOW - DAY }, NOW)).toMatchObject({ short: 'Grace' });
+    expect(accessSummary({ status: 'active', expiresAt: NOW - 3 * DAY, trainerExpiresAt: NOW - 10 * DAY }, NOW)).toMatchObject({ short: 'Ended' });
     expect(accessSummary({ status: 'disabled', expiresAt: NOW + 40 * DAY }, NOW).tone).toBe('off');
   });
 });

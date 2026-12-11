@@ -649,7 +649,11 @@ function AccessField({ profile }: { profile: AccessProfile }) {
   const [now] = useState(() => Date.now());
   if (profile.role === 'admin') return null;
   const notice = accessNotice(profile, now);
-  const until = profile.expiresAt !== null ? formatDay(profile.expiresAt - 1) : null;
+  // A trainee's access ends at the earlier of their own end and their trainer's.
+  const end = profile.role === 'trainee' && profile.expiresAt !== null && profile.trainerExpiresAt != null
+    ? Math.min(profile.expiresAt, profile.trainerExpiresAt)
+    : profile.expiresAt;
+  const until = end !== null ? formatDay(end - 1) : null;
   const value = notice ? notice.short : until ? `Until ${until}` : '—';
   return (
     <div className="profile-field" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>

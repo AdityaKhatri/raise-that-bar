@@ -18,17 +18,19 @@ export interface AccessSummary {
 }
 
 /** A client's access as the trainer should read it. */
-export function accessSummary(c: Pick<AccessProfile, 'status' | 'expiresAt'>, now: number): AccessSummary {
+export function accessSummary(c: Pick<AccessProfile, 'status' | 'expiresAt' | 'trainerExpiresAt'>, now: number): AccessSummary {
   if (c.status === 'disabled') return { tone: 'off', short: 'Disabled', long: 'Account disabled by the admin' };
   if (c.expiresAt === null) return { tone: 'warn', short: 'No end date', long: 'No access end date set' };
-  const until = formatDay(c.expiresAt - 1);
-  if (c.expiresAt <= now && now < c.expiresAt + GRACE_MS) {
+  // Access ends at the earlier of the client's end and the trainer's own (copied onto the client).
+  const end = c.trainerExpiresAt != null ? Math.min(c.expiresAt, c.trainerExpiresAt) : c.expiresAt;
+  const until = formatDay(end - 1);
+  if (end <= now && now < end + GRACE_MS) {
     // Trainees keep logging for 7 days after their access ends.
-    const graceUntil = formatDay(c.expiresAt + GRACE_MS - 1);
+    const graceUntil = formatDay(end + GRACE_MS - 1);
     return { tone: 'warn', short: 'Grace', long: `Access ended ${until}; logging until ${graceUntil}` };
   }
-  if (c.expiresAt <= now) return { tone: 'off', short: 'Ended', long: `Access ended ${until} (read-only)` };
-  const days = Math.ceil((c.expiresAt - now) / DAY);
+  if (end <= now) return { tone: 'off', short: 'Ended', long: `Access ended ${until} (read-only)` };
+  const days = Math.ceil((end - now) / DAY);
   if (days <= EXPIRY_WARNING_DAYS) {
     return { tone: 'warn', short: `${days} day${days === 1 ? '' : 's'} left`, long: `Access until ${until}, ${days} day${days === 1 ? '' : 's'} left` };
   }
