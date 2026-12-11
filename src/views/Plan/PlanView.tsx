@@ -42,6 +42,10 @@ export function PlanView() {
   // Workouts the trainer planned (account mode only); shown, never edited here.
   const assignedByDate = useAssignedByDate();
   const listRef = useRef<HTMLDivElement>(null);
+  // Plan edits run one at a time (each reads the stored day, then writes it).
+  const editQueue = useRef<Promise<void>>(Promise.resolve());
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   useEffect(() => {
     getAllWorkouts().then(all => setWorkouts(all.filter(w => !w.archived)));
@@ -95,19 +99,33 @@ export function PlanView() {
     return getPlanDay(date);
   }
 
-  async function addWorkoutToDay(workout: Workout) {
-    if (!selectedDate) return;
-    const existing = await currentDay(selectedDate);
-    const updated: PlanDay = {
-      date: selectedDate,
-      workouts: [...(existing?.workouts ?? []), { workoutId: workout.id, note: '' }],
-      notes: existing?.notes ?? '',
-      // eslint-disable-next-line react-hooks/purity
-      updatedAt: Date.now(),
-    };
-    await putPlanDay(updated);
-    await reload();
-    setPickerOpen(false);
+  /** Runs a plan edit after the previous one; shows its error instead of failing silently. */
+  function runEdit(edit: () => Promise<void>): void {
+    setEditError(null);
+    setEditBusy(true);
+    const next = editQueue.current.then(edit).catch((e: unknown) => {
+      setEditError(e instanceof Error ? e.message : 'Could not save the plan. Try again.');
+    });
+    editQueue.current = next;
+    void next.finally(() => { if (editQueue.current === next) setEditBusy(false); });
+  }
+
+  function addWorkoutToDay(workout: Workout) {
+    const date = selectedDate;
+    if (!date) return;
+    runEdit(async () => {
+      const existing = await currentDay(date);
+      if (existing?.workouts.some(pw => pw.workoutId === workout.id)) return;
+      const updated: PlanDay = {
+        date,
+        workouts: [...(existing?.workouts ?? []), { workoutId: workout.id, note: '' }],
+        notes: existing?.notes ?? '',
+        updatedAt: Date.now(),
+      };
+      await putPlanDay(updated);
+      await reload();
+      setPickerOpen(false);
+    });
   }
 
   async function createNewWorkout() {
@@ -137,17 +155,18 @@ export function PlanView() {
     setEditingWorkout(updated);
   }
 
-  async function removeWorkoutFromDay(date: string, workoutId: string) {
-    const existing = await currentDay(date);
-    if (!existing) return;
-    const remaining = existing.workouts.filter(pw => pw.workoutId !== workoutId);
-    if (remaining.length === 0) {
-      await deletePlanDay(date);
-    } else {
-      // eslint-disable-next-line react-hooks/purity
-      await putPlanDay({ ...existing, workouts: remaining, updatedAt: Date.now() });
-    }
-    await reload();
+  function removeWorkoutFromDay(date: string, workoutId: string) {
+    runEdit(async () => {
+      const existing = await currentDay(date);
+      if (!existing) return;
+      const remaining = existing.workouts.filter(pw => pw.workoutId !== workoutId);
+      if (remaining.length === 0) {
+        await deletePlanDay(date);
+      } else {
+        await putPlanDay({ ...existing, workouts: remaining, updatedAt: Date.now() });
+      }
+      await reload();
+    });
   }
 
   const cells: (number | null)[] = [
@@ -231,6 +250,7 @@ export function PlanView() {
           }
         />
         <div className="plan-day-page__body">
+          {editError && !pickerOpen && <p className="plan-edit-error" role="alert">{editError}</p>}
           {!hasPlanned && unplannedSessions.length === 0 ? (
             <p className="plan-day-empty">No workouts planned. Tap "+ Add" to schedule one.</p>
           ) : (
@@ -313,6 +333,8 @@ export function PlanView() {
           }
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {editError && <p className="plan-edit-error" role="alert">{editError}</p>}
+            {editBusy && !editError && <p className="plan-edit-busy">Saving…</p>}
             <SearchBar value={pickerSearch} onChange={setPickerSearch} placeholder="Search workouts…" />
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               {workouts
