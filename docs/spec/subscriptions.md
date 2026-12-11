@@ -49,7 +49,7 @@ Invites are **link-based and bound to a token**, not to an email. Any Google acc
 - Single use, and the link expires after `linkExpiresAt` (default 7 days, adjustable per invite).
 - The URL fragment is never sent to GitHub Pages, so the token stays out of server logs.
 - The inviter sees which email accepted. Removing that person comes with Phase 7a.
-- An optional `emailHint` lets the invite also show up in the invitee's in-app list as a fallback. The field is stored; the in-app list is not built yet.
+- An optional `emailHint` lets the invite also show up in the invitee's in-app list as a fallback (`listMyInvites`, shown on the pending screen). An invite picked from that list is opened by id alone: the caller's verified email matching `emailHint` replaces the token as proof.
 
 ```ts
 type Invite = {
@@ -77,18 +77,19 @@ Mirrors the current IndexedDB stores. Every doc keeps the local `id` as its doc 
 | Collection | Written by | Module |
 |---|---|---|
 | `sessions/{id}` | owner | workout |
-| `sessions/{id}/comments/{cid}` | trainer (owner can read) | workout |
+| `sessionComments/{id}` | current trainer only (`authorId: trainerUid`); the owner reads | workout |
 | `workouts/{id}` | owner | workout |
 | `assignedWorkouts/{id}` | current trainer only (`assignedBy: trainerUid`); the owner reads | workout |
 | `bodyweight/{id}` | owner only | none (always on) |
 | `measurements/{id}` | owner only (waist, hips, body fat, and so on) | none (always on) |
 | `bodyProfile/current` | owner only (height, sex, birth year, activity level) | none (always on) |
 | `foodLogs/{id}` | owner | nutrition |
-| `targets/{effectiveFrom}` | owner, or trainer through `trainerSetTargets` (see below) | nutrition |
+| `targets/{id}` | owner, or trainer through `trainerSetTargets` (see below) | nutrition |
 | `exercises/{id}` | owner, `source: "custom"` rows only | workout |
 
 - **Body data belongs to the user.** Bodyweight, measurements and body profile are written only by the user. Trainers can read them, never write them.
-- **Calorie and macro targets are versioned.** Each change is a new doc keyed by its effective date (`YYYY-MM-DD`), with `{ kcal, protein, carbs, fat, setBy: uid, setByRole: 'self' | 'trainer', createdAt }`. The Progress screen's step-line goal reads this history.
+- **Calorie targets are versioned.** Each change is a new doc `targets/cg_<ms>`, the app's existing `calorieGoalLog` record plus sync fields: `{ id, date (effective date, YYYY-MM-DD), targetCalories, calculatedMaintenance, weightAtTime, note, setBy: uid, setByRole: 'self' | 'trainer', updatedAt }`. The target in force on a day is the latest doc with `date` on or before it. The Progress screen's step-line goal reads this history. Macro targets are not stored: the protein goal is derived from bodyweight (2 g/kg).
+- **Session comments** are a flat collection keyed by comment id, `{ id, sessionId, text (≤ 2000), authorId, authorName, createdAt, updatedAt }`, not a subcollection of the session, so account sync can pull them into a read-only IndexedDB store like `assignedWorkouts`. The trainer edits and removes (tombstones) only their own; the owner never writes them.
 - **Who sets targets:**
   - Personal user: always themselves.
   - Trainee: themselves until the trainer sets one. Once the trainer sets a target, `targetsSetBy` becomes `trainer` and the trainee can no longer edit; the UI shows "Set by <trainerName>".
@@ -151,7 +152,7 @@ All use the Admin SDK and validate the caller.
   - Rejects if `accessExpiresAt` > trainer's own `expiresAt`.
   - Never links directly. The user must accept through `acceptInvite`. This applies to new and existing accounts.
 - `trainerRevokeInvite({ inviteId })`
-- `trainerSetTargets({ uid, effectiveFrom, kcal, protein, carbs, fat })`: writes `targets/{effectiveFrom}` with `setByRole: 'trainer'` and sets `targetsSetBy: 'trainer'` on the trainee profile, in one transaction.
+- `trainerSetTargets({ uid, date, targetCalories, note? })`: `date` is the effective date, `targetCalories` a whole number from 800 to 10000. Needs nutrition on for the trainee and in the trainer's plan. Writes `targets/cg_<ms>` with `setBy: trainerUid`, `setByRole: 'trainer'` (maintenance and weight carried from the latest target and bodyweight) and sets `targetsSetBy: 'trainer'` on the trainee profile, in one transaction.
 - `trainerUpdateTrainee({ uid, modules?, expiresAt? })`: same validation.
 - `trainerRemoveTrainee({ uid })`: trainee becomes `personal`, `status: pending`, `trainerId` removed. Data stays.
 
@@ -216,11 +217,19 @@ service cloud.firestore {
         allow read: if canRead(uid);
         allow write: if isOwner(uid) && canWrite(profile(uid)) && moduleOn(profile(uid), 'workout');
 
-        match /comments/{cid} {
-          allow read: if canRead(uid);
-          allow write: if isTrainerOf(profile(uid)) && trainerCanWrite()
-                       && request.resource.data.authorId == request.auth.uid;
-        }
+      }
+
+      // Trainer comments on sessions: flat, so sync can pull them read-only.
+      match /sessionComments/{id} {
+        allow read: if canRead(uid);
+        // trainerCanPlan: the current, writable trainer, with the workout module on for the trainee.
+        allow create: if trainerCanPlan(uid)
+                      && (isValidSessionComment(request.resource.data, id) || isTombstone(request.resource.data));
+        allow update: if trainerCanPlan(uid) && notOlder()
+                      && resource.data.get('authorId', request.auth.uid) == request.auth.uid   // own comments only
+                      && commentKeepsIdentity()                                               // same sessionId, createdAt
+                      && (isValidSessionComment(request.resource.data, id) || isTombstone(request.resource.data));
+        allow delete: if false;
       }
 
       // Trainer-planned workouts: only the current, writable trainer writes them,
@@ -357,13 +366,15 @@ Store to collection mapping (doc id = the local key):
 | `profile` (single record) | `"profile"` | `bodyProfile/profile` | none |
 | `nutritionLog` | `id` | `foodLogs/{id}` | nutrition |
 | `calorieGoalLog` | `id` | `targets/{id}` (adds `setBy`, `setByRole`, `updatedAt`; `date` is the effective date) | nutrition |
+| `assignedWorkouts` (pull-only) | `id` | `assignedWorkouts/{id}` | workout |
+| `sessionComments` (pull-only) | `id` | `sessionComments/{id}` | workout |
 
-- `plan` is the user's own day schedule; trainer-planned workouts are the pull-only `assignedWorkouts` store (Phase 7a). `meta` (preferences, active session, sync state) is not synced.
+- `plan` is the user's own day schedule; trainer-planned workouts are the pull-only `assignedWorkouts` store (Phase 7a), trainer comments the pull-only `sessionComments` store (Phase 7b). Local writes to pull-only stores are refused by the write guard, and so are `calorieGoalLog` writes once `targetsSetBy` is `trainer`. `meta` (preferences, active session, sync state) is not synced.
 - **Push is write-through.** Every local put or delete also writes the matching doc. The Firestore SDK queues writes while offline.
 - **Deletes are tombstones**: `{ deleted: true, updatedAt }`, never a hard delete, so devices that were offline still learn about them.
 - **Pull** runs after sign-in and on live snapshots: a remote doc wins when its `updatedAt` is newer than the local record. A tombstone deletes the local record. A local record missing remotely is pushed.
 - **Rejected writes** (expired, module off, offline past the queue) are kept in an outbox in `meta` and shown as "not synced". They are retried when access allows writes again.
-- **Rules** (`firestore.rules`, tests in `tests/rules/data.test.ts`): every doc is validated on create and update (allowed fields, types, sizes; nested lists by length only). An update may not move `updatedAt` backwards (server-side LWW), and `updatedAt` may be at most one day ahead of server time. Hard deletes are denied. Admins write their own data like any active user. `comments` and `measurements` stay denied until the features that write them (Phase 7b).
+- **Rules** (`firestore.rules`, tests in `tests/rules/data.test.ts`): every doc is validated on create and update (allowed fields, types, sizes; nested lists by length only). An update may not move `updatedAt` backwards (server-side LWW), and `updatedAt` may be at most one day ahead of server time. Hard deletes are denied. Admins write their own data like any active user. `sessionComments` is written only by the trainer (Phase 7b); `measurements` stays denied until a feature writes it.
 - **One account per install.** The install remembers which uid its data belongs to (`meta.syncUid`). When a different account signs in, the synced stores (and the custom exercises) are cleared first, so one account's data is never pushed into another.
 - **First launch** waits for the first server snapshot (up to 8 s, not at all when offline) before showing the app, and skips onboarding when the account already has data.
 - **Live updates** reach views through the data hooks (`useDataChanged`); views that load data directly pick changes up the next time they open.
@@ -423,11 +434,11 @@ Phases keep their original numbers; they are built in the order listed (reordere
 - **Phase 1.** Foundation: Firebase project, Google sign-in, `requestAccess`, profile doc, `computeAccess`, pending screen, mode detection, rules for `users` and `invites`. **Done.**
 - **Phase 5.** Admin view (separate entry): pending list, approve, expiry, plan modules, seat limits. Invite links were added with Phase 4. **Done.**
 - **Phase 3.** `FirestoreSync`, data rules, read-only and module gating in the UI. Built as its own path for account mode; the Drive code stays as it is (legacy installs only). **Done.**
-- **Phase 4.** Invites: token links, `previewInvite`, `acceptInvite`, accept screen, QR display. Adds invite links to the admin view. **Done.** Trainers create client invites from the Clients tab (moved from Profile in Phase 7a). Not built yet: the in-app invite list by `emailHint` (Phase 7b) and accepting on a legacy install, which only shows a notice until Phase 8.
+- **Phase 4.** Invites: token links, `previewInvite`, `acceptInvite`, accept screen, QR display. Adds invite links to the admin view. **Done.** Trainers create client invites from the Clients tab (moved from Profile in Phase 7a). The in-app invite list by `emailHint` came with Phase 7b. Not built yet: accepting on a legacy install, which only shows a notice until Phase 8.
 - **Phase 6.** Trainer client view, read side: Clients tab, client list, per-client plan calendar, session history, training and nutrition charts. **Done.** Code in `src/trainer/` (lazy chunk); the charts reuse `ProgressTabs` from the Progress view.
 - **Phase 7a.** Trainer client view, write side, first part: planning workouts for one or several clients (`assignedWorkouts`), module toggles and trainee expiry (`trainerUpdateTrainee`), removing a client (`trainerRemoveTrainee`). Invites move from Profile to the Clients tab. Phases 6 and 7a were moved ahead of Phase 10 on 2026-12-11 at the user's request. **Done.** Clients see trainer-planned workouts on Today and in Plan and start them like templates; they cannot change them (pull-only `assignedWorkouts` store). The trainer callables and the `assignedWorkouts` rules are tested on the emulators but not deployed to production yet.
 - **Phase 10.** Desktop layout: the main app uses the width of a laptop or desktop screen (navigation and content laid out for wide screens) instead of a stretched phone layout. Mobile stays as it is. The Clients tab is already responsive (list | detail on wide screens). **Done.** From 1024px a side nav (icon rail, labels from 1280px) replaces the bottom nav and More sheet, and views centre their content at a per-view width, with two columns where they fit (`src/styles/desktop.css`).
-- **Phase 7b.** Trainer client view, write side, rest: `trainerSetTargets`, session comments, copying a week between clients, overview across clients, `leaveTrainer` for trainees, `listMyInvites`.
+- **Phase 7b.** Trainer client view, write side, rest: `trainerSetTargets`, session comments, copying a week between clients, overview across clients, `leaveTrainer` for trainees, `listMyInvites`. **Done.** Trainers set a client's calorie target from Manage (then only the trainer can change it; the client's Profile shows "Set by <trainer>"), comment on sessions (clients see them on Today and the session page), copy a planned week to another week and other clients from the Plan tab, and see every client's week when no client is picked ("This week" on phones). Trainees can leave their trainer from Profile. Invites take an optional email; the pending screen lists invites sent to the user's email and opens them without the link. Tested on the emulators, not deployed to production yet. Still open from §6a: adjusting dates or sets across selected clients in bulk.
 - **Phase 2.** Sync adapter refactor: move existing Drive code behind `SyncAdapter`. No behavior change. Moved later: account and legacy installs never sync both ways, so Phase 3 does not need it; it is done together with Phase 8, where Drive data flows into Firestore.
 - **Phase 8.** Legacy claim migration and Drive restore on a new device.
 - **Phase 9.** Later: legacy sunset, 4 Percent Training onto the platform.
