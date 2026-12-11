@@ -129,6 +129,15 @@
 .plan-workout-row--done { opacity: 0.75; }
 .plan-workout-row--unplanned { opacity: 0.75; }
 .plan-done-check { color: var(--grp-cardio); }
+.plan-workout-row--assigned { border-left: 2px dashed var(--accent); }
+.plan-workout-row__by {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-top: 6px;
+}
 
 .plan-workout-row__name {
   font-weight: 700;
@@ -274,6 +283,11 @@
   background: rgba(106, 168, 106, 0.15);
   border-color: rgba(106, 168, 106, 0.4);
   color: var(--grp-cardio);
+}
+
+/* Planned by the trainer */
+.cal-pill--assigned {
+  border-style: dashed;
 }
 
 .cal-pill--unplanned {

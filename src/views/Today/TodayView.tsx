@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useActiveSession } from '../../context/ActiveSessionContext';
 import { usePlanDay } from '../../hooks/usePlanDay';
+import { useAssignedForDate } from '../../hooks/useAssignedWorkouts';
 import { LogoMark } from '../../components/Logo/Logo';
 import { getAllSessions, deleteSession, putSession } from '../../db/sessions';
 import { getWorkout, getAllWorkouts, putWorkout } from '../../db/workouts';
@@ -22,13 +23,14 @@ import { FilterChips } from '../../components/FilterChips/FilterChips';
 import { today, toISODate, formatDisplayDate, formatDuration } from '../../lib/date';
 import { extractYouTubeId } from '../../lib/youtube';
 import { uid } from '../../lib/ids';
+import { sessionFromAssigned, templateToSessionGroups } from '../../lib/sessionFromTemplate';
 import { estimateWithBodyweight } from '../../lib/calorieEstimator';
 import { MUSCLE_GROUP_MAP, MUSCLE_REGIONS, type MuscleRegion } from '../Analyze/bodyModel';
 import { normaliseScores, type MuscleStats } from '../Analyze/analyzeEngine';
 import { BodySvg } from '../Analyze/BodySvg';
 import { useSyncContext } from '../../context/SyncContext';
 import { useOnline } from '../../hooks/useOnline';
-import type { Session, SessionGroup, SessionBlock, SessionSet, Workout, Exercise, NutritionLog, CalorieGoalLog, MealCategory, EstimateState } from '../../types';
+import type { Session, SessionBlock, SessionSet, Workout, Exercise, NutritionLog, CalorieGoalLog, MealCategory, EstimateState, AssignedWorkout, AssignedBlock } from '../../types';
 import { useCanWrite, useModules } from '../../access/accountContext';
 import './Today.css';
 
@@ -72,35 +74,6 @@ const GROUP_CLASS: Record<string, string> = {
   cooldown: 'g-cooldown',
 };
 
-function templateToSessionGroups(workout: Workout, exerciseMap: Map<string, Exercise>): SessionGroup[] {
-  return workout.groups.map(g => ({
-    id: g.id,
-    name: g.name,
-    groupType: g.groupType,
-    blocks: g.blocks.map(b => {
-      const ex = exerciseMap.get(b.exerciseId);
-      const setCount = b.targetSets ?? 3;
-      const sets: SessionSet[] = Array.from({ length: setCount }, () => ({
-        completed: false,
-        weight: b.targetWeight ?? null,
-        reps: b.targetReps ? parseInt(b.targetReps) || null : null,
-        time: b.targetTime ?? null,
-        distance: null,
-        rpe: null,
-        notes: '',
-      }));
-      return {
-        id: b.id,
-        exerciseId: b.exerciseId,
-        exerciseName: ex?.name ?? b.exerciseId,
-        skipped: false,
-        skipReason: '',
-        sets,
-      };
-    }),
-  }));
-}
-
 // ─── Idle Today View ──────────────────────────────────────────────────────────
 
 export function TodayView() {
@@ -110,6 +83,8 @@ export function TodayView() {
   const canWrite = useCanWrite();
   const [selectedNutritionDate, setSelectedNutritionDate] = useState(TODAY);
   const { day } = usePlanDay(selectedNutritionDate);
+  const assignedToday = useAssignedForDate(selectedNutritionDate);
+  const [viewingAssigned, setViewingAssigned] = useState<AssignedWorkout | null>(null);
   // All finished sessions for the selected date, keyed by session id
   const [doneSessions, setDoneSessions] = useState<Map<string, Session>>(new Map());
   const [viewingWorkout, setViewingWorkout] = useState<Workout | null>(null);
@@ -268,11 +243,15 @@ export function TodayView() {
       workoutId: workout.id,
       workoutName: workout.name,
       unplanned: false,
-      groups: templateToSessionGroups(workout, exerciseMap),
+      groups: templateToSessionGroups(workout.groups, exerciseMap),
       notes: '',
       updatedAt: Date.now(),
     };
     await startSession(s);
+  }
+
+  async function startFromAssigned(a: AssignedWorkout) {
+    await startSession(await sessionFromAssigned(a, selectedNutritionDate));
   }
 
   if (session && !paused) return <ActiveSessionView onFinish={s => setFinishedSummary(s)} />;
@@ -296,6 +275,18 @@ export function TodayView() {
           setViewingSession(updated);
           setDoneSessions(prev => { const m = new Map(prev); m.set(updated.id, updated); return m; });
         }}
+      />
+    );
+  }
+
+  if (viewingAssigned) {
+    const a = viewingAssigned;
+    return (
+      <WorkoutDetailPage
+        workout={{ id: a.id, name: a.workout.name, notes: a.workout.notes, groups: a.workout.groups, archived: false, updatedAt: a.updatedAt }}
+        subtitle={`Planned by ${a.assignedByName || 'your trainer'}${a.note ? ` · ${a.note}` : ''}`}
+        onBack={() => setViewingAssigned(null)}
+        onStart={paused && session ? undefined : () => { setViewingAssigned(null); void startFromAssigned(a); }}
       />
     );
   }
@@ -362,11 +353,12 @@ export function TodayView() {
         {modules.workout && (() => {
           const allSessions = Array.from(doneSessions.values());
           const plannedWorkoutIds = new Set(day?.workouts.map(pw => pw.workoutId) ?? []);
-          const unplannedSessions = allSessions.filter(
-            s => !s.workoutId || !plannedWorkoutIds.has(s.workoutId)
-          );
+          const assignedIds = new Set(assignedToday.map(a => a.id));
+          const unplannedSessions = allSessions.filter(s => s.assignedId
+            ? !assignedIds.has(s.assignedId)
+            : !s.workoutId || !plannedWorkoutIds.has(s.workoutId));
           const hasPlanned = day && day.workouts.length > 0;
-          const hasAnything = hasPlanned || unplannedSessions.length > 0;
+          const hasAnything = hasPlanned || assignedToday.length > 0 || unplannedSessions.length > 0;
 
           const pausedSession = paused && session ? session : null;
 
@@ -410,6 +402,22 @@ export function TodayView() {
                     onEdit={() => resumeSession(doneSession!)}
                     onResume={unpauseSession}
                     onView={w => setViewingWorkout(w)}
+                    onViewSession={s => setViewingSession(s)}
+                  />
+                );
+              })}
+
+              {assignedToday.map(a => {
+                const doneSession = allSessions.find(s => s.assignedId === a.id) ?? null;
+                return (
+                  <AssignedWorkoutCard
+                    key={a.id}
+                    assigned={a}
+                    doneSession={doneSession}
+                    pausedSession={pausedSession}
+                    onEdit={() => resumeSession(doneSession!)}
+                    onResume={unpauseSession}
+                    onView={() => setViewingAssigned(a)}
                     onViewSession={s => setViewingSession(s)}
                   />
                 );
@@ -1128,6 +1136,60 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
             {!hasNumbers && canSave ? 'Save · estimate later' : initialLog ? 'Save Changes' : 'Add Meal'}
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** A workout the trainer planned for this day. Read-only: the trainer moves or removes it. */
+function AssignedWorkoutCard({ assigned, doneSession, pausedSession, onEdit, onResume, onView, onViewSession }: {
+  assigned: AssignedWorkout;
+  doneSession: Session | null;
+  pausedSession: Session | null;
+  onEdit: () => void;
+  onResume: () => void;
+  onView: () => void;
+  onViewSession: (s: Session) => void;
+}) {
+  const isDone = doneSession !== null;
+  const isPausedMatch = pausedSession !== null && pausedSession.assignedId === assigned.id;
+  const exCount = assigned.workout.groups.reduce((a, g) => a + g.blocks.length, 0);
+
+  function handleCardClick() {
+    if (isDone) onViewSession(doneSession);
+    else if (isPausedMatch) onResume();
+    else onView();
+  }
+
+  return (
+    <div className={`plan-card plan-card--assigned${isDone ? ' plan-card--done' : ''}`} style={{ cursor: 'pointer' }} onClick={handleCardClick}>
+      <div style={{ flex: 1 }}>
+        <div className="plan-card__name">{assigned.workout.name}</div>
+        <div className="plan-card__meta">
+          {`${exCount} exercise${exCount !== 1 ? 's' : ''}`}
+          {assigned.note ? ` · ${assigned.note}` : ''}
+          {isDone && effectiveSessionDuration(doneSession) ? ` · ${formatDuration(effectiveSessionDuration(doneSession)!)}` : ''}
+        </div>
+        <div className="plan-card__by">Planned by {assigned.assignedByName || 'your trainer'}</div>
+      </div>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }} onClick={e => e.stopPropagation()}>
+        {isDone ? (
+          <>
+            <span className="plan-card__done-badge">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+              Done
+            </span>
+            <button className="btn outline btn-sm" onClick={e => { e.stopPropagation(); onEdit(); }}>Edit</button>
+          </>
+        ) : isPausedMatch ? (
+          <button className="btn primary btn-sm" onClick={e => { e.stopPropagation(); onResume(); }}>Resume</button>
+        ) : (
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--fg-mute)" strokeWidth="2">
+            <polyline points="9 18 15 12 9 6" />
+          </svg>
+        )}
       </div>
     </div>
   );
@@ -2443,8 +2505,10 @@ const WORKOUT_GROUP_CLASS: Record<string, string> = {
   main: 'g-main', accessory: 'g-accessory', cardio: 'g-cardio', cooldown: 'g-cooldown',
 };
 
-function WorkoutDetailPage({ workout, onBack, onStart }: {
+function WorkoutDetailPage({ workout, subtitle, onBack, onStart }: {
   workout: Workout;
+  /** e.g. who planned it. */
+  subtitle?: string;
   onBack: () => void;
   onStart?: () => void;
 }) {
@@ -2460,6 +2524,9 @@ function WorkoutDetailPage({ workout, onBack, onStart }: {
       <Topbar title={workout.name} onBack={onBack} />
 
       <div className="workout-editor__body">
+        {subtitle && (
+          <div className="plan-card__by" style={{ padding: '0 20px 12px' }}>{subtitle}</div>
+        )}
         {workout.notes && (
           <div style={{ padding: '0 20px 16px', color: 'var(--fg-dim)', fontSize: 14, lineHeight: 1.55 }}>
             {workout.notes}
@@ -2486,7 +2553,7 @@ function WorkoutDetailPage({ workout, onBack, onStart }: {
                   <div key={block.id} className="viewer-block-row">
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span className="block-row__name">{ex?.name ?? block.exerciseId}</span>
+                        <span className="block-row__name">{ex?.name ?? (block as AssignedBlock).exerciseName ?? block.exerciseId}</span>
                         {ex?.videoUrl && (
                           <button
                             className="video-play-btn"

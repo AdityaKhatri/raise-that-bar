@@ -381,6 +381,20 @@
   opacity: 0.45;
 }
 
+/* Planned by the trainer: dashed accent edge, plus who planned it */
+.plan-card--assigned {
+  border-left-style: dashed;
+}
+
+.plan-card__by {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-top: 6px;
+}
+
 /* Done state for plan card */
 .plan-card--done {
   border-left-color: var(--grp-cardio);
