@@ -6,6 +6,7 @@ import type { Exercise } from '../types';
 import { useClients } from './data';
 import { ClientList } from './ClientList';
 import { ClientDetail } from './ClientDetail';
+import { ClientsOverview } from './ClientsOverview';
 import { PlanSheet } from './PlanSheet';
 import type { PlanRequest } from './PlanSheet';
 import { CopyWeekSheet } from './CopyWeekSheet';
@@ -32,6 +33,8 @@ export interface Notice {
 export default function ClientsView({ uid, profile, canWrite }: Props) {
   const { clients, loaded, error } = useClients(uid);
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
+  /** Phones: the overview replaces the list (on wide screens it shows whenever no client is picked). */
+  const [overviewOpen, setOverviewOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [planRequest, setPlanRequest] = useState<PlanRequest | null>(null);
   const [copyRequest, setCopyRequest] = useState<CopyWeekRequest | null>(null);
@@ -53,7 +56,7 @@ export default function ClientsView({ uid, profile, canWrite }: Props) {
   const client = clients.find(c => c.uid === selectedUid) ?? null;
 
   return (
-    <div className={`cl${client ? ' cl--detail' : ''}`}>
+    <div className={`cl${client || overviewOpen ? ' cl--detail' : ''}`}>
       <aside className="cl-list">
         <ClientList
           clients={clients}
@@ -63,7 +66,8 @@ export default function ClientsView({ uid, profile, canWrite }: Props) {
           selectedUid={client?.uid ?? null}
           canWrite={canWrite}
           canPlan={canWrite && plan.workout}
-          onSelect={setSelectedUid}
+          onSelect={uid => { setSelectedUid(uid); setOverviewOpen(false); }}
+          onOverview={() => { setSelectedUid(null); setOverviewOpen(true); }}
           onInvite={() => setInviteOpen(true)}
           onPlan={() => setPlanRequest({ clientUids: [], dates: [] })}
         />
@@ -85,9 +89,12 @@ export default function ClientsView({ uid, profile, canWrite }: Props) {
             onNotice={setNotice}
           />
         ) : (
-          <div className="cl-placeholder">
-            {clients.length > 0 ? 'Pick a client to see their plan, workouts and progress.' : null}
-          </div>
+          <ClientsOverview
+            clients={clients}
+            planModules={plan}
+            onSelect={uid => { setSelectedUid(uid); setOverviewOpen(false); }}
+            onBack={() => setOverviewOpen(false)}
+          />
         )}
       </section>
 

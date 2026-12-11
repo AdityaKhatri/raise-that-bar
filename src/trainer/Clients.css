@@ -24,7 +24,8 @@
   .cl { grid-template-columns: minmax(300px, 360px) 1fr; }
   .cl-list { display: block !important; border-right: 1px solid var(--line); }
   .cl-detail { display: block; }
-  .cl-back { display: none; }
+  .cl-back,
+  .cl-ov-open { display: none; }
 }
 
 /* ── List ─────────────────────────────────────────────────────────────────── */
@@ -377,3 +378,53 @@
 .cl-notice span { flex: 1; }
 .cl-notice--error { border-color: rgba(229, 62, 62, 0.6); }
 .cl-notice__close { background: none; border: 0; color: var(--fg-dim); font-size: 18px; cursor: pointer; }
+
+/* ── Overview (this week, all clients) ────────────────────────────────────── */
+
+.cl-ov { padding-bottom: 16px; }
+.cl-ov__table { display: flex; flex-direction: column; padding: 0 16px; }
+.cl-ov__row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  align-items: center;
+  width: 100%;
+  padding: 12px 8px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--fg);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.cl-ov__row:hover { background: var(--surface); }
+.cl-ov__row--head { display: none; cursor: default; }
+.cl-ov__name { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cl-ov__row > [data-label]::before {
+  content: attr(data-label) ' ';
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-mute);
+  margin-right: 6px;
+}
+.cl-ov__warn { color: var(--grp-activation); }
+.cl-ov__foot { padding: 12px 24px 0; max-width: 640px; }
+
+@media (min-width: 900px) {
+  .cl-ov__row,
+  .cl-ov__row--head { display: grid; grid-template-columns: minmax(180px, 2fr) 1fr 1.4fr 1.4fr 1fr; }
+  .cl-ov__row:not(:has(> :nth-child(5))) { grid-template-columns: minmax(180px, 2fr) 1fr 1.4fr 1fr; }
+  .cl-ov__row--head {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--fg-mute);
+  }
+  .cl-ov__row--head:hover { background: transparent; }
+  .cl-ov__name { grid-column: auto; }
+  .cl-ov__row > [data-label]::before { content: none; }
+}

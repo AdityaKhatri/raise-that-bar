@@ -13,12 +13,13 @@ interface Props {
   canWrite: boolean;
   canPlan: boolean;
   onSelect: (uid: string) => void;
+  onOverview: () => void;
   onInvite: () => void;
   onPlan: () => void;
 }
 
 export function ClientList({
-  clients, loaded, error, seatLimit, selectedUid, canWrite, canPlan, onSelect, onInvite, onPlan,
+  clients, loaded, error, seatLimit, selectedUid, canWrite, canPlan, onSelect, onOverview, onInvite, onPlan,
 }: Props) {
   const [now] = useState(() => Date.now());
   return (
@@ -29,6 +30,7 @@ export function ClientList({
           <div className="cl-sub">{clients.length} of {seatLimit} seat{seatLimit === 1 ? '' : 's'} used</div>
         </div>
         <div className="cl-list__actions">
+          {clients.length > 0 && <button className="btn ghost btn-sm cl-ov-open" onClick={onOverview}>This week</button>}
           <button className="btn outline btn-sm" onClick={onInvite}>Invite</button>
           {canPlan && clients.length > 0 && (
             <button className="btn btn-primary btn-sm" onClick={onPlan}>Plan workouts</button>
