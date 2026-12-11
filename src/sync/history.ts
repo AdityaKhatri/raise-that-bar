@@ -9,6 +9,7 @@
 // ('' = all). ensureHistory(stores, from) fetches what is missing before it.
 
 import { getMeta } from '../db/meta';
+import { STORE_SPECS } from './stores';
 
 export const HISTORY_KEY = 'syncHistoryFrom';
 
@@ -29,11 +30,6 @@ export async function historyFrom(store: string): Promise<string> {
   return all?.[store] ?? '';
 }
 
-/** All stores' coverage at once ('' or missing = all). */
-export async function historyCoverage(): Promise<Record<string, string>> {
-  return (await getMeta<Record<string, string>>(HISTORY_KEY)) ?? {};
-}
-
 /**
  * Makes sure the device holds every doc of `stores` dated `from` or later
  * ('' = all history). Resolves at once when it already does, or in legacy
@@ -48,4 +44,9 @@ export function ensureHistory(stores: readonly string[], from: string): Promise<
   });
   chain = run.catch(() => undefined);
   return run;
+}
+
+/** Every dated store's whole history (e.g. before exporting a backup). */
+export function ensureAllHistory(): Promise<void> {
+  return ensureHistory(STORE_SPECS.filter(s => s.window).map(s => s.store), '');
 }

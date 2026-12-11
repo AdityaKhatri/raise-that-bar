@@ -2,7 +2,7 @@ import { checkWrite, emitChange, hasWriteHooks } from './changes';
 
 // Keep legacy name to preserve existing user data across the rename
 export const DB_NAME = 'iron-log';
-export const DB_VERSION = 5;
+export const DB_VERSION = 6;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -50,6 +50,10 @@ function createStores(db: IDBDatabase): void {
   if (!db.objectStoreNames.contains('sessionComments')) {
     const scStore = db.createObjectStore('sessionComments', { keyPath: 'id' });
     scStore.createIndex('sessionId', 'sessionId');
+  }
+  // v6: per-user stats the server keeps (account mode, pulled only)
+  if (!db.objectStoreNames.contains('stats')) {
+    db.createObjectStore('stats', { keyPath: 'id' });
   }
 }
 

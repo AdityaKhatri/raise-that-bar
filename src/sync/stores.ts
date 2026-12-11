@@ -7,7 +7,7 @@ import type { Modules } from '../access/types';
 
 export type SyncedStore =
   | 'sessions' | 'workouts' | 'plan' | 'exercises'
-  | 'bodyweight' | 'profile' | 'nutritionLog' | 'calorieGoalLog' | 'assignedWorkouts' | 'sessionComments';
+  | 'bodyweight' | 'profile' | 'nutritionLog' | 'calorieGoalLog' | 'assignedWorkouts' | 'sessionComments' | 'stats';
 
 type Rec = Record<string, unknown>;
 
@@ -124,6 +124,14 @@ export const STORE_SPECS: readonly StoreSpec[] = [
     fields: ['id', 'sessionId', 'text', 'authorId', 'authorName', 'createdAt', 'updatedAt'],
     readOnly: true,
     readOnlyReason: 'Only your trainer writes comments on your sessions.',
+  },
+  {
+    // Stats the server keeps from sessions, food logs and bodyweight
+    // (functions/src/stats.ts): history older than this device holds.
+    store: 'stats', collection: 'stats', keyPath: 'id', module: null,
+    fields: ['id', 'month', 'year', 'sessions', 'days', 'entries', 'updatedAt'],
+    readOnly: true,
+    readOnlyReason: 'Stats are kept by the server.',
   },
 ];
 

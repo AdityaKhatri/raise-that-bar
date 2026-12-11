@@ -30,6 +30,7 @@ export interface SessionLike {
   durationMs: number | null;
   workoutId: string | null;
   workoutName: string;
+  unplanned?: boolean;
   estimatedKcal?: number | null;
   assignedId?: string | null;
   deleted?: boolean;
@@ -73,6 +74,8 @@ export interface SessionSummary {
   startedAt: number;
   workoutId: string | null;
   workoutName: string;
+  /** Logged without a plan (freestyle or added on the fly). */
+  unplanned: boolean;
   assignedId: string | null;
   durationMs: number;
   kcal: number;
@@ -161,6 +164,7 @@ export function summarizeSession(s: SessionLike): SessionSummary | null {
     startedAt: s.startedAt ?? 0,
     workoutId: s.workoutId ?? null,
     workoutName: s.workoutName ?? '',
+    unplanned: s.unplanned === true,
     assignedId: s.assignedId ?? null,
     durationMs: s.durationMs ?? 0,
     kcal: s.estimatedKcal ?? 0,
