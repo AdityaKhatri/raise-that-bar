@@ -680,42 +680,31 @@ const TABS: { id: Tab; label: string; module: keyof Modules | null }[] = [
   { id: 'nutrition', label: 'Nutrition', module: 'nutrition' },
 ];
 
-export function ProgressView({ onBack }: Props) {
-  const modules = useModules();
+export interface ProgressData {
+  sessions: Session[];
+  exercises: Exercise[];
+  bodyweight: Bodyweight[];
+  nutritionLogs: NutritionLog[];
+  /** Sorted by date. */
+  calorieGoals: CalorieGoalLog[];
+  unit: 'kg' | 'lb';
+}
+
+/**
+ * The Progress tabs and charts for any user's data: the signed-in user's own
+ * (ProgressView) or a client's (trainer Clients tab).
+ */
+export function ProgressTabs({ data, modules, loading = false }: {
+  data: ProgressData;
+  modules: Modules;
+  loading?: boolean;
+}) {
   const tabs = TABS.filter(t => !t.module || modules[t.module]);
   const [requestedTab, setTab] = useState<Tab>(tabs[0].id);
   const tab = tabs.some(t => t.id === requestedTab) ? requestedTab : tabs[0].id;
-  const [sessions, setSessions] = useState<Session[]>([]);
-  const [exercises, setExercises] = useState<Exercise[]>([]);
-  const [bodyweight, setBodyweight] = useState<Bodyweight[]>([]);
-  const [nutritionLogs, setNutritionLogs] = useState<NutritionLog[]>([]);
-  const [calorieGoals, setCalorieGoals] = useState<CalorieGoalLog[]>([]);
-  const [unit, setUnit] = useState<'kg' | 'lb'>('kg');
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    Promise.all([
-      getAllSessions(),
-      getAllExercises(),
-      getAllBodyweight(),
-      getAllNutritionLogs(),
-      getAllCalorieGoals(),
-      getProfile(),
-    ]).then(([s, e, b, n, g, p]) => {
-      setSessions(s);
-      setExercises(e);
-      setBodyweight(b);
-      setNutritionLogs(n);
-      setCalorieGoals(g);
-      setUnit(p.unit);
-      setLoading(false);
-    });
-  }, []);
 
   return (
-    <div className="progress-view">
-      <Topbar title="Progress" onBack={onBack} />
-
+    <>
       {/* Tab bar */}
       <div className="prog-tabbar">
         {tabs.map(t => (
@@ -734,15 +723,44 @@ export function ProgressView({ onBack }: Props) {
         {loading ? (
           <div className="prog-empty"><span>Loading…</span></div>
         ) : tab === 'training' ? (
-          <TrainingTab sessions={sessions} exercises={exercises} />
+          <TrainingTab sessions={data.sessions} exercises={data.exercises} />
         ) : tab === 'records' ? (
-          <RecordsTab sessions={sessions} exercises={exercises} />
+          <RecordsTab sessions={data.sessions} exercises={data.exercises} />
         ) : tab === 'body' ? (
-          <BodyTab bodyweightEntries={bodyweight} />
+          <BodyTab bodyweightEntries={data.bodyweight} />
         ) : (
-          <NutritionTab logs={nutritionLogs} goals={calorieGoals} unit={unit} />
+          <NutritionTab logs={data.nutritionLogs} goals={data.calorieGoals} unit={data.unit} />
         )}
       </div>
+    </>
+  );
+}
+
+export function ProgressView({ onBack }: Props) {
+  const modules = useModules();
+  const [data, setData] = useState<ProgressData | null>(null);
+
+  useEffect(() => {
+    Promise.all([
+      getAllSessions(),
+      getAllExercises(),
+      getAllBodyweight(),
+      getAllNutritionLogs(),
+      getAllCalorieGoals(),
+      getProfile(),
+    ]).then(([sessions, exercises, bodyweight, nutritionLogs, calorieGoals, p]) => {
+      setData({ sessions, exercises, bodyweight, nutritionLogs, calorieGoals, unit: p.unit });
+    });
+  }, []);
+
+  return (
+    <div className="progress-view">
+      <Topbar title="Progress" onBack={onBack} />
+      <ProgressTabs data={data ?? EMPTY_DATA} modules={modules} loading={!data} />
     </div>
   );
 }
+
+const EMPTY_DATA: ProgressData = {
+  sessions: [], exercises: [], bodyweight: [], nutritionLogs: [], calorieGoals: [], unit: 'kg',
+};
