@@ -8,11 +8,12 @@ import { uid as newId } from '../lib/ids';
 import { toProfile } from '../access/profile';
 import { inviteErrorMessage } from '../access/invites';
 import type { AccessProfile, Modules } from '../access/types';
-import type { AssignedWorkout, Exercise, Session, Workout } from '../types';
+import type { AssignedWorkout, Exercise, Session, SessionComment, Workout } from '../types';
 
-// Trainer side of the Clients tab (spec §6a, Phases 6 and 7a). Reads clients'
-// data straight from Firestore (rules: canRead lets the current trainer read)
-// and writes only assignedWorkouts. Firebase is imported here, so this module
+// Trainer side of the Clients tab (spec §6a, Phases 6, 7a and 7b). Reads
+// clients' data straight from Firestore (rules: canRead lets the current
+// trainer read) and writes only assignedWorkouts and sessionComments; targets
+// go through the trainerSetTargets callable. Firebase is imported here, so this module
 // is only in the lazy trainer chunk.
 
 export interface Client extends AccessProfile {
@@ -58,6 +59,18 @@ export function useClientDocs<T>(clientUid: string, coll: string): { docs: T[]; 
   ), [clientUid, coll, key]);
   const current = state?.key === key ? state : null;
   return { docs: current?.docs ?? [], loaded: !!current, error: current?.error ?? null };
+}
+
+/** A client's docs dated on or after `from` ('YYYY-MM-DD'), live; tombstones dropped. */
+export function useClientDocsSince<T>(clientUid: string, coll: string, from: string): T[] | null {
+  const key = `${clientUid}/${coll}/${from}`;
+  const [state, setState] = useState<{ key: string; docs: T[] } | null>(null);
+  useEffect(() => onSnapshot(
+    query(collection(db(), 'users', clientUid, coll), where('date', '>=', from)),
+    snap => setState({ key, docs: snap.docs.map(d => d.data() as Rec).filter(d => d.deleted !== true) as T[] }),
+    () => setState({ key, docs: [] }),
+  ), [clientUid, coll, from, key]);
+  return state?.key === key ? state.docs : null;
 }
 
 /** A client's most recent sessions, for the list (last workout, this week). */
@@ -117,11 +130,18 @@ const plain = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
  * each batch's rule checks stay small. The writes show up at once through the
  * local cache; the promise settles when the server has them (or refused).
  */
-export async function planWorkouts(clientUids: string[], docsFor: (date: string) => AssignedWorkout, dates: string[]): Promise<void> {
+export function planWorkouts(clientUids: string[], docsFor: (date: string) => AssignedWorkout, dates: string[]): Promise<void> {
+  return writeAssigned(clientUids, () => dates.map(docsFor));
+}
+
+/**
+ * Writes the docs `docsFor` builds for each client (fresh ids per client), one
+ * batch per client. Used for planning and for copying a week.
+ */
+export async function writeAssigned(clientUids: string[], docsFor: (clientUid: string) => AssignedWorkout[]): Promise<void> {
   const results = await Promise.allSettled(clientUids.map(clientUid => {
     const batch = writeBatch(db());
-    for (const date of dates) {
-      const a = docsFor(date);
+    for (const a of docsFor(clientUid)) {
       batch.set(doc(db(), 'users', clientUid, 'assignedWorkouts', a.id), plain(a));
     }
     return batch.commit();
@@ -138,6 +158,21 @@ export function removeAssigned(clientUid: string, id: string): Promise<void> {
   return setDoc(doc(db(), 'users', clientUid, 'assignedWorkouts', id), { deleted: true, updatedAt: Date.now() });
 }
 
+// ─── Comments on sessions (sessionComments) ──────────────────────────────────
+
+export function newComment(sessionId: string, text: string, author: { uid: string; name: string }): SessionComment {
+  const now = Date.now();
+  return { id: newId('sc'), sessionId, text, authorId: author.uid, authorName: author.name, createdAt: now, updatedAt: now };
+}
+
+export function saveComment(clientUid: string, c: SessionComment): Promise<void> {
+  return setDoc(doc(db(), 'users', clientUid, 'sessionComments', c.id), plain(c));
+}
+
+export function removeComment(clientUid: string, id: string): Promise<void> {
+  return setDoc(doc(db(), 'users', clientUid, 'sessionComments', id), { deleted: true, updatedAt: Date.now() });
+}
+
 // ─── Managing clients (callables) ────────────────────────────────────────────
 
 async function call(name: string, data: unknown): Promise<void> {
@@ -152,6 +187,10 @@ export const updateClient = (data: { uid: string; modules?: Modules; expiresAt?:
   call('trainerUpdateTrainee', data);
 
 export const removeClient = (uid: string) => call('trainerRemoveTrainee', { uid });
+
+/** A new calorie target from `date`; from then on only the trainer sets the client's targets. */
+export const setClientTarget = (data: { uid: string; date: string; targetCalories: number; note?: string }) =>
+  call('trainerSetTargets', data);
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 

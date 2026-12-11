@@ -72,6 +72,7 @@ export default function ClientsView({ uid, profile, canWrite }: Props) {
             key={client.uid}
             client={client}
             planModules={plan}
+            trainer={trainer}
             trainerExpiresAt={profile.expiresAt}
             canWrite={canWrite}
             library={library}

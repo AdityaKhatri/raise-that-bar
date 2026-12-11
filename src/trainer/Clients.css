@@ -91,6 +91,7 @@
 .cl-badge--ok { color: var(--grp-cardio); border-color: rgba(106, 168, 106, 0.4); }
 .cl-badge--warn { color: var(--grp-activation); border-color: rgba(212, 161, 60, 0.45); }
 .cl-badge--off { color: var(--color-danger); border-color: rgba(229, 62, 62, 0.45); }
+.cl-badge--note { color: var(--accent); border-color: var(--line-2); }
 
 .cl-empty,
 .cl-placeholder {
@@ -283,6 +284,23 @@
 .cl-session__ex { font-weight: 600; font-size: 14px; }
 .cl-session__sets { margin: 6px 0 0; padding-left: 22px; font-family: var(--mono); font-size: 12px; color: var(--fg-dim); line-height: 1.7; }
 .cl-session__sets .is-open { color: var(--fg-mute); }
+
+.cl-comments { margin-top: 24px; display: flex; flex-direction: column; gap: 8px; max-width: 640px; }
+.cl-comment {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent);
+  border-radius: 3px;
+}
+.cl-comment--new { border-left-color: var(--line-2); }
+.cl-comment--new .btn { align-self: flex-start; }
+.cl-comment__meta { font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--fg-mute); }
+.cl-comment__text { margin: 0; font-size: 14px; line-height: 1.5; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cl-comment__input { width: 100%; resize: vertical; font: inherit; font-size: 14px; }
 
 /* ── Manage ───────────────────────────────────────────────────────────────── */
 

@@ -3,7 +3,7 @@ import { ProgressTabs } from '../views/Progress/ProgressView';
 import type { ProgressData } from '../views/Progress/ProgressView';
 import type { Modules } from '../access/types';
 import type {
-  AssignedWorkout, Bodyweight, CalorieGoalLog, Exercise, NutritionLog, PlanDay, ProfileRecord, Session, Workout,
+  AssignedWorkout, Bodyweight, CalorieGoalLog, Exercise, NutritionLog, PlanDay, ProfileRecord, Session, SessionComment, Workout,
 } from '../types';
 import { clientName, useClientDocs } from './data';
 import type { Client } from './data';
@@ -18,6 +18,7 @@ type Tab = 'plan' | 'workouts' | 'progress' | 'manage';
 interface Props {
   client: Client;
   planModules: Modules;
+  trainer: { uid: string; name: string };
   trainerExpiresAt: number | null;
   canWrite: boolean;
   /** The trainer's local exercise library (names, units, custom exercises). */
@@ -27,7 +28,7 @@ interface Props {
   onNotice: (n: Notice) => void;
 }
 
-export function ClientDetail({ client, planModules, trainerExpiresAt, canWrite, library, onBack, onPlan, onNotice }: Props) {
+export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, canWrite, library, onBack, onPlan, onNotice }: Props) {
   const modules = effectiveModules(client, planModules);
   const tabs: { id: Tab; label: string }[] = [
     ...(modules.workout ? [{ id: 'plan' as const, label: 'Plan' }, { id: 'workouts' as const, label: 'Workouts' }] : []),
@@ -48,6 +49,7 @@ export function ClientDetail({ client, planModules, trainerExpiresAt, canWrite, 
   const foodLogs = useClientDocs<NutritionLog>(client.uid, 'foodLogs');
   const targets = useClientDocs<CalorieGoalLog>(client.uid, 'targets');
   const bodyProfile = useClientDocs<ProfileRecord>(client.uid, 'bodyProfile');
+  const comments = useClientDocs<SessionComment>(client.uid, 'sessionComments');
 
   const finished = useMemo(
     () => sessions.docs.filter(s => s.finishedAt).sort((a, b) => b.date.localeCompare(a.date) || b.startedAt - a.startedAt),
@@ -111,7 +113,18 @@ export function ClientDetail({ client, planModules, trainerExpiresAt, canWrite, 
             onNotice={onNotice}
           />
         )}
-        {tab === 'workouts' && <ClientSessions sessions={finished} loaded={sessions.loaded} assigned={assigned.docs} />}
+        {tab === 'workouts' && (
+          <ClientSessions
+            clientUid={client.uid}
+            sessions={finished}
+            loaded={sessions.loaded}
+            assigned={assigned.docs}
+            comments={comments.docs}
+            trainer={trainer}
+            canComment={canWrite && modules.workout}
+            onNotice={onNotice}
+          />
+        )}
         {tab === 'progress' && (
           <div className="cl-progress">
             <ProgressTabs data={progress} modules={modules} loading={!sessions.loaded} />
