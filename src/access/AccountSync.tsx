@@ -67,8 +67,9 @@ export function AccountSync({ access, children }: Props) {
 
   // Block writes the rules would refuse, before they reach IndexedDB.
   const { workout, nutrition } = modules;
+  const targetsSetBy = profile?.targetsSetBy;
   useEffect(() => {
-    const current = { canWrite, modules: { workout, nutrition } };
+    const current = { canWrite, modules: { workout, nutrition }, targetsSetBy };
     setWriteGuard((store, records) => {
       const spec = specFor(store);
       if (!spec) return null;
@@ -77,7 +78,7 @@ export function AccountSync({ access, children }: Props) {
       return writeBlockReason(spec, current);
     });
     return () => setWriteGuard(null);
-  }, [canWrite, workout, nutrition]);
+  }, [canWrite, workout, nutrition, targetsSetBy]);
 
   // Access may allow refused changes now.
   useEffect(() => {

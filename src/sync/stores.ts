@@ -179,10 +179,14 @@ export function decide(local: Rec | undefined, remote: Rec | undefined): Decisio
 /** Why a write to this store is blocked right now, or null if it is allowed. */
 export function writeBlockReason(
   spec: StoreSpec | undefined,
-  access: { canWrite: boolean; modules: Modules },
+  access: { canWrite: boolean; modules: Modules; targetsSetBy?: 'self' | 'trainer' },
 ): string | null {
   if (!spec) return null;
   if (spec.readOnly) return spec.readOnlyReason ?? 'Only your trainer can change these.';
+  // Once the trainer has set a target, only they change targets (trainerSetTargets).
+  if (spec.store === 'calorieGoalLog' && access.targetsSetBy === 'trainer') {
+    return 'Your trainer sets your calorie target.';
+  }
   if (!access.canWrite) return 'Your access is read-only, so changes are not saved.';
   if (spec.module && !access.modules[spec.module]) {
     return `The ${spec.module} module is turned off for your account.`;

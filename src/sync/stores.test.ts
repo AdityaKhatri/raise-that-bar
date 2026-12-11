@@ -118,4 +118,11 @@ describe('writeBlockReason', () => {
   it('always blocks local writes to trainer comments, with their own message', () => {
     expect(writeBlockReason(spec('sessionComments'), { canWrite: true, modules: ALL })).toMatch(/comments/);
   });
+  it('blocks calorie targets once the trainer sets them', () => {
+    const own = { canWrite: true, modules: ALL, targetsSetBy: 'self' as const };
+    const trainer = { ...own, targetsSetBy: 'trainer' as const };
+    expect(writeBlockReason(spec('calorieGoalLog'), own)).toBeNull();
+    expect(writeBlockReason(spec('calorieGoalLog'), trainer)).toMatch(/trainer sets/);
+    expect(writeBlockReason(spec('nutritionLog'), trainer)).toBeNull();
+  });
 });
