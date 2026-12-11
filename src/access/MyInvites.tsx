@@ -29,7 +29,7 @@ export function MyInvites({ onOpen }: { onOpen: (inviteId: string) => void }) {
       {invites.map(i => (
         <div key={i.inviteId} className="gate-invite">
           <div className="gate-invite__text">
-            <strong>{i.inviterName}</strong> invited you {ROLE_LABEL[i.role]}
+            <span><strong>{i.inviterName}</strong> invited you {ROLE_LABEL[i.role]}</span>
             <span className="gate-note">
               Open until {new Date(i.linkExpiresAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
             </span>

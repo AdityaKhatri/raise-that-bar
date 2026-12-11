@@ -183,3 +183,4 @@
 }
 .gate-invite__text { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--fg); text-align: left; }
 .gate-invite__text .gate-note { text-align: left; }
+.gate-invite .btn { flex: none; }
