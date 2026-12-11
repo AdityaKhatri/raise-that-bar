@@ -1,4 +1,5 @@
-import type { Session, Exercise } from '../../types';
+import type { Exercise } from '../../types';
+import type { SessionSummary } from '../../stats/derive';
 import { MUSCLE_REGIONS, MUSCLE_GROUP_MAP, type MuscleRegion } from './bodyModel';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -81,8 +82,9 @@ export function getDateRange(
 
 // ─── Core analysis ───────────────────────────────────────────────────────────
 
+/** Over finished sessions' summaries (src/stats/derive.ts), so any range works without the raw sessions. */
 export function computeAnalysis(
-  sessions: Session[],
+  sessions: SessionSummary[],
   exercises: Exercise[],
   from: string,
   to: string,
@@ -90,10 +92,8 @@ export function computeAnalysis(
   const exMap = new Map<string, Exercise>();
   for (const ex of exercises) exMap.set(ex.id, ex);
 
-  // Filter sessions in range that are finished
-  const filtered = sessions.filter(s =>
-    s.finishedAt && s.date >= from && s.date <= to
-  );
+  // Sessions in range (summaries exist only for finished ones)
+  const filtered = sessions.filter(s => s.date >= from && s.date <= to);
 
   // Accumulators
   const scores = new Map<MuscleRegion, number>();
@@ -119,54 +119,49 @@ export function computeAnalysis(
   for (const session of filtered) {
     trainingDays.add(session.date);
 
-    for (const group of session.groups) {
-      for (const block of group.blocks) {
-        if (block.skipped) continue;
-        const ex = exMap.get(block.exerciseId);
-        if (!ex) continue;
+    // One entry per exercise: completed sets (and cardio time / distance) of its blocks not skipped.
+    for (const entry of session.exercises) {
+      const ex = exMap.get(entry.id);
+      if (!ex) continue;
 
-        const completedSets = block.sets.filter(s => s.completed).length;
-        if (completedSets === 0) continue;
+      const completedSets = entry.sets;
+      if (completedSets === 0) continue;
 
-        // Cardio tracking
-        if (ex.category === 'cardio') {
-          if (!cardioSessionIds.has(session.id)) {
-            cardioSessionIds.add(session.id);
-            cardioSessions++;
-          }
-          for (const set of block.sets) {
-            if (!set.completed) continue;
-            if (set.time != null) cardioTime += set.time;
-            if (set.distance != null) cardioDistance += set.distance;
-          }
+      // Cardio tracking
+      if (ex.category === 'cardio') {
+        if (!cardioSessionIds.has(session.id)) {
+          cardioSessionIds.add(session.id);
+          cardioSessions++;
         }
+        cardioTime += entry.time ?? 0;
+        cardioDistance += entry.distance ?? 0;
+      }
 
-        // Primary muscle — full weight
-        const primaryRegions = MUSCLE_GROUP_MAP[ex.muscleGroup] ?? [];
-        const primaryWeight = primaryRegions.length > 0 ? completedSets / primaryRegions.length : 0;
-        for (const region of primaryRegions) {
-          scores.set(region, (scores.get(region) ?? 0) + primaryWeight);
-          setsCounts.set(region, (setsCounts.get(region) ?? 0) + primaryWeight);
-          // Track last trained date
+      // Primary muscle — full weight
+      const primaryRegions = MUSCLE_GROUP_MAP[ex.muscleGroup] ?? [];
+      const primaryWeight = primaryRegions.length > 0 ? completedSets / primaryRegions.length : 0;
+      for (const region of primaryRegions) {
+        scores.set(region, (scores.get(region) ?? 0) + primaryWeight);
+        setsCounts.set(region, (setsCounts.get(region) ?? 0) + primaryWeight);
+        // Track last trained date
+        const prev = lastTrained.get(region);
+        if (!prev || session.date > prev) lastTrained.set(region, session.date);
+        // Track exercises per region
+        const exCounts = regionExMap.get(region)!;
+        exCounts.set(ex.name, (exCounts.get(ex.name) ?? 0) + completedSets);
+      }
+
+      // Secondary muscles — 50% weight
+      for (const sec of ex.secondaryMuscles) {
+        const secRegions = MUSCLE_GROUP_MAP[sec] ?? [];
+        const secWeight = secRegions.length > 0 ? (completedSets * 0.5) / secRegions.length : 0;
+        for (const region of secRegions) {
+          scores.set(region, (scores.get(region) ?? 0) + secWeight);
+          setsCounts.set(region, (setsCounts.get(region) ?? 0) + secWeight);
           const prev = lastTrained.get(region);
           if (!prev || session.date > prev) lastTrained.set(region, session.date);
-          // Track exercises per region
           const exCounts = regionExMap.get(region)!;
-          exCounts.set(ex.name, (exCounts.get(ex.name) ?? 0) + completedSets);
-        }
-
-        // Secondary muscles — 50% weight
-        for (const sec of ex.secondaryMuscles) {
-          const secRegions = MUSCLE_GROUP_MAP[sec] ?? [];
-          const secWeight = secRegions.length > 0 ? (completedSets * 0.5) / secRegions.length : 0;
-          for (const region of secRegions) {
-            scores.set(region, (scores.get(region) ?? 0) + secWeight);
-            setsCounts.set(region, (setsCounts.get(region) ?? 0) + secWeight);
-            const prev = lastTrained.get(region);
-            if (!prev || session.date > prev) lastTrained.set(region, session.date);
-            const exCounts = regionExMap.get(region)!;
-            exCounts.set(ex.name, (exCounts.get(ex.name) ?? 0) + Math.round(completedSets * 0.5));
-          }
+          exCounts.set(ex.name, (exCounts.get(ex.name) ?? 0) + Math.round(completedSets * 0.5));
         }
       }
     }

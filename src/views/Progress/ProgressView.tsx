@@ -1,25 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Topbar } from '../../components/Topbar/Topbar';
-import { getAllSessions } from '../../db/sessions';
-import { getAllBodyweight } from '../../db/bodyweight';
-import { getAllNutritionLogs } from '../../db/nutritionLog';
 import { getAllCalorieGoals } from '../../db/calorieGoalLog';
 import { getAllExercises } from '../../db/exercises';
 import { getProfile } from '../../db/profile';
-import type { Session, Bodyweight, NutritionLog, CalorieGoalLog, Exercise } from '../../types';
+import type { CalorieGoalLog, Exercise } from '../../types';
 import { useModules } from '../../access/accountContext';
+import { useBodyweightSeries, useNutritionDays, useTrainingSummaries } from '../../hooks/useStats';
+import { useDataChanged } from '../../hooks/useDataChanged';
+import {
+  exercisePoints, personalRecords, trainingTotals, usedExerciseIds,
+} from '../../stats/derive';
+import type { BodyweightPoint, DaySummary, SessionSummary } from '../../stats/derive';
 import type { Modules } from '../../access/types';
 import './Progress.css';
 
 interface Props {
   onBack: () => void;
-}
-
-// ─── Epley 1RM estimate ───────────────────────────────────────────────────────
-
-function epley(weight: number, reps: number): number {
-  if (reps === 1) return weight;
-  return weight * (1 + reps / 30);
 }
 
 // ─── SVG Line Chart ───────────────────────────────────────────────────────────
@@ -222,14 +218,6 @@ function maintenanceForDate(goals: CalorieGoalLog[], date: string): number | nul
 
 // ─── Tab: Training ────────────────────────────────────────────────────────────
 
-interface ExercisePoint {
-  date: string;
-  label: string;
-  topWeight: number;
-  est1RM: number;
-  volume: number;
-}
-
 function formatDurationShort(ms: number): string {
   const totalMin = Math.round(ms / 60_000);
   if (totalMin < 60) return `${totalMin}m`;
@@ -238,22 +226,16 @@ function formatDurationShort(ms: number): string {
   return m > 0 ? `${h}h ${m}m` : `${h}h`;
 }
 
-function TrainingTab({ sessions, exercises }: { sessions: Session[]; exercises: Exercise[] }) {
+function TrainingTab({ summaries, exercises }: { summaries: SessionSummary[]; exercises: Exercise[] }) {
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showDropdown, setShowDropdown] = useState(false);
 
-  const finished = sessions.filter(s => s.finishedAt);
+  // Summaries exist only for finished sessions.
+  const finished = summaries;
 
   // ── Overview metrics ─────────────────────────────────────────────────────
-  const totalSessions = finished.length;
-  const totalVolume = finished.reduce((sum, s) => {
-    for (const g of s.groups) for (const b of g.blocks) for (const st of b.sets)
-      if (st.completed && st.weight && st.reps) sum += st.weight * st.reps;
-    return sum;
-  }, 0);
-  const totalDuration = finished.reduce((sum, s) => sum + (s.durationMs ?? 0), 0);
-  const totalKcal = finished.reduce((sum, s) => sum + (s.estimatedKcal ?? 0), 0);
+  const { sessions: totalSessions, volume: totalVolume, durationMs: totalDuration, kcal: totalKcal } = trainingTotals(finished);
 
   // Weekly consistency — last 12 weeks
   const now = new Date();
@@ -272,10 +254,7 @@ function TrainingTab({ sessions, exercises }: { sessions: Session[]; exercises: 
 
   // Find exercises that appear in at least one finished session
   const exerciseMap = new Map(exercises.map(e => [e.id, e]));
-  const usedIds = new Set<string>();
-  finished.forEach(s =>
-    s.groups.forEach(g => g.blocks.forEach(b => usedIds.add(b.exerciseId)))
-  );
+  const usedIds = usedExerciseIds(finished);
   const usedExercises = [...usedIds]
     .map(id => exerciseMap.get(id))
     .filter(Boolean) as Exercise[];
@@ -286,31 +265,8 @@ function TrainingTab({ sessions, exercises }: { sessions: Session[]; exercises: 
 
   const selectedName = selectedId ? exerciseMap.get(selectedId)?.name ?? selectedId : '';
 
-  // Compute per-session points for selected exercise
-  const points: ExercisePoint[] = [];
-  if (selectedId) {
-    const relevant = sessions
-      .filter(s => s.finishedAt && s.groups.some(g => g.blocks.some(b => b.exerciseId === selectedId)))
-      .sort((a, b) => a.date.localeCompare(b.date));
-
-    for (const s of relevant) {
-      const allSets = s.groups.flatMap(g =>
-        g.blocks.filter(b => b.exerciseId === selectedId).flatMap(b =>
-          b.sets.filter(st => st.completed && st.weight != null && st.weight > 0)
-        )
-      );
-      if (allSets.length === 0) continue;
-
-      const topWeight = Math.max(...allSets.map(st => st.weight!));
-      const est1RM = Math.max(...allSets
-        .filter(st => st.reps != null && st.reps > 0)
-        .map(st => epley(st.weight!, st.reps!))
-      );
-      const volume = allSets.reduce((sum, st) => sum + (st.weight! * (st.reps ?? 1)), 0);
-      const label = s.date.slice(5).replace('-', '/');
-      points.push({ date: s.date, label, topWeight, est1RM: isFinite(est1RM) ? est1RM : topWeight, volume });
-    }
-  }
+  // Per-session points for the selected exercise
+  const points = selectedId ? exercisePoints(finished, selectedId) : [];
 
   return (
     <div className="prog-tab-content">
@@ -401,45 +357,10 @@ function TrainingTab({ sessions, exercises }: { sessions: Session[]; exercises: 
 
 // ─── Tab: Records (PRs) ───────────────────────────────────────────────────────
 
-interface PREntry {
-  exerciseId: string;
-  exerciseName: string;
-  weight: number;
-  reps: number;
-  est1RM: number;
-  date: string;
-}
-
-function RecordsTab({ sessions, exercises }: { sessions: Session[]; exercises: Exercise[] }) {
+function RecordsTab({ summaries, exercises }: { summaries: SessionSummary[]; exercises: Exercise[] }) {
   const exerciseMap = new Map(exercises.map(e => [e.id, e]));
-
   // Per exercise: best set by estimated 1RM
-  const bestByExercise = new Map<string, PREntry>();
-
-  for (const s of sessions) {
-    if (!s.finishedAt) continue;
-    for (const g of s.groups) {
-      for (const b of g.blocks) {
-        for (const st of b.sets) {
-          if (!st.completed || st.weight == null || st.weight <= 0 || st.reps == null || st.reps <= 0) continue;
-          const e1rm = epley(st.weight, st.reps);
-          const existing = bestByExercise.get(b.exerciseId);
-          if (!existing || e1rm > existing.est1RM) {
-            bestByExercise.set(b.exerciseId, {
-              exerciseId: b.exerciseId,
-              exerciseName: exerciseMap.get(b.exerciseId)?.name ?? b.exerciseName,
-              weight: st.weight,
-              reps: st.reps,
-              est1RM: e1rm,
-              date: s.date,
-            });
-          }
-        }
-      }
-    }
-  }
-
-  const prs = [...bestByExercise.values()].sort((a, b) => b.est1RM - a.est1RM);
+  const prs = personalRecords(summaries, id => exerciseMap.get(id)?.name);
 
   if (prs.length === 0) {
     return (
@@ -473,7 +394,7 @@ function RecordsTab({ sessions, exercises }: { sessions: Session[]; exercises: E
 
 // ─── Tab: Bodyweight ──────────────────────────────────────────────────────────
 
-function BodyTab({ bodyweightEntries }: { bodyweightEntries: Bodyweight[] }) {
+function BodyTab({ bodyweightEntries }: { bodyweightEntries: BodyweightPoint[] }) {
   const entries = [...bodyweightEntries].sort((a, b) => a.date.localeCompare(b.date)).slice(-60);
 
   if (entries.length === 0) {
@@ -531,8 +452,8 @@ function BodyTab({ bodyweightEntries }: { bodyweightEntries: Bodyweight[] }) {
 
 const NUTRITION_WINDOW_DAYS = 30;
 
-function NutritionTab({ logs, goals, unit }: {
-  logs: NutritionLog[];
+function NutritionTab({ nutritionDays, goals, unit }: {
+  nutritionDays: Map<string, DaySummary>;
   goals: CalorieGoalLog[];
   unit: 'kg' | 'lb';
 }) {
@@ -544,12 +465,11 @@ function NutritionTab({ logs, goals, unit }: {
     d.setDate(today.getDate() - i);
     const iso = d.toISOString().slice(0, 10);
     const label = i === 0 ? 'Today' : `${d.getMonth() + 1}/${d.getDate()}`;
-    const dayLogs = logs.filter(l => l.date === iso);
-    const kcal = dayLogs.reduce((s, l) => s + l.kcal, 0);
-    const protein = dayLogs.reduce((s, l) => s + (l.protein ?? 0), 0);
-    const carbs = dayLogs.reduce((s, l) => s + (l.carbs ?? 0), 0);
-    const pending = dayLogs.some(l => l.estimateState === 'pending');
-    days.push({ date: iso, label, kcal, protein, carbs, pending });
+    const day = nutritionDays.get(iso);
+    days.push({
+      date: iso, label, kcal: day?.kcal ?? 0, protein: day?.protein ?? 0, carbs: day?.carbs ?? 0,
+      pending: (day?.pending ?? 0) > 0,
+    });
   }
 
   // ── Energy balance (deficit / surplus) ──────────────────────────────────────
@@ -589,7 +509,7 @@ function NutritionTab({ logs, goals, unit }: {
   const proteinPoints = daysWithProtein.map(d => ({ label: d.label, value: d.protein }));
   const carbsPoints = daysWithCarbs.map(d => ({ label: d.label, value: d.carbs }));
 
-  if (logs.length === 0) {
+  if (nutritionDays.size === 0) {
     return (
       <div className="prog-tab-content">
         <div className="prog-empty"><span>No nutrition logs yet. Log meals from the Today tab.</span></div>
@@ -681,10 +601,12 @@ const TABS: { id: Tab; label: string; module: keyof Modules | null }[] = [
 ];
 
 export interface ProgressData {
-  sessions: Session[];
+  /** One per finished session, all history (src/stats/derive.ts). */
+  summaries: SessionSummary[];
   exercises: Exercise[];
-  bodyweight: Bodyweight[];
-  nutritionLogs: NutritionLog[];
+  bodyweight: BodyweightPoint[];
+  /** Food totals per date. */
+  nutritionDays: Map<string, DaySummary>;
   /** Sorted by date. */
   calorieGoals: CalorieGoalLog[];
   unit: 'kg' | 'lb';
@@ -723,13 +645,13 @@ export function ProgressTabs({ data, modules, loading = false }: {
         {loading ? (
           <div className="prog-empty"><span>Loading…</span></div>
         ) : tab === 'training' ? (
-          <TrainingTab sessions={data.sessions} exercises={data.exercises} />
+          <TrainingTab summaries={data.summaries} exercises={data.exercises} />
         ) : tab === 'records' ? (
-          <RecordsTab sessions={data.sessions} exercises={data.exercises} />
+          <RecordsTab summaries={data.summaries} exercises={data.exercises} />
         ) : tab === 'body' ? (
           <BodyTab bodyweightEntries={data.bodyweight} />
         ) : (
-          <NutritionTab logs={data.nutritionLogs} goals={data.calorieGoals} unit={data.unit} />
+          <NutritionTab nutritionDays={data.nutritionDays} goals={data.calorieGoals} unit={data.unit} />
         )}
       </div>
     </>
@@ -738,20 +660,22 @@ export function ProgressTabs({ data, modules, loading = false }: {
 
 export function ProgressView({ onBack }: Props) {
   const modules = useModules();
-  const [data, setData] = useState<ProgressData | null>(null);
+  const summaries = useTrainingSummaries();
+  const nutritionDays = useNutritionDays();
+  const bodyweight = useBodyweightSeries();
+  const [rest, setRest] = useState<Pick<ProgressData, 'exercises' | 'calorieGoals' | 'unit'> | null>(null);
 
-  useEffect(() => {
-    Promise.all([
-      getAllSessions(),
-      getAllExercises(),
-      getAllBodyweight(),
-      getAllNutritionLogs(),
-      getAllCalorieGoals(),
-      getProfile(),
-    ]).then(([sessions, exercises, bodyweight, nutritionLogs, calorieGoals, p]) => {
-      setData({ sessions, exercises, bodyweight, nutritionLogs, calorieGoals, unit: p.unit });
+  const load = useCallback(() => {
+    Promise.all([getAllExercises(), getAllCalorieGoals(), getProfile()]).then(([exercises, calorieGoals, p]) => {
+      setRest({ exercises, calorieGoals, unit: p.unit });
     });
   }, []);
+  useEffect(load, [load]);
+  useDataChanged(['exercises', 'calorieGoalLog', 'profile'], load);
+
+  const data: ProgressData | null = summaries && nutritionDays && bodyweight && rest
+    ? { summaries, nutritionDays, bodyweight, ...rest }
+    : null;
 
   return (
     <div className="progress-view">
@@ -762,5 +686,5 @@ export function ProgressView({ onBack }: Props) {
 }
 
 const EMPTY_DATA: ProgressData = {
-  sessions: [], exercises: [], bodyweight: [], nutritionLogs: [], calorieGoals: [], unit: 'kg',
+  summaries: [], exercises: [], bodyweight: [], nutritionDays: new Map(), calorieGoals: [], unit: 'kg',
 };

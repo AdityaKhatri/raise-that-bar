@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useActiveSession } from '../../context/ActiveSessionContext';
 import { usePlanDay } from '../../hooks/usePlanDay';
 import { useAssignedForDate } from '../../hooks/useAssignedWorkouts';
 import { LogoMark } from '../../components/Logo/Logo';
-import { getAllSessions, deleteSession, putSession } from '../../db/sessions';
+import { deleteSession, putSession } from '../../db/sessions';
 import { getWorkout, getAllWorkouts, putWorkout } from '../../db/workouts';
 import { WorkoutEditor } from '../Workouts/WorkoutsView';
 import { AIImportSheet } from '../../components/AIImportSheet/AIImportSheet';
@@ -33,6 +33,11 @@ import { useSyncContext } from '../../context/SyncContext';
 import { useOnline } from '../../hooks/useOnline';
 import type { Session, SessionBlock, SessionSet, Workout, Exercise, NutritionLog, CalorieGoalLog, MealCategory, EstimateState, AssignedWorkout, AssignedBlock, SessionComment } from '../../types';
 import { useCanWrite, useModules } from '../../access/accountContext';
+import { useDataChanged } from '../../hooks/useDataChanged';
+import { useHistory } from '../../hooks/useHistory';
+import { useNutritionDays, useTrainingSummaries } from '../../hooks/useStats';
+import { lastPerformance, workoutDates } from '../../stats/derive';
+import type { PrevBest } from '../../stats/derive';
 import './Today.css';
 
 const TODAY = today();
@@ -96,8 +101,12 @@ export function TodayView() {
   // Bumped after every nutrition write so all-days derived data (week ring totals, pending list) reloads
   const [nutritionVersion, setNutritionVersion] = useState(0);
   const bumpNutrition = () => setNutritionVersion(v => v + 1);
-  // Per-day kcal totals across all dates + every goal ever set — feeds the week ring
-  const [kcalTotals, setKcalTotals] = useState<Map<string, number>>(new Map());
+  // Per-day kcal totals across all dates (older days from the server's stats) — feeds the week ring
+  const nutritionDays = useNutritionDays(nutritionVersion);
+  const kcalTotals = useMemo(
+    () => new Map([...(nutritionDays ?? new Map<string, { kcal: number }>())].map(([d, day]) => [d, day.kcal])),
+    [nutritionDays],
+  );
   // Meals (any date) saved with only a description, awaiting AI estimation
   const [pendingLogs, setPendingLogs] = useState<NutritionLog[]>([]);
   const [estimatingAll, setEstimatingAll] = useState(false);
@@ -108,33 +117,42 @@ export function TodayView() {
   const [showAddMeal, setShowAddMeal] = useState(false);
   const [editingLog, setEditingLog] = useState<NutritionLog | null>(null);
   const [proteinGoalG, setProteinGoalG] = useState<number | null>(null);
-  const [weekSessionDates, setWeekSessionDates] = useState<Set<string>>(new Set());
+  // Dates with a finished workout, all history: week ticks and the streak.
+  const summaries = useTrainingSummaries(session?.id ?? null);
+  const weekSessionDates = useMemo(() => workoutDates(summaries ?? []), [summaries]);
   const [showWorkoutPicker, setShowWorkoutPicker] = useState(false);
   const [finishedSummary, setFinishedSummary] = useState<Session | null>(null);
   const [now] = useState(() => Date.now());
 
+  // A past day this device doesn't hold yet (account mode pulls recent history
+  // first): fetch its records. They show through the reloads below.
+  useHistory(['sessions', 'nutritionLog', 'plan', 'assignedWorkouts'], selectedNutritionDate);
+
   // Load finished sessions for the selected date
-  useEffect(() => {
+  const loadDoneSessions = useCallback(() => {
     getSessionsByDate(selectedNutritionDate).then(sessions => {
       setDoneSessions(new Map(
         sessions.filter(s => s.finishedAt).map(s => [s.id, s])
       ));
     });
-  }, [selectedNutritionDate, session]); // re-run on date change or when active session finishes
+  }, [selectedNutritionDate]);
+  useEffect(loadDoneSessions, [loadDoneSessions, session]); // re-run on date change or when active session finishes
+  useDataChanged(['sessions'], loadDoneSessions);
 
-  useEffect(() => {
-    import('../../db/meta').then(m => m.getProfile()).then(p => { if (p.name) setProfileName(p.name); });
-    getAllSessions().then(sessions => {
-      setWeekSessionDates(new Set(sessions.filter(s => s.finishedAt).map(s => s.date)));
-    });
+  const loadGoalsAndWeight = useCallback(() => {
     getAllCalorieGoals().then(setAllGoals);
     getAllBodyweight().then(bws => {
       const latest = bws.sort((a, b) => a.date.localeCompare(b.date)).at(-1);
       if (latest) setProteinGoalG(Math.round(latest.weight * 2));
     });
   }, []);
-
   useEffect(() => {
+    import('../../db/meta').then(m => m.getProfile()).then(p => { if (p.name) setProfileName(p.name); });
+    loadGoalsAndWeight();
+  }, [loadGoalsAndWeight]);
+  useDataChanged(['calorieGoalLog', 'bodyweight'], loadGoalsAndWeight);
+
+  const loadDayNutrition = useCallback(() => {
     Promise.all([
       getNutritionLogsByDate(selectedNutritionDate),
       getActiveGoalForDate(selectedNutritionDate),
@@ -143,15 +161,15 @@ export function TodayView() {
       setCalorieGoal(goal);
     });
   }, [selectedNutritionDate]);
+  useEffect(loadDayNutrition, [loadDayNutrition]);
+  useDataChanged(['nutritionLog', 'calorieGoalLog'], loadDayNutrition);
 
-  useEffect(() => {
-    getAllNutritionLogs().then(all => {
-      const m = new Map<string, number>();
-      for (const l of all) m.set(l.date, (m.get(l.date) ?? 0) + l.kcal);
-      setKcalTotals(m);
-      setPendingLogs(all.filter(l => l.estimateState === 'pending'));
-    });
-  }, [nutritionVersion]);
+  // Meals waiting for an estimate, any date (account sync pulls them all).
+  const loadPending = useCallback(() => {
+    getAllNutritionLogs().then(all => setPendingLogs(all.filter(l => l.estimateState === 'pending')));
+  }, []);
+  useEffect(loadPending, [loadPending, nutritionVersion]);
+  useDataChanged(['nutritionLog'], loadPending);
 
   function replaceLogs(updated: NutritionLog[]) {
     const byId = new Map(updated.map(l => [l.id, l]));
@@ -1336,8 +1354,6 @@ function prescriptionLabel(block: SessionBlock, ex?: Exercise): string {
   return `${n} × ${reps}${weight}`;
 }
 
-type PrevBest = { weight: number | null; reps: number | null; time: number | null };
-
 function ActiveSessionView({ onFinish }: { onFinish: (session: Session) => void }) {
   const { session, updateSession, finishSession, discardSession, pauseSession } = useActiveSession();
   const [confirmExit, setConfirmExit] = useState(false);
@@ -1347,7 +1363,7 @@ function ActiveSessionView({ onFinish }: { onFinish: (session: Session) => void 
   const [expandedBlock, setExpandedBlock] = useState<string | null>(null);
   const [showAllSetsFor, setShowAllSetsFor] = useState<string | null>(null);
   const [miniVideoUrl, setMiniVideoUrl] = useState<string | null>(null);
-  const [prevBestMap, setPrevBestMap] = useState<Map<string, PrevBest>>(new Map());
+  const summaries = useTrainingSummaries();
   // Per-set timer: key is `${groupId}:${blockId}:${setIndex}`
   const [timerKey, setTimerKey] = useState<string | null>(null);
   const [timerStartedAt, setTimerStartedAt] = useState<number | null>(null);
@@ -1363,37 +1379,11 @@ function ActiveSessionView({ onFinish }: { onFinish: (session: Session) => void 
 
   const sessionId = session?.id ?? null;
 
-  // Load previous best per exercise from finished sessions
-  useEffect(() => {
-    if (!sessionId) return;
-    getAllSessions().then(sessions => {
-      // getAllSessions returns most-recent-first; skip the current session
-      const finished = sessions.filter(s => s.finishedAt && s.id !== sessionId);
-      const map = new Map<string, PrevBest>();
-      for (const sess of finished) {
-        // Collect all completed sets per exercise in this session
-        const exSets = new Map<string, SessionSet[]>();
-        for (const group of sess.groups) {
-          for (const block of group.blocks) {
-            const done = block.sets.filter(st => st.completed);
-            if (done.length === 0) continue;
-            const existing = exSets.get(block.exerciseId) ?? [];
-            exSets.set(block.exerciseId, [...existing, ...done]);
-          }
-        }
-        for (const [exId, sets] of exSets) {
-          if (map.has(exId)) continue; // already captured from a more recent session
-          const best = sets.reduce((a, b) => {
-            if ((b.weight ?? 0) > (a.weight ?? 0)) return b;
-            if ((b.weight ?? 0) === (a.weight ?? 0) && (b.reps ?? 0) > (a.reps ?? 0)) return b;
-            return a;
-          });
-          map.set(exId, { weight: best.weight, reps: best.reps, time: best.time });
-        }
-      }
-      setPrevBestMap(map);
-    });
-  }, [sessionId]);
+  // "Prev:" per exercise: the heaviest set of the latest finished session that did it (all history).
+  const prevBestMap = useMemo<Map<string, PrevBest>>(
+    () => lastPerformance(summaries ?? [], sessionId),
+    [summaries, sessionId],
+  );
 
   const sessionStartedAt = session?.startedAt ?? null;
   useEffect(() => {

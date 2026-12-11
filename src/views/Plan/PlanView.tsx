@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAllPlanDays } from '../../hooks/usePlanDay';
 import { useAssignedByDate } from '../../hooks/useAssignedWorkouts';
+import { useDataChanged } from '../../hooks/useDataChanged';
+import { useHistory } from '../../hooks/useHistory';
 import { putPlanDay, deletePlanDay } from '../../db/plan';
 import { getAllWorkouts, putWorkout } from '../../db/workouts';
 import { getAllSessions } from '../../db/sessions';
@@ -44,9 +46,14 @@ export function PlanView() {
     getAllWorkouts().then(all => setWorkouts(all.filter(w => !w.archived)));
   }, []);
 
-  useEffect(() => {
+  const loadSessions = useCallback(() => {
     getAllSessions().then(setAllSessions);
   }, []);
+  useEffect(loadSessions, [loadSessions]);
+  useDataChanged(['sessions'], loadSessions);
+  // An earlier month than this device holds (account mode pulls recent history
+  // first): fetch its plan, planned workouts and sessions.
+  useHistory(['sessions', 'plan', 'assignedWorkouts'], `${year}-${String(month + 1).padStart(2, '0')}-01`);
 
   const daysInMonth = getDaysInMonth(year, month);
   const firstDay = getFirstDayOfMonth(year, month);

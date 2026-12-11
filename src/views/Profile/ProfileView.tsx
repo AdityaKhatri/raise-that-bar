@@ -15,6 +15,7 @@ import type { BackupData } from '../../lib/sync';
 import { useAccount, useModules } from '../../access/accountContext';
 import type { AccessProfile } from '../../access/types';
 import { useDataChanged } from '../../hooks/useDataChanged';
+import { ensureAllHistory } from '../../sync/history';
 import './Profile.css';
 
 const TODAY = today();
@@ -406,6 +407,8 @@ function SettingsSection() {
 
   async function handleExport() {
     try {
+      // Account mode may hold only recent history here: fetch the rest first.
+      await ensureAllHistory();
       const backup = await exportToBackup();
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -426,6 +429,8 @@ function SettingsSection() {
     try {
       const text = await file.text();
       const data = JSON.parse(text) as BackupData;
+      // Merge against all of the account's records, not just the recent ones held here.
+      await ensureAllHistory();
       await mergeFromBackup(data);
       alert('Import complete. Reload the app to see changes.');
     } catch (err) {
@@ -438,7 +443,7 @@ function SettingsSection() {
     if (!wipePending) { setWipePending(true); return; }
     try {
       const stores = ['exercises', 'workouts', 'plan', 'sessions', 'bodyweight', 'meta',
-        'profile', 'nutritionLog', 'calorieGoalLog', 'assignedWorkouts', 'sessionComments'];
+        'profile', 'nutritionLog', 'calorieGoalLog', 'assignedWorkouts', 'sessionComments', 'stats'];
       const db = await getDb();
       await Promise.all(stores.map(store =>
         new Promise<void>((resolve, reject) => {
