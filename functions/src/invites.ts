@@ -5,6 +5,7 @@ import type { Transaction } from 'firebase-admin/firestore';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import {
   requireVerifiedUser, requireAdmin, asObject, parseTimestamp, parseModules, parseSeatLimit,
+  activeTrainer, TRAINEE_FIELDS, TRAINER_FIELDS,
 } from './validate.js';
 import type { Invite, InviteRole, Profile } from './types.js';
 
@@ -22,8 +23,6 @@ const DEFAULT_LINK_DAYS = 7;
 const MAX_LINK_DAYS = 30;
 
 /** Cleared when a profile becomes a personal user or trainer through an invite. */
-const TRAINEE_FIELDS = ['trainerId', 'trainerName', 'trainerStatus', 'trainerExpiresAt', 'trainerPlanModules', 'targetsSetBy'];
-const TRAINER_FIELDS = ['planModules', 'seatLimit'];
 
 // ─── Tokens ──────────────────────────────────────────────────────────────────
 
@@ -131,10 +130,6 @@ async function seatsUsed(tx: Transaction, trainerUid: string): Promise<number> {
   const now = Date.now();
   const openInvites = invites.docs.filter(d => (d.data() as Invite).linkExpiresAt.toMillis() > now).length;
   return trainees.size + openInvites;
-}
-
-function activeTrainer(p: Profile | undefined): p is Profile & { expiresAt: Timestamp } {
-  return !!p && p.role === 'trainer' && p.status === 'active' && !!p.expiresAt && p.expiresAt.toMillis() > Date.now();
 }
 
 /** Trainer: invite a trainee, within their seats, plan modules and own expiry. */

@@ -1,7 +1,7 @@
 import { HttpsError } from 'firebase-functions/v2/https';
 import type { CallableRequest } from 'firebase-functions/v2/https';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
-import type { Modules, ProfileStatus } from './types.js';
+import type { Modules, Profile, ProfileStatus } from './types.js';
 
 // ─── Caller checks ───────────────────────────────────────────────────────────
 
@@ -32,6 +32,18 @@ export async function requireAdmin(req: CallableRequest<unknown>): Promise<strin
   }
   return req.auth.uid;
 }
+
+/** An active trainer whose own subscription has not ended. */
+export function activeTrainer(p: Profile | undefined): p is Profile & { expiresAt: Timestamp } {
+  return !!p && p.role === 'trainer' && p.status === 'active' && !!p.expiresAt && p.expiresAt.toMillis() > Date.now();
+}
+
+// ─── Profile fields ──────────────────────────────────────────────────────────
+
+/** Trainee-only fields, cleared when a profile stops being a trainee. */
+export const TRAINEE_FIELDS = ['trainerId', 'trainerName', 'trainerStatus', 'trainerExpiresAt', 'trainerPlanModules', 'targetsSetBy'];
+/** Trainer-only fields, cleared when a profile stops being a trainer. */
+export const TRAINER_FIELDS = ['planModules', 'seatLimit'];
 
 // ─── Field parsers ───────────────────────────────────────────────────────────
 

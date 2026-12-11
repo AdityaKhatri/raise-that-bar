@@ -3,7 +3,7 @@ import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import {
   requireVerifiedUser, requireAdmin, asObject, parseUid, parseTimestamp,
-  parseModules, parseSeatLimit, parseStatus,
+  parseModules, parseSeatLimit, parseStatus, TRAINEE_FIELDS, TRAINER_FIELDS,
 } from './validate.js';
 import type { Profile, ProfileJson, Modules } from './types.js';
 
@@ -14,11 +14,6 @@ export {
   previewInvite, acceptInvite, declineInvite,
 } from './invites.js';
 const userRef = (uid: string) => db.collection('users').doc(uid);
-
-/** Trainee-only fields, cleared whenever a profile is (re)approved as personal or trainer. */
-const TRAINEE_FIELDS = ['trainerId', 'trainerName', 'trainerStatus', 'trainerExpiresAt', 'trainerPlanModules', 'targetsSetBy'];
-/** Trainer-only fields, cleared when a profile is approved as personal. */
-const TRAINER_FIELDS = ['planModules', 'seatLimit'];
 
 function toJson(p: Profile): ProfileJson {
   const out: Record<string, unknown> = {};
