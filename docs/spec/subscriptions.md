@@ -48,7 +48,7 @@ Invites are **link-based and bound to a token**, not to an email. Any Google acc
 - `token`: 32 random bytes, base64url. Only its SHA-256 hash is stored. The plain token exists only in the link.
 - Single use, and the link expires after `linkExpiresAt` (default 7 days, adjustable per invite).
 - The URL fragment is never sent to GitHub Pages, so the token stays out of server logs.
-- The inviter sees which email accepted. Removing that person comes with Phase 7.
+- The inviter sees which email accepted. Removing that person comes with Phase 7a.
 - An optional `emailHint` lets the invite also show up in the invitee's in-app list as a fallback. The field is stored; the in-app list is not built yet.
 
 ```ts
@@ -79,7 +79,7 @@ Mirrors the current IndexedDB stores. Every doc keeps the local `id` as its doc 
 | `sessions/{id}` | owner | workout |
 | `sessions/{id}/comments/{cid}` | trainer (owner can read) | workout |
 | `workouts/{id}` | owner | workout |
-| `programs/{id}` | owner (`assignedBy: null`) or trainer (`assignedBy: trainerUid`) | workout |
+| `assignedWorkouts/{id}` | current trainer only (`assignedBy: trainerUid`); the owner reads | workout |
 | `bodyweight/{id}` | owner only | none (always on) |
 | `measurements/{id}` | owner only (waist, hips, body fat, and so on) | none (always on) |
 | `bodyProfile/current` | owner only (height, sex, birth year, activity level) | none (always on) |
@@ -93,6 +93,31 @@ Mirrors the current IndexedDB stores. Every doc keeps the local `id` as its doc 
   - Personal user: always themselves.
   - Trainee: themselves until the trainer sets one. Once the trainer sets a target, `targetsSetBy` becomes `trainer` and the trainee can no longer edit; the UI shows "Set by <trainerName>".
   - If the trainee leaves the trainer, `targetsSetBy` resets to `self`. Past target docs are kept.
+
+- **Trainer-planned workouts** (`assignedWorkouts`). One doc per planned workout on one day, written only by the client's current trainer. The client never edits them (trainer and client never write the same doc): they see them on Today and Plan, start them, and change whatever they like inside the session, which records what they really did.
+
+  ```ts
+  type AssignedWorkout = {
+    id: string;                       // 'aw_<random>', also the doc id
+    date: string;                     // 'YYYY-MM-DD'
+    workout: {                        // copy of the trainer's template, so later template edits don't change it
+      name: string;
+      notes: string;
+      groups: WorkoutGroup[];         // blocks also carry exerciseName
+    };
+    exercises: Exercise[];            // snapshots of the trainer's custom exercises the workout uses
+    sourceWorkoutId: string | null;   // the trainer's template, for reference only
+    note: string;
+    assignedBy: string;               // trainer uid; must equal the writer
+    assignedByName: string;           // display only
+    updatedAt: number;
+  };
+  ```
+
+  - Moving to another day updates `date`; removing writes a tombstone, like every other synced doc.
+  - Sessions started from one carry `assignedId` (the doc id), so the trainer sees which planned workouts were done.
+  - On the client it is a pull-only IndexedDB store (`assignedWorkouts`): never pushed, and local writes are blocked.
+  - Starting one adds the snapshotted custom exercises to the client's own exercises, so the session and Progress can show them.
 
 - The shared exercise library stays as `library.csv` in the repo. Only custom exercises sync.
 - Current IndexedDB stores: `exercises`, `workouts`, `plan`, `sessions`, `bodyweight`, `meta`. Confirm where nutrition logs are stored today before building `foodLogs`.
@@ -198,12 +223,15 @@ service cloud.firestore {
         }
       }
 
-      match /programs/{id} {
+      // Trainer-planned workouts: only the current, writable trainer writes them,
+      // and only docs they assigned themselves. The client reads.
+      match /assignedWorkouts/{id} {
         allow read: if canRead(uid);
-        allow write: if moduleOn(profile(uid), 'workout') && (
-          (isOwner(uid) && canWrite(profile(uid)) && request.resource.data.assignedBy == null) ||
-          (isTrainerOf(profile(uid)) && trainerCanWrite() && request.resource.data.assignedBy == request.auth.uid)
-        );
+        allow create, update: if isTrainerOf(profile(uid)) && trainerCanWrite()
+                              && moduleOn(profile(uid), 'workout')
+                              && (request.resource.data.assignedBy == request.auth.uid || isTombstone())
+                              && resource.data.get('assignedBy', request.auth.uid) == request.auth.uid;
+        allow delete: if false;   // removal is a tombstone
       }
 
       // Trainer target writes go through trainerSetTargets (Admin SDK), never the client.
@@ -243,7 +271,7 @@ service cloud.firestore {
 ```
 
 Notes:
-- Delete rules: `allow write` covers delete. Deletes of trainer-assigned programs by the trainee are blocked because `request.resource` is null on delete; add an explicit `allow delete` if trainees should be able to dismiss assigned programs.
+- Delete rules: the real rules deny hard deletes everywhere; deletes are tombstones `{ deleted: true, updatedAt }`. A trainee cannot dismiss a trainer-planned workout.
 - Test every branch with `@firebase/rules-unit-testing` against the emulator, including expired trainer with an unexpired trainee.
 
 ## 4a. Data isolation
@@ -330,12 +358,12 @@ Store to collection mapping (doc id = the local key):
 | `nutritionLog` | `id` | `foodLogs/{id}` | nutrition |
 | `calorieGoalLog` | `id` | `targets/{id}` (adds `setBy`, `setByRole`, `updatedAt`; `date` is the effective date) | nutrition |
 
-- `plan` is the user's own day schedule; trainer-assigned `programs` come in Phase 7. `meta` (preferences, active session, sync state) is not synced.
+- `plan` is the user's own day schedule; trainer-planned workouts are the pull-only `assignedWorkouts` store (Phase 7a). `meta` (preferences, active session, sync state) is not synced.
 - **Push is write-through.** Every local put or delete also writes the matching doc. The Firestore SDK queues writes while offline.
 - **Deletes are tombstones**: `{ deleted: true, updatedAt }`, never a hard delete, so devices that were offline still learn about them.
 - **Pull** runs after sign-in and on live snapshots: a remote doc wins when its `updatedAt` is newer than the local record. A tombstone deletes the local record. A local record missing remotely is pushed.
 - **Rejected writes** (expired, module off, offline past the queue) are kept in an outbox in `meta` and shown as "not synced". They are retried when access allows writes again.
-- **Rules** (`firestore.rules`, tests in `tests/rules/data.test.ts`): every doc is validated on create and update (allowed fields, types, sizes; nested lists by length only). An update may not move `updatedAt` backwards (server-side LWW), and `updatedAt` may be at most one day ahead of server time. Hard deletes are denied. Admins write their own data like any active user. `programs`, `comments` and `measurements` stay denied until the features that write them (Phase 7).
+- **Rules** (`firestore.rules`, tests in `tests/rules/data.test.ts`): every doc is validated on create and update (allowed fields, types, sizes; nested lists by length only). An update may not move `updatedAt` backwards (server-side LWW), and `updatedAt` may be at most one day ahead of server time. Hard deletes are denied. Admins write their own data like any active user. `comments` and `measurements` stay denied until the features that write them (Phase 7b).
 - **One account per install.** The install remembers which uid its data belongs to (`meta.syncUid`). When a different account signs in, the synced stores (and the custom exercises) are cleared first, so one account's data is never pushed into another.
 - **First launch** waits for the first server snapshot (up to 8 s, not at all when offline) before showing the app, and skips onboarding when the account already has data.
 - **Live updates** reach views through the data hooks (`useDataChanged`); views that load data directly pick changes up the next time they open.
@@ -363,13 +391,20 @@ Store to collection mapping (doc id = the local key):
 - Mobile-first, as today.
 
 **Trainer client view: inside the main app, a proper desktop workspace too**
-- Trainers switch between "My training" and "Clients" with one login.
+- Trainers get a **Clients** tab in the bottom bar next to their own Today, Plan and Workouts ("My training"), with one login. Invites live there, not in Profile.
+- Client list: seats used, invite button and open invites, and per client: access end date (warning when it ends within 14 days), last workout, workouts this week.
+- Client detail tabs:
+  - **Plan**: month calendar with the trainer's planned workouts (move, remove), the client's own plan, and done sessions.
+  - **Workouts**: session history and read-only session detail.
+  - **Progress**: the Progress screen's training, records, body and nutrition charts on the client's data.
+  - **Manage**: modules and access end date (`trainerUpdateTrainee`), remove client (`trainerRemoveTrainee`).
+- Planning: pick one of the trainer's own workout templates, tap one or more days, pick one or more clients; one `assignedWorkouts` doc is written per client per day in one batch.
 - Lazy-loaded route, so trainees never download the trainer code.
 - Responsive. On wide screens it uses a multi-pane layout: client list | client detail | editor.
 - Bulk planning:
-  - build a program once and assign it to several clients in one action (client batch write, one `programs` doc per trainee with `assignedBy`)
-  - copy a week or a program from one client to others
-  - adjust dates, sets or targets across selected clients
+  - plan a workout on several days for several clients in one action (7a, above)
+  - copy a week from one client to others (7b)
+  - adjust dates, sets or targets across selected clients (7b)
 - Nutrition per client: intake vs target (step line from versioned targets), macro split, adherence over a date range.
 - Training per client: sessions per week, volume by muscle group, tonnage trend, PRs (same charts as the Progress screen spec, reused).
 - Overview across clients: who logged this week, who is off target, whose access expires soon.
@@ -388,10 +423,11 @@ Phases keep their original numbers; they are built in the order listed (reordere
 - **Phase 1.** Foundation: Firebase project, Google sign-in, `requestAccess`, profile doc, `computeAccess`, pending screen, mode detection, rules for `users` and `invites`. **Done.**
 - **Phase 5.** Admin view (separate entry): pending list, approve, expiry, plan modules, seat limits. Invite links were added with Phase 4. **Done.**
 - **Phase 3.** `FirestoreSync`, data rules, read-only and module gating in the UI. Built as its own path for account mode; the Drive code stays as it is (legacy installs only). **Done.**
-- **Phase 4.** Invites: token links, `previewInvite`, `acceptInvite`, accept screen, QR display. Adds invite links to the admin view. **Done.** Trainers create client invites from Profile. Not built yet: the in-app invite list by `emailHint`, removing an accepted trainee (Phase 7), and accepting on a legacy install, which only shows a notice until Phase 8.
-- **Phase 10.** Desktop layout: the main app uses the width of a laptop or desktop screen (navigation and content laid out for wide screens) instead of a stretched phone layout. Mobile stays as it is. Comes before Phase 6 so the trainer workspace is built into it.
-- **Phase 6.** Trainer client view, read side: client list, per-client training and nutrition charts, overview.
-- **Phase 7.** Trainer client view, write side: bulk program planning, `trainerSetTargets`, session comments, module toggles and trainee expiry.
+- **Phase 4.** Invites: token links, `previewInvite`, `acceptInvite`, accept screen, QR display. Adds invite links to the admin view. **Done.** Trainers create client invites from Profile. Not built yet: the in-app invite list by `emailHint`, removing an accepted trainee (Phase 7a), and accepting on a legacy install, which only shows a notice until Phase 8.
+- **Phase 6.** Trainer client view, read side: Clients tab, client list, per-client plan calendar, session history, training and nutrition charts.
+- **Phase 7a.** Trainer client view, write side, first part: planning workouts for one or several clients (`assignedWorkouts`), module toggles and trainee expiry (`trainerUpdateTrainee`), removing a client (`trainerRemoveTrainee`). Invites move from Profile to the Clients tab. Phases 6 and 7a were moved ahead of Phase 10 on 2026-12-11 at the user's request.
+- **Phase 10.** Desktop layout: the main app uses the width of a laptop or desktop screen (navigation and content laid out for wide screens) instead of a stretched phone layout. Mobile stays as it is. The Clients tab is already responsive (list | detail on wide screens).
+- **Phase 7b.** Trainer client view, write side, rest: `trainerSetTargets`, session comments, copying a week between clients, overview across clients, `leaveTrainer` for trainees, `listMyInvites`.
 - **Phase 2.** Sync adapter refactor: move existing Drive code behind `SyncAdapter`. No behavior change. Moved later: account and legacy installs never sync both ways, so Phase 3 does not need it; it is done together with Phase 8, where Drive data flows into Firestore.
 - **Phase 8.** Legacy claim migration and Drive restore on a new device.
 - **Phase 9.** Later: legacy sunset, 4 Percent Training onto the platform.
