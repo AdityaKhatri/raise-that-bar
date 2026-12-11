@@ -110,6 +110,11 @@ describe('filters and sorting', () => {
     expect(applyFilters(list, { ...all, search: 'AMY@' }, NOW).map(p => p.uid)).toEqual(['p2']);
   });
 
+  it('trial tab shows self-signups on their free trial only', () => {
+    const list = [profile({ uid: 't1', trial: true }), profile({ uid: 'p1' })];
+    expect(applyFilters(list, { ...DEFAULT_FILTERS, tab: 'trial' }, NOW).map(p => p.uid)).toEqual(['t1']);
+  });
+
   it('all tab sorts by soonest expiry, no expiry last', () => {
     const out = sortProfiles([
       profile({ uid: 'admin', role: 'admin', expiresAt: null }),

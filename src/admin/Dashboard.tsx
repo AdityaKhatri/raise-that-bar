@@ -30,6 +30,7 @@ export function Dashboard({ user }: { user: User }) {
   }, []);
 
   const pendingCount = profiles.filter(p => p.status === 'pending').length;
+  const trialCount = profiles.filter(p => p.trial === true).length;
   const visible = useMemo(
     () => sortProfiles(applyFilters(profiles, filters, now), filters.tab),
     [profiles, filters, now],
@@ -90,6 +91,14 @@ export function Dashboard({ user }: { user: User }) {
                 onClick={() => { setView('users'); setFilter('tab', 'pending'); }}
               >
                 Pending <span className="adm-count">{pendingCount}</span>
+              </button>
+              <button
+                role="tab"
+                aria-selected={view === 'users' && filters.tab === 'trial'}
+                className={`adm-tab ${view === 'users' && filters.tab === 'trial' ? 'is-on' : ''}`}
+                onClick={() => { setView('users'); setFilter('tab', 'trial'); }}
+              >
+                Trials <span className="adm-count">{trialCount}</span>
               </button>
               <button
                 role="tab"
@@ -219,6 +228,8 @@ export function Dashboard({ user }: { user: User }) {
               <p className="adm-empty">
                 {filters.tab === 'pending' && !filters.search && filters.role === 'any' && !filters.expiringSoon
                   ? 'No one is waiting for approval.'
+                  : filters.tab === 'trial' && !filters.search && filters.role === 'any' && !filters.expiringSoon
+                  ? 'No one is on a free trial.'
                   : 'No users match these filters.'}
               </p>
             )}

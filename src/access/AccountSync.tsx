@@ -11,6 +11,8 @@ import { STORE_SPECS, specFor, syncs, writeBlockReason } from '../sync/stores';
 import { AccountContext } from './accountContext';
 import type { AccountInfo } from './accountContext';
 import { ErrorScreen, SyncingScreen } from './GateScreens';
+import { accessNotice } from './accessNotice';
+import { ContactLine } from './ContactLine';
 import type { AccessResult } from './useAccess';
 import './AccountSync.css';
 
@@ -120,7 +122,9 @@ async function adoptOnboarding(): Promise<void> {
 
 function AccountBanners({ info }: { info: AccountInfo }) {
   const [blocked, setBlocked] = useState<string | null>(null);
-  const [readOnlyDismissed, setReadOnlyDismissed] = useState(false);
+  // Dismissed per kind of notice for this app session (a new kind shows again).
+  const [dismissedNotice, setDismissedNotice] = useState<string | null>(null);
+  const now = useMinuteClock();
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -141,11 +145,17 @@ function AccountBanners({ info }: { info: AccountInfo }) {
     return () => window.removeEventListener('unhandledrejection', handler);
   }, []);
 
-  const readOnly = info.state === 'read-only';
-  const items: { key: string; text: string; tone: 'warn' | 'info'; onClose?: () => void }[] = [];
+  // info.state changes when the profile does; `now` moves trial/grace on while the app stays open.
+  const notice = useMemo(() => accessNotice(info.profile, now), [info.profile, now]);
+  const items: { key: string; text: ReactNode; tone: 'warn' | 'info'; onClose?: () => void }[] = [];
   if (blocked) items.push({ key: 'blocked', text: blocked, tone: 'warn', onClose: () => setBlocked(null) });
-  else if (readOnly && !readOnlyDismissed) {
-    items.push({ key: 'ro', text: readOnlyText(info), tone: 'info', onClose: () => setReadOnlyDismissed(true) });
+  else if (notice && dismissedNotice !== notice.kind) {
+    items.push({
+      key: notice.kind,
+      tone: notice.tone,
+      text: <>{notice.text}{notice.contact && <> <ContactLine purpose={notice.contact} /></>}</>,
+      onClose: () => setDismissedNotice(notice.kind),
+    });
   }
   if (info.unsynced > 0) {
     items.push({
@@ -169,10 +179,12 @@ function AccountBanners({ info }: { info: AccountInfo }) {
   );
 }
 
-function readOnlyText(info: AccountInfo): string {
-  const p = info.profile;
-  if (p?.role === 'trainee') {
-    return `Read-only: your access through ${p.trainerName || 'your trainer'} has ended. Ask your trainer to renew it. Your history stays visible.`;
-  }
-  return 'Read-only: your access has ended. Renew to keep logging. Your history stays visible.';
+/** The time, updated every minute (trial days left, the grace running out). */
+function useMinuteClock(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
 }

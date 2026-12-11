@@ -109,7 +109,8 @@ export function canBulkExpire(p: AdminProfile): boolean {
 // ─── Filtering and sorting ──────────────────────────────────────────────────
 
 export interface Filters {
-  tab: 'pending' | 'all';
+  /** pending: awaiting approval; trial: self-signups on their free trial (ended or not). */
+  tab: 'pending' | 'trial' | 'all';
   role: Role | 'any';
   status: ProfileStatus | 'any';
   expiringSoon: boolean;
@@ -122,6 +123,7 @@ export function applyFilters(profiles: readonly AdminProfile[], f: Filters, now:
   const q = f.search.trim().toLowerCase();
   return profiles.filter(p => {
     if (f.tab === 'pending' && p.status !== 'pending') return false;
+    if (f.tab === 'trial' && p.trial !== true) return false;
     if (f.role !== 'any' && p.role !== f.role) return false;
     if (f.tab === 'all' && f.status !== 'any' && p.status !== f.status) return false;
     if (f.expiringSoon && !isExpiringSoon(p, now)) return false;

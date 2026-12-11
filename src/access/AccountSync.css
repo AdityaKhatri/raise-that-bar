@@ -44,3 +44,5 @@
   cursor: pointer;
   padding: 0 2px;
 }
+
+.acct-banner .contact-link { color: var(--accent); text-decoration: underline; overflow-wrap: anywhere; }

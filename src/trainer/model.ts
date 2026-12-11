@@ -2,6 +2,7 @@
 
 import { addDays, getDaysInMonth, getFirstDayOfMonth } from '../lib/date';
 import type { AccessProfile, Modules } from '../access/types';
+import { GRACE_MS } from '../access/computeAccess';
 import { kcalStatus } from '../lib/calories';
 import type { AssignedWorkout, CalorieGoalLog, NutritionLog, Session } from '../types';
 
@@ -21,6 +22,11 @@ export function accessSummary(c: Pick<AccessProfile, 'status' | 'expiresAt'>, no
   if (c.status === 'disabled') return { tone: 'off', short: 'Disabled', long: 'Account disabled by the admin' };
   if (c.expiresAt === null) return { tone: 'warn', short: 'No end date', long: 'No access end date set' };
   const until = formatDay(c.expiresAt - 1);
+  if (c.expiresAt <= now && now < c.expiresAt + GRACE_MS) {
+    // Trainees keep logging for 7 days after their access ends.
+    const graceUntil = formatDay(c.expiresAt + GRACE_MS - 1);
+    return { tone: 'warn', short: 'Grace', long: `Access ended ${until}; logging until ${graceUntil}` };
+  }
   if (c.expiresAt <= now) return { tone: 'off', short: 'Ended', long: `Access ended ${until} (read-only)` };
   const days = Math.ceil((c.expiresAt - now) / DAY);
   if (days <= EXPIRY_WARNING_DAYS) {

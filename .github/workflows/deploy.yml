@@ -50,6 +50,8 @@ jobs:
           VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
           # Unset or anything but "false" = legacy mode enabled.
           VITE_LEGACY_MODE_ENABLED: ${{ vars.VITE_LEGACY_MODE_ENABLED }}
+          # Shown in the app for starting or renewing access (public). Unset = "contact us".
+          VITE_CONTACT_EMAIL: ${{ vars.VITE_CONTACT_EMAIL }}
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

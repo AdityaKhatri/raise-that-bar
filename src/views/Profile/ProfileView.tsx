@@ -14,6 +14,8 @@ import type { ProfileRecord, Bodyweight, CalorieGoalLog } from '../../types';
 import type { BackupData } from '../../lib/sync';
 import { useAccount, useModules } from '../../access/accountContext';
 import type { AccessProfile } from '../../access/types';
+import { accessNotice, formatDay } from '../../access/accessNotice';
+import { ContactLine } from '../../access/ContactLine';
 import { useDataChanged } from '../../hooks/useDataChanged';
 import { ensureAllHistory } from '../../sync/history';
 import './Profile.css';
@@ -629,6 +631,7 @@ function AccountSettings({ email, unsynced, profile }: { email: string | null; u
             </span>
           </div>
         </div>
+        {profile && <AccessField profile={profile} />}
         {profile?.role === 'trainee' && <TrainerField trainerName={profile.trainerName} />}
         <div className="profile-field last" style={{ justifyContent: 'flex-end' }}>
           <button className="btn ghost btn-sm" onClick={handleSignOut} disabled={busy} style={{ color: 'var(--fg-mute)' }}>
@@ -637,6 +640,27 @@ function AccountSettings({ email, unsynced, profile }: { email: string | null; u
         </div>
       </div>
     </>
+  );
+}
+
+/** Free trial days left, access end date, grace or ended, and who to contact. */
+function AccessField({ profile }: { profile: AccessProfile }) {
+  // When the screen opened: days left need no live clock here (the banner has one).
+  const [now] = useState(() => Date.now());
+  if (profile.role === 'admin') return null;
+  const notice = accessNotice(profile, now);
+  const until = profile.expiresAt !== null ? formatDay(profile.expiresAt - 1) : null;
+  const value = notice ? notice.short : until ? `Until ${until}` : '—';
+  return (
+    <div className="profile-field" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+        <span className="profile-field-label">Access</span>
+        <span style={{ fontSize: 14, color: notice?.tone === 'warn' ? 'var(--accent)' : 'var(--fg)', textAlign: 'right' }}>{value}</span>
+      </div>
+      {notice?.contact && (
+        <span className="profile-field-hint profile-contact"><ContactLine purpose={notice.contact} /></span>
+      )}
+    </div>
   );
 }
 
