@@ -141,3 +141,74 @@ describe('trainerRemoveTrainee', () => {
     expect((await profileOf(c.uid))?.role).toBe('personal');
   });
 });
+
+describe('trainerSetTargets', () => {
+  const nutritionTrainer = (extra: Record<string, unknown> = {}) => trainerProfile({ planModules: both, ...extra });
+  const nutritionClient = (trainerUid: string) => traineeOf(trainerUid, { modules: both, trainerPlanModules: both });
+  const doc = (path: string) => adb().doc(path).get().then(s => s.data());
+
+  it('adds a trainer target and takes the client\'s targets over', async () => {
+    const t = await user(nutritionTrainer());
+    const c = await user(nutritionClient(t.uid));
+    await adb().doc(`users/${c.uid}/bodyweight/2026-12-01`).set({ date: '2026-12-01', weight: 70, unit: 'kg', notes: '', updatedAt: 1 });
+    await adb().doc(`users/${c.uid}/targets/cg_1700000000000`).set({
+      id: 'cg_1700000000000', date: '2026-11-01', targetCalories: 2000, calculatedMaintenance: 2400,
+      weightAtTime: 72, note: '', setBy: c.uid, setByRole: 'self', updatedAt: 1,
+    });
+    const r = await t.call('trainerSetTargets', { uid: c.uid, date: '2026-12-10', targetCalories: 1800, note: 'Cut' }) as { id: string };
+    expect(r.id).toMatch(/^cg_\d{12,}$/);
+    expect(await doc(`users/${c.uid}/targets/${r.id}`)).toMatchObject({
+      id: r.id, date: '2026-12-10', targetCalories: 1800, calculatedMaintenance: 2400, weightAtTime: 70,
+      note: 'Cut', setBy: t.uid, setByRole: 'trainer',
+    });
+    expect((await profileOf(c.uid))?.targetsSetBy).toBe('trainer');
+  });
+
+  it('without history, maintenance is the target and the weight 0', async () => {
+    const t = await user(nutritionTrainer());
+    const c = await user(nutritionClient(t.uid));
+    const r = await t.call('trainerSetTargets', { uid: c.uid, date: '2026-12-10', targetCalories: 2100 }) as { id: string };
+    expect(await doc(`users/${c.uid}/targets/${r.id}`)).toMatchObject({ calculatedMaintenance: 2100, weightAtTime: 0, note: '' });
+  });
+
+  it('only the client\'s active trainer, with Nutrition on, and with a valid target', async () => {
+    const t = await user(nutritionTrainer());
+    const other = await user(nutritionTrainer());
+    const c = await user(nutritionClient(t.uid));
+    const ok = { uid: c.uid, date: '2026-12-10', targetCalories: 1800 };
+    await expectCode(other.call('trainerSetTargets', ok), 'not-found');
+    await expectCode(c.call('trainerSetTargets', ok), 'permission-denied');
+    await expectCode(t.call('trainerSetTargets', { ...ok, targetCalories: 100 }), 'invalid-argument');
+    await expectCode(t.call('trainerSetTargets', { ...ok, targetCalories: 1800.5 }), 'invalid-argument');
+    await expectCode(t.call('trainerSetTargets', { ...ok, date: '10/12/2026' }), 'invalid-argument');
+    await expectCode(t.call('trainerSetTargets', { ...ok, note: 'x'.repeat(301) }), 'invalid-argument');
+
+    const ended = await user(nutritionTrainer({ expiresAt: Timestamp.fromMillis(Date.now() - DAY) }));
+    const endedClient = await user(nutritionClient(ended.uid));
+    await expectCode(ended.call('trainerSetTargets', { ...ok, uid: endedClient.uid }), 'permission-denied');
+
+    const workoutOnly = await user(traineeOf(t.uid));
+    await expectCode(t.call('trainerSetTargets', { ...ok, uid: workoutOnly.uid }), 'failed-precondition');
+    expect((await profileOf(c.uid))?.targetsSetBy).toBe('self');
+  });
+});
+
+describe('leaveTrainer', () => {
+  it('the client leaves: same result as being removed, targets theirs again', async () => {
+    const t = await user(trainerProfile());
+    const c = await user(traineeOf(t.uid, { targetsSetBy: 'trainer' }));
+    await c.call('leaveTrainer');
+    const p = await profileOf(c.uid);
+    expect(p?.role).toBe('personal');
+    expect(p?.status).toBe('pending');
+    for (const f of ['trainerId', 'trainerName', 'trainerStatus', 'trainerExpiresAt', 'trainerPlanModules', 'targetsSetBy']) {
+      expect(p).not.toHaveProperty(f);
+    }
+  });
+
+  it('only a trainee can leave', async () => {
+    const t = await user(trainerProfile());
+    await expectCode(t.call('leaveTrainer'), 'failed-precondition');
+    expect((await profileOf(t.uid))?.role).toBe('trainer');
+  });
+});
