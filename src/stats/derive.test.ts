@@ -65,6 +65,18 @@ describe('summarizeSession', () => {
     expect(usedExerciseIds([s])).toEqual(new Set(['squat', 'lunge']));
   });
 
+  it('tolerates malformed nested data (the rules check list types only)', () => {
+    const bad = {
+      ...session('a', '2026-11-01', []), estimatedKcal: '300' as unknown as number,
+      groups: [null, { blocks: 'x' }, { blocks: [null, { exerciseId: 5 }, { exerciseId: 'row', exerciseName: 'Row', skipped: false,
+        sets: [null, { completed: true, weight: '80', reps: 5 }, { completed: true, weight: 60, reps: 10 }] }] }],
+    } as unknown as Session;
+    const s = summarizeSession(bad)!;
+    expect(s.kcal).toBe(0);
+    expect(s.exercises).toEqual([expect.objectContaining({ id: 'row', sets: 2, top: 60, volume: 600 })]);
+    expect(s.volume).toBe(600);
+  });
+
   it('has no undefined values (Firestore rejects them)', () => {
     const s = sum(session('a', '2026-11-01', [{ ex: 'plank', sets: [set({ time: 60 })] }], { estimatedKcal: undefined }));
     const hasUndefined = (v: unknown): boolean =>

@@ -2,6 +2,7 @@ import './setup.js';
 import { FieldPath, FieldValue, getFirestore } from 'firebase-admin/firestore';
 import type { DocumentReference, DocumentSnapshot, Transaction } from 'firebase-admin/firestore';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { logger } from 'firebase-functions';
 import {
   BODYWEIGHT_DOC, isIsoDate, nutritionDocId, storedSummary, summarizeDay, summarizeSession, trainingDocId,
 } from './shared/stats.js';
@@ -22,6 +23,26 @@ const db = () => getFirestore();
  * same stats doc, hence more transaction attempts than the default 5.
  */
 const TX = { maxAttempts: 10 };
+
+/** gRPC codes worth retrying: contention, overload, timeouts. */
+const TRANSIENT = new Set([4, 8, 10, 13, 14, 'deadline-exceeded', 'resource-exhausted', 'aborted', 'internal', 'unavailable']);
+
+/**
+ * Runs a rebuild. Transient errors are thrown, so the event is retried; any
+ * other error would fail the same way on every retry (for days), so it is
+ * logged and the event dropped.
+ */
+async function rebuild(what: string, fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn();
+  } catch (e) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === 'number' || typeof code === 'string') {
+      if (TRANSIENT.has(code)) throw e;
+    }
+    logger.error(`stats: could not rebuild ${what}`, e);
+  }
+}
 const userRef = (uid: string) => db().collection('users').doc(uid);
 
 type Entry = Record<string, unknown> | null;
@@ -59,7 +80,7 @@ export const statsOnSession = onDocumentWritten({ document: 'users/{uid}/session
   const { uid, id } = event.params;
   const before = event.data?.before.get('date') as unknown;
   const user = userRef(uid);
-  await db().runTransaction(async tx => {
+  await rebuild(`session ${uid}/${id}`, () => db().runTransaction(async tx => {
     const current = await tx.get(user.collection('sessions').doc(id));
     const data = current.data();
     const summary = data ? summarizeSession({ ...(data as SessionLike), id }) : null;
@@ -73,7 +94,7 @@ export const statsOnSession = onDocumentWritten({ document: 'users/{uid}/session
       value: storedSummary(summary),
       base: { month: summary.date.slice(0, 7) },
     });
-  }, TX);
+  }, TX));
 });
 
 export const statsOnFoodLog = onDocumentWritten({ document: 'users/{uid}/foodLogs/{id}', retry: true }, async event => {
@@ -85,7 +106,7 @@ export const statsOnFoodLog = onDocumentWritten({ document: 'users/{uid}/foodLog
   const user = userRef(uid);
   // One transaction per day the log was or is on; each rebuilds that day from its logs.
   for (const date of dates) {
-    await db().runTransaction(async tx => {
+    await rebuild(`food day ${uid}/${date}`, () => db().runTransaction(async tx => {
       const logs = await tx.get(user.collection('foodLogs').where('date', '==', date));
       const day = summarizeDay(logs.docs.map(d => d.data() as FoodLogLike));
       const docId = nutritionDocId(date);
@@ -94,7 +115,7 @@ export const statsOnFoodLog = onDocumentWritten({ document: 'users/{uid}/foodLog
         value: { ...day },
         base: { year: Number(date.slice(0, 4)) },
       });
-    }, TX);
+    }, TX));
   }
 });
 
@@ -102,7 +123,7 @@ export const statsOnBodyweight = onDocumentWritten({ document: 'users/{uid}/body
   const { uid, date } = event.params;
   if (!isIsoDate(date)) return;
   const user = userRef(uid);
-  await db().runTransaction(async tx => {
+  await rebuild(`bodyweight ${uid}/${date}`, () => db().runTransaction(async tx => {
     const current = await tx.get(user.collection('bodyweight').doc(date));
     const d = current.data();
     const live = d && d.deleted !== true && typeof d.weight === 'number';
@@ -111,5 +132,5 @@ export const statsOnBodyweight = onDocumentWritten({ document: 'users/{uid}/body
       value: { weight: d.weight as number, unit: d.unit === 'lb' ? 'lb' : 'kg' },
       base: {},
     } : null);
-  }, TX);
+  }, TX));
 });

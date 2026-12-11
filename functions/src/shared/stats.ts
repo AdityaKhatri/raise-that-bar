@@ -122,20 +122,30 @@ export function epley(weight: number, reps: number): number {
   return reps === 1 ? weight : weight * (1 + reps / 30);
 }
 
+// The rules check nested session lists for type and length only, so a stored
+// session can hold anything inside them: read defensively (the trigger must not
+// fail on one bad doc).
+const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
 /** A finished session's summary; null for unfinished sessions and tombstones. */
 export function summarizeSession(s: SessionLike): SessionSummary | null {
   if (s.deleted === true || !s.finishedAt || !isIsoDate(s.date)) return null;
   const byId = new Map<string, ExerciseSummary>();
   let volume = 0;
-  for (const g of s.groups ?? []) {
-    for (const b of g.blocks ?? []) {
+  for (const g of list<unknown>(s.groups)) {
+    if (!isObj(g)) continue;
+    for (const b of list<unknown>(g.blocks)) {
+      if (!isObj(b) || typeof b.exerciseId !== 'string') continue;
       let ex = byId.get(b.exerciseId);
       if (!ex) {
-        ex = { id: b.exerciseId, name: b.exerciseName ?? '', sets: 0 };
+        ex = { id: b.exerciseId, name: typeof b.exerciseName === 'string' ? b.exerciseName : '', sets: 0 };
         byId.set(b.exerciseId, ex);
       }
-      for (const st of b.sets ?? []) {
-        if (!st.completed) continue;
+      for (const raw of list<unknown>(b.sets)) {
+        if (!isObj(raw) || raw.completed !== true) continue;
+        const st: SetLike = { completed: true, weight: num(raw.weight), reps: num(raw.reps), time: num(raw.time), distance: num(raw.distance) };
         if (st.weight && st.reps) volume += st.weight * st.reps;
         if (!b.skipped) {
           ex.sets++;
@@ -161,13 +171,13 @@ export function summarizeSession(s: SessionLike): SessionSummary | null {
   return {
     id: s.id,
     date: s.date,
-    startedAt: s.startedAt ?? 0,
-    workoutId: s.workoutId ?? null,
-    workoutName: s.workoutName ?? '',
+    startedAt: num(s.startedAt) ?? 0,
+    workoutId: typeof s.workoutId === 'string' ? s.workoutId : null,
+    workoutName: typeof s.workoutName === 'string' ? s.workoutName : '',
     unplanned: s.unplanned === true,
-    assignedId: s.assignedId ?? null,
-    durationMs: s.durationMs ?? 0,
-    kcal: s.estimatedKcal ?? 0,
+    assignedId: typeof s.assignedId === 'string' ? s.assignedId : null,
+    durationMs: num(s.durationMs) ?? 0,
+    kcal: num(s.estimatedKcal) ?? 0,
     volume,
     exercises: [...byId.values()],
   };
@@ -179,9 +189,9 @@ export function summarizeDay(logs: FoodLogLike[]): DaySummary | null {
   if (live.length === 0) return null;
   const day: DaySummary = { kcal: 0, protein: 0, carbs: 0, meals: live.length, pending: 0 };
   for (const l of live) {
-    day.kcal += l.kcal || 0;
-    day.protein += l.protein ?? 0;
-    day.carbs += l.carbs ?? 0;
+    day.kcal += num(l.kcal) ?? 0;
+    day.protein += num(l.protein) ?? 0;
+    day.carbs += num(l.carbs) ?? 0;
     if (l.estimateState === 'pending') day.pending++;
   }
   return day;
