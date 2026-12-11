@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  collection, doc, limit, onSnapshot, orderBy, query, setDoc, where, writeBatch,
+  collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { firebase } from '../lib/firebase';
@@ -125,6 +125,9 @@ export function buildAssigned(
 /** Plain JSON for Firestore (no undefined anywhere). */
 const plain = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
+/** What the trainer writes into a client's data: plain JSON, stamped with the server time (firestore.rules `stamped`). */
+const stamped = (v: object) => ({ ...plain(v), syncedAt: serverTimestamp() });
+
 /**
  * Plans the workout on every date for every client: one batch per client, so
  * each batch's rule checks stay small. The writes show up at once through the
@@ -142,7 +145,7 @@ export async function writeAssigned(clientUids: string[], docsFor: (clientUid: s
   const results = await Promise.allSettled(clientUids.map(clientUid => {
     const batch = writeBatch(db());
     for (const a of docsFor(clientUid)) {
-      batch.set(doc(db(), 'users', clientUid, 'assignedWorkouts', a.id), plain(a));
+      batch.set(doc(db(), 'users', clientUid, 'assignedWorkouts', a.id), stamped(a));
     }
     return batch.commit();
   }));
@@ -151,11 +154,11 @@ export async function writeAssigned(clientUids: string[], docsFor: (clientUid: s
 }
 
 export function moveAssigned(clientUid: string, a: AssignedWorkout, date: string): Promise<void> {
-  return setDoc(doc(db(), 'users', clientUid, 'assignedWorkouts', a.id), plain({ ...a, date, updatedAt: Date.now() }));
+  return setDoc(doc(db(), 'users', clientUid, 'assignedWorkouts', a.id), stamped({ ...a, date, updatedAt: Date.now() }));
 }
 
 export function removeAssigned(clientUid: string, id: string): Promise<void> {
-  return setDoc(doc(db(), 'users', clientUid, 'assignedWorkouts', id), { deleted: true, updatedAt: Date.now() });
+  return setDoc(doc(db(), 'users', clientUid, 'assignedWorkouts', id), stamped({ deleted: true, updatedAt: Date.now() }));
 }
 
 // ─── Comments on sessions (sessionComments) ──────────────────────────────────
@@ -166,11 +169,11 @@ export function newComment(sessionId: string, text: string, author: { uid: strin
 }
 
 export function saveComment(clientUid: string, c: SessionComment): Promise<void> {
-  return setDoc(doc(db(), 'users', clientUid, 'sessionComments', c.id), plain(c));
+  return setDoc(doc(db(), 'users', clientUid, 'sessionComments', c.id), stamped(c));
 }
 
 export function removeComment(clientUid: string, id: string): Promise<void> {
-  return setDoc(doc(db(), 'users', clientUid, 'sessionComments', id), { deleted: true, updatedAt: Date.now() });
+  return setDoc(doc(db(), 'users', clientUid, 'sessionComments', id), stamped({ deleted: true, updatedAt: Date.now() }));
 }
 
 // ─── Managing clients (callables) ────────────────────────────────────────────

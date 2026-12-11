@@ -10,7 +10,7 @@
 //   snapshot, local records missing remotely are pushed.
 // - Rejected writes go to an outbox in meta and are retried when access allows.
 
-import { collection, doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import type { DocumentData, Firestore, QuerySnapshot, Unsubscribe } from 'firebase/firestore';
 import { FirebaseError } from 'firebase/app';
 import {
@@ -184,7 +184,8 @@ export class FirestoreSync {
 
   private write(spec: StoreSpec, key: string, data: Rec): void {
     const ref = doc(this.db, 'users', this.uid, spec.collection, key);
-    setDoc(ref, data).then(
+    // syncedAt: the commit time, which other devices sync changes from (rules: == request.time).
+    setDoc(ref, { ...data, syncedAt: serverTimestamp() }).then(
       () => this.enqueue(() => this.removeFromOutbox(spec.store, key)),
       (e: unknown) => this.enqueue(() => this.onWriteRefused(spec, key, data, e)),
     );

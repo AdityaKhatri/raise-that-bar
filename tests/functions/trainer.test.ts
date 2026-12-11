@@ -161,6 +161,9 @@ describe('trainerSetTargets', () => {
       id: r.id, date: '2026-12-10', targetCalories: 1800, calculatedMaintenance: 2400, weightAtTime: 70,
       note: 'Cut', setBy: t.uid, setByRole: 'trainer',
     });
+    // Stamped with the commit time, so the client's change-only sync picks it up.
+    const written = await doc(`users/${c.uid}/targets/${r.id}`);
+    expect(typeof written?.syncedAt?.toMillis).toBe('function');
     expect((await profileOf(c.uid))?.targetsSetBy).toBe('trainer');
   });
 

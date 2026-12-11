@@ -65,6 +65,10 @@ describe('fromDoc', () => {
   it('restores the key from the doc id', () => {
     expect(fromDoc(spec('plan'), '2026-12-10', { workouts: [], updatedAt: 1 })).toEqual({ date: '2026-12-10', workouts: [], updatedAt: 1 });
   });
+  it('drops syncedAt (server bookkeeping, not part of the record)', () => {
+    expect(fromDoc(spec('plan'), '2026-12-10', { workouts: [], updatedAt: 1, syncedAt: { seconds: 1 } }))
+      .toEqual({ date: '2026-12-10', workouts: [], updatedAt: 1 });
+  });
 });
 
 describe('decide (last write wins)', () => {

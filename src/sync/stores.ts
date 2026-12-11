@@ -151,9 +151,14 @@ export function isTombstone(d: Rec): boolean {
   return d.deleted === true;
 }
 
-/** The local record for a remote doc (the doc is the record; the key comes from the doc id). */
+/**
+ * The local record for a remote doc (the doc is the record; the key comes from
+ * the doc id). syncedAt is the server's sync bookkeeping, not part of the record.
+ */
 export function fromDoc(spec: StoreSpec, id: string, d: Rec): Rec {
-  return { ...d, [spec.keyPath]: id };
+  const rest = { ...d };
+  delete rest.syncedAt;
+  return { ...rest, [spec.keyPath]: id };
 }
 
 export type Decision = 'pull' | 'push' | 'delete-local' | 'none';

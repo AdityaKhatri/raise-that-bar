@@ -5,7 +5,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import type { RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import {
-  collection, deleteDoc, doc, getDoc, getDocs, setDoc, Timestamp,
+  collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, Timestamp,
 } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
 
@@ -62,42 +62,44 @@ const db = (uid: string | null): Firestore =>
 const ref = (as: string | null, owner: string, coll: string, id: string) => doc(db(as), 'users', owner, coll, id);
 
 // ----- Valid documents -----
+// Every client write stamps syncedAt with the server's time (change-only sync).
+const stamp = () => serverTimestamp();
 
 const session = (id: string, updatedAt = NOW) => ({
   id, date: '2026-12-10', startedAt: NOW - 3600_000, finishedAt: null, durationMs: null,
   workoutId: null, workoutName: 'Freestyle', unplanned: true,
-  groups: [{ id: 'g1', name: 'Main', groupType: 'main', blocks: [] }], notes: '', updatedAt,
+  groups: [{ id: 'g1', name: 'Main', groupType: 'main', blocks: [] }], notes: '', updatedAt, syncedAt: stamp(),
 });
-const workout = (id: string) => ({ id, name: 'Upper A', notes: '', groups: [], archived: false, updatedAt: NOW });
-const planDay = (date: string) => ({ date, workouts: [{ workoutId: 'w1', note: '' }], notes: '', updatedAt: NOW });
+const workout = (id: string) => ({ id, name: 'Upper A', notes: '', groups: [], archived: false, updatedAt: NOW, syncedAt: stamp() });
+const planDay = (date: string) => ({ date, workouts: [{ workoutId: 'w1', note: '' }], notes: '', updatedAt: NOW, syncedAt: stamp() });
 const exercise = (id: string) => ({
   id, name: 'Landmine Press', muscleGroup: 'shoulders', secondaryMuscles: ['triceps'], equipment: 'barbell',
-  category: 'muscle', videoUrl: null, defaultUnit: 'kg', source: 'custom', archived: false, updatedAt: NOW,
+  category: 'muscle', videoUrl: null, defaultUnit: 'kg', source: 'custom', archived: false, updatedAt: NOW, syncedAt: stamp(),
 });
-const bodyweight = (date: string) => ({ date, weight: 81.4, unit: 'kg', notes: '', updatedAt: NOW });
+const bodyweight = (date: string) => ({ date, weight: 81.4, unit: 'kg', notes: '', updatedAt: NOW, syncedAt: stamp() });
 const bodyProfile = () => ({
   id: 'profile', name: 'Al', dateOfBirth: '1990-01-31', heightCm: 180, sex: 'male', activityLevel: 1.55,
-  unit: 'kg', goalWeight: null, updatedAt: NOW,
+  unit: 'kg', goalWeight: null, updatedAt: NOW, syncedAt: stamp(),
 });
 const foodLog = (id: string) => ({
   id, date: '2026-12-10', name: 'Dal Bhat', category: 'lunch', kcal: 650, protein: 22, carbs: 95,
-  notes: '', estimateState: 'ai-triggered', createdAt: new Date(NOW).toISOString(), updatedAt: NOW,
+  notes: '', estimateState: 'ai-triggered', createdAt: new Date(NOW).toISOString(), updatedAt: NOW, syncedAt: stamp(),
 });
 const target = (id: string, setBy: string) => ({
   id, date: '2026-12-10', targetCalories: 2400, calculatedMaintenance: 2700, weightAtTime: 81,
-  note: '', setBy, setByRole: 'self', updatedAt: NOW,
+  note: '', setBy, setByRole: 'self', updatedAt: NOW, syncedAt: stamp(),
 });
 const assigned = (id: string, assignedBy: string, updatedAt = NOW) => ({
   id, date: '2026-12-14', sourceWorkoutId: 'w1', note: 'Go easy on the last set', assignedBy,
   assignedByName: 'Coach X', exercises: [],
   workout: { name: 'Upper A', notes: '', groups: [{ id: 'g1', name: 'Main', groupType: 'main', blocks: [] }] },
-  updatedAt,
+  updatedAt, syncedAt: stamp(),
 });
 const comment = (id: string, authorId: string, updatedAt = NOW) => ({
   id, sessionId: 's1', text: 'Great depth on the squats.', authorId, authorName: 'Coach X',
-  createdAt: NOW, updatedAt,
+  createdAt: NOW, updatedAt, syncedAt: stamp(),
 });
-const tomb = (updatedAt = NOW) => ({ deleted: true, updatedAt });
+const tomb = (updatedAt = NOW) => ({ deleted: true, updatedAt, syncedAt: stamp() });
 const omit = (d: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== key));
 
 beforeAll(async () => {
@@ -123,6 +125,9 @@ beforeAll(async () => {
     await setDoc(doc(fs, 'users', 'traineeT1', 'sessionComments', 'c1'), comment('c1', 'trainerX'));
     // Written by trainerY back when traineeT1 trained with them.
     await setDoc(doc(fs, 'users', 'traineeT1', 'sessionComments', 'cOld'), comment('cOld', 'trainerY'));
+    await setDoc(doc(fs, 'users', 'traineeT1', 'stats', 'training_2026'), {
+      id: 'training_2026', year: 2026, sessions: {}, updatedAt: NOW, syncedAt: stamp(),
+    });
   });
 });
 
@@ -300,7 +305,7 @@ describe('validation', () => {
   it('an update is validated too (create valid, then corrupt)', async () => {
     await assertSucceeds(setDoc(ref('alice', 'alice', 'sessions', 'v8'), session('v8')));
     await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'v8'), { ...session('v8', NOW + 1), notes: 'x'.repeat(6000) }));
-    await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'v8'), { id: 'v8', updatedAt: NOW + 1 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'v8'), { id: 'v8', updatedAt: NOW + 1, syncedAt: stamp() }));
   });
 });
 
@@ -309,9 +314,9 @@ describe('tombstones and last-write-wins', () => {
     await assertSucceeds(setDoc(ref('alice', 'alice', 'sessions', 't1'), session('t1', NOW - 10)));
     await assertSucceeds(setDoc(ref('alice', 'alice', 'sessions', 't1'), tomb(NOW)));
   });
-  it('a tombstone carries nothing but deleted and updatedAt', async () => {
+  it('a tombstone carries nothing but deleted, updatedAt and syncedAt', async () => {
     await assertFails(setDoc(ref('alice', 'alice', 'sessions', 't2'), { ...tomb(), notes: 'x' }));
-    await assertFails(setDoc(ref('alice', 'alice', 'sessions', 't2'), { deleted: false, updatedAt: NOW }));
+    await assertFails(setDoc(ref('alice', 'alice', 'sessions', 't2'), { deleted: false, updatedAt: NOW, syncedAt: stamp() }));
   });
   it('hard deletes are denied, even for the owner', async () => {
     await assertFails(deleteDoc(ref('alice', 'alice', 'sessions', 's1')));
@@ -440,5 +445,68 @@ describe('trainer comments on sessions (sessionComments)', () => {
     await assertFails(w({ ...comment('v2', 'trainerX', NOW + 30), sessionId: 'other' }));
     await assertFails(w({ ...comment('v2', 'trainerX', NOW + 30), createdAt: NOW - 1000 }));
     await assertSucceeds(w({ ...comment('v2', 'trainerX', NOW + 30), text: 'Still the same comment.' }));
+  });
+});
+
+describe('syncedAt: every write is stamped with the server time', () => {
+  const variants = (d: Record<string, unknown>) => ({
+    missing: omit(d, 'syncedAt'),
+    clientClock: { ...d, syncedAt: Timestamp.now() },
+    number: { ...d, syncedAt: NOW },
+  });
+
+  it('owner docs need syncedAt == request.time', async () => {
+    for (const bad of Object.values(variants(session('st1')))) {
+      await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'st1'), bad));
+    }
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'sessions', 'st1'), session('st1')));
+  });
+  it('owner tombstones need it too', async () => {
+    for (const bad of Object.values(variants(tomb(NOW + 1)))) {
+      await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'st1'), bad));
+    }
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'sessions', 'st1'), tomb(NOW + 1)));
+  });
+  it('a re-push with the same updatedAt only refreshes syncedAt', async () => {
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'workouts', 'st2'), workout('st2')));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'workouts', 'st2'), workout('st2')));
+  });
+  it('trainer-planned workouts need it', async () => {
+    for (const bad of Object.values(variants(assigned('st3', 'trainerX')))) {
+      await assertFails(setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'st3'), bad));
+    }
+    await assertSucceeds(setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'st3'), assigned('st3', 'trainerX')));
+  });
+  it('trainer comments need it', async () => {
+    for (const bad of Object.values(variants(comment('st4', 'trainerX')))) {
+      await assertFails(setDoc(ref('trainerX', 'traineeT1', 'sessionComments', 'st4'), bad));
+    }
+    await assertSucceeds(setDoc(ref('trainerX', 'traineeT1', 'sessionComments', 'st4'), comment('st4', 'trainerX')));
+  });
+});
+
+describe('stats (written by Cloud Functions only)', () => {
+  const s = (as: string | null) => ref(as, 'traineeT1', 'stats', 'training_2026');
+  const statsDoc = () => ({ id: 'training_2026', year: 2026, sessions: {}, updatedAt: NOW + 1, syncedAt: stamp() });
+
+  it('the owner and their trainer read them, one doc or the collection', async () => {
+    await assertSucceeds(getDoc(s('traineeT1')));
+    await assertSucceeds(getDoc(s('trainerX')));
+    await assertSucceeds(getDocs(collection(db('traineeT1'), 'users', 'traineeT1', 'stats')));
+    await assertSucceeds(getDocs(collection(db('trainerX'), 'users', 'traineeT1', 'stats')));
+  });
+  it('nobody else reads them', async () => {
+    await assertFails(getDoc(s('trainerY')));
+    await assertFails(getDoc(s('carol')));
+    await assertFails(getDoc(s('alice')));
+    await assertFails(getDoc(s(null)));
+    await assertFails(getDocs(collection(db('trainerY'), 'users', 'traineeT1', 'stats')));
+  });
+  it('no client writes them, not the owner and not the trainer', async () => {
+    await assertFails(setDoc(s('traineeT1'), statsDoc()));
+    await assertFails(setDoc(s('trainerX'), statsDoc()));
+    await assertFails(setDoc(ref('traineeT1', 'traineeT1', 'stats', 'bodyweight'), { id: 'bodyweight', entries: {}, updatedAt: NOW, syncedAt: stamp() }));
+    await assertFails(deleteDoc(s('traineeT1')));
+    await assertFails(deleteDoc(s('trainerX')));
   });
 });

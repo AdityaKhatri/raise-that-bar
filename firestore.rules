@@ -17,8 +17,10 @@ rules_version = '2';
 //
 // Per-user data: subcollections of users/{uid}. Mirrors the IndexedDB stores
 // (spec "FirestoreSync design"). Each doc id is the local key. Every live doc
-// carries updatedAt (number, epoch ms, required) for last-write-wins sync.
-// A deleted record is a tombstone: exactly { deleted: true, updatedAt }.
+// carries updatedAt (number, epoch ms, required) for last-write-wins sync, and
+// syncedAt (timestamp, required, == request.time: written with serverTimestamp())
+// as the watermark devices sync changes from (syncedAt > the last one seen).
+// A deleted record is a tombstone: exactly { deleted: true, updatedAt, syncedAt }.
 // Docs are never hard-deleted by clients.
 //
 // sessions/{id}           (workout module)
@@ -81,6 +83,13 @@ rules_version = '2';
 //   - calculatedMaintenance / weightAtTime: number|null, note: string (<= 1000) (optional)
 //   Trainer-set targets are written by trainerSetTargets (Admin SDK), never here.
 //
+// stats/{id}              (read by owner and trainer; written only by Cloud Functions)
+//   Per-user stats derived from sessions, foodLogs and bodyweight. Ids:
+//   training_<yyyy> (sessions: map of session id -> summary), nutrition_<yyyy>
+//   (days: map of date -> totals), bodyweight (entries: map of date -> weight).
+//   - id, year (number, optional), sessions / days / entries (map),
+//     updatedAt (number), syncedAt (timestamp)
+//
 // Not yet opened (denied by default): programs, measurements. They get rules
 // with the features that write them.
 //
@@ -91,6 +100,8 @@ rules_version = '2';
 //     trainer, read-only) ever sees the data.
 //   - updatedAt comes from the client clock. It may be at most 1 day ahead of
 //     server time, and an update may not move it backwards (server-side LWW).
+//   - syncedAt is the server's commit time, so a re-push with the same
+//     updatedAt still passes (it only refreshes syncedAt).
 //
 // ===============================================================
 
@@ -185,7 +196,14 @@ service cloud.firestore {
     }
 
     function isTombstone(d) {
-      return d.keys().hasOnly(['deleted', 'updatedAt']) && d.deleted == true && validUpdatedAt(d);
+      return d.keys().hasOnly(['deleted', 'updatedAt', 'syncedAt']) && d.deleted == true && validUpdatedAt(d);
+    }
+
+    // Change-only sync: every client write stamps syncedAt with serverTimestamp(),
+    // which equals request.time here. Devices query syncedAt > their watermark,
+    // so a doc with a missing or client-clock syncedAt must never be written.
+    function stamped() {
+      return request.resource.data.syncedAt == request.time;
     }
 
     function str(d, f, max) { return d[f] is string && d[f].size() <= max; }
@@ -203,7 +221,7 @@ service cloud.firestore {
     function isValidSession(d, id) {
       return d.keys().hasOnly(['id', 'date', 'startedAt', 'finishedAt', 'durationMs', 'workoutId',
                                'workoutName', 'unplanned', 'groups', 'notes', 'estimatedKcal', 'assignedId',
-                               'updatedAt'])
+                               'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['id', 'date', 'groups', 'updatedAt'])
           && d.id == id && str(d, 'id', 100)
           && isDate(d.date)
@@ -221,7 +239,7 @@ service cloud.firestore {
     }
 
     function isValidWorkout(d, id) {
-      return d.keys().hasOnly(['id', 'name', 'notes', 'groups', 'archived', 'updatedAt'])
+      return d.keys().hasOnly(['id', 'name', 'notes', 'groups', 'archived', 'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['id', 'name', 'groups', 'updatedAt'])
           && d.id == id && str(d, 'id', 100)
           && str(d, 'name', 200) && d.name.size() > 0
@@ -234,7 +252,7 @@ service cloud.firestore {
     // A trainer-planned workout: written only by the trainer, as themselves.
     function isValidAssignedWorkout(d, id) {
       return d.keys().hasOnly(['id', 'date', 'workout', 'exercises', 'sourceWorkoutId', 'note',
-                               'assignedBy', 'assignedByName', 'updatedAt'])
+                               'assignedBy', 'assignedByName', 'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['id', 'date', 'workout', 'assignedBy', 'updatedAt'])
           && d.id == id && str(d, 'id', 100)
           && isDate(d.date)
@@ -254,7 +272,7 @@ service cloud.firestore {
 
     // A trainer's comment on a session. Ownership is fixed by authorId == caller.
     function isValidSessionComment(d, id) {
-      return d.keys().hasOnly(['id', 'sessionId', 'text', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['id', 'sessionId', 'text', 'authorId', 'authorName', 'createdAt', 'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['id', 'sessionId', 'text', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
           && d.id == id && str(d, 'id', 100)
           && str(d, 'sessionId', 100) && d.sessionId.size() > 0
@@ -275,7 +293,7 @@ service cloud.firestore {
     }
 
     function isValidPlanDay(d, date) {
-      return d.keys().hasOnly(['date', 'workouts', 'notes', 'updatedAt'])
+      return d.keys().hasOnly(['date', 'workouts', 'notes', 'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['date', 'workouts', 'updatedAt'])
           && d.date == date && isDate(d.date)
           && d.workouts is list && d.workouts.size() <= 20
@@ -285,7 +303,7 @@ service cloud.firestore {
 
     function isValidExercise(d, id) {
       return d.keys().hasOnly(['id', 'name', 'muscleGroup', 'secondaryMuscles', 'equipment', 'category',
-                               'videoUrl', 'defaultUnit', 'source', 'archived', 'updatedAt'])
+                               'videoUrl', 'defaultUnit', 'source', 'archived', 'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['id', 'name', 'source', 'updatedAt'])
           && d.id == id && str(d, 'id', 100)
           && str(d, 'name', 200) && d.name.size() > 0
@@ -303,7 +321,7 @@ service cloud.firestore {
     }
 
     function isValidBodyweight(d, date) {
-      return d.keys().hasOnly(['date', 'weight', 'unit', 'notes', 'updatedAt'])
+      return d.keys().hasOnly(['date', 'weight', 'unit', 'notes', 'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['date', 'weight', 'unit', 'updatedAt'])
           && d.date == date && isDate(d.date)
           && d.weight is number && d.weight > 0 && d.weight < 1000
@@ -314,7 +332,7 @@ service cloud.firestore {
 
     function isValidBodyProfile(d) {
       return d.keys().hasOnly(['id', 'name', 'dateOfBirth', 'heightCm', 'sex', 'activityLevel',
-                               'unit', 'goalWeight', 'updatedAt'])
+                               'unit', 'goalWeight', 'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['id', 'updatedAt'])
           && d.id == 'profile'
           && validUpdatedAt(d)
@@ -330,7 +348,7 @@ service cloud.firestore {
     function isValidFoodLog(d, id) {
       return d.keys().hasOnly(['id', 'date', 'name', 'category', 'kcal', 'protein', 'carbs', 'time',
                                'notes', 'aiDescription', 'estimateState', 'estimateError',
-                               'createdAt', 'updatedAt'])
+                               'createdAt', 'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['id', 'date', 'kcal', 'estimateState', 'updatedAt'])
           && d.id == id && str(d, 'id', 100)
           && isDate(d.date)
@@ -350,7 +368,7 @@ service cloud.firestore {
 
     function isValidOwnTarget(d, id) {
       return d.keys().hasOnly(['id', 'date', 'targetCalories', 'calculatedMaintenance',
-                               'weightAtTime', 'note', 'setBy', 'setByRole', 'updatedAt'])
+                               'weightAtTime', 'note', 'setBy', 'setByRole', 'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['id', 'date', 'targetCalories', 'setBy', 'setByRole', 'updatedAt'])
           && d.id == id && str(d, 'id', 100)
           && isDate(d.date)
@@ -382,27 +400,27 @@ service cloud.firestore {
 
       match /sessions/{id} {
         allow read: if canRead(uid);
-        allow create: if ownerCanWrite(uid, 'workout')
+        allow create: if stamped() && ownerCanWrite(uid, 'workout')
                       && (isValidSession(request.resource.data, id) || isTombstone(request.resource.data));
-        allow update: if ownerCanWrite(uid, 'workout') && notOlder()
+        allow update: if stamped() && ownerCanWrite(uid, 'workout') && notOlder()
                       && (isValidSession(request.resource.data, id) || isTombstone(request.resource.data));
         allow delete: if false;
       }
 
       match /workouts/{id} {
         allow read: if canRead(uid);
-        allow create: if ownerCanWrite(uid, 'workout')
+        allow create: if stamped() && ownerCanWrite(uid, 'workout')
                       && (isValidWorkout(request.resource.data, id) || isTombstone(request.resource.data));
-        allow update: if ownerCanWrite(uid, 'workout') && notOlder()
+        allow update: if stamped() && ownerCanWrite(uid, 'workout') && notOlder()
                       && (isValidWorkout(request.resource.data, id) || isTombstone(request.resource.data));
         allow delete: if false;
       }
 
       match /plan/{date} {
         allow read: if canRead(uid);
-        allow create: if ownerCanWrite(uid, 'workout')
+        allow create: if stamped() && ownerCanWrite(uid, 'workout')
                       && (isValidPlanDay(request.resource.data, date) || isTombstone(request.resource.data));
-        allow update: if ownerCanWrite(uid, 'workout') && notOlder()
+        allow update: if stamped() && ownerCanWrite(uid, 'workout') && notOlder()
                       && (isValidPlanDay(request.resource.data, date) || isTombstone(request.resource.data));
         allow delete: if false;
       }
@@ -412,9 +430,9 @@ service cloud.firestore {
       // doc another trainer assigned. The client only reads them.
       match /assignedWorkouts/{id} {
         allow read: if canRead(uid);
-        allow create: if trainerCanPlan(uid)
+        allow create: if stamped() && trainerCanPlan(uid)
                       && (isValidAssignedWorkout(request.resource.data, id) || isTombstone(request.resource.data));
-        allow update: if trainerCanPlan(uid) && notOlder()
+        allow update: if stamped() && trainerCanPlan(uid) && notOlder()
                       && resource.data.get('assignedBy', request.auth.uid) == request.auth.uid
                       && (isValidAssignedWorkout(request.resource.data, id) || isTombstone(request.resource.data));
         allow delete: if false;
@@ -424,9 +442,9 @@ service cloud.firestore {
       // writable trainer, client's workout module on), only over their own docs.
       match /sessionComments/{id} {
         allow read: if canRead(uid);
-        allow create: if trainerCanPlan(uid)
+        allow create: if stamped() && trainerCanPlan(uid)
                       && (isValidSessionComment(request.resource.data, id) || isTombstone(request.resource.data));
-        allow update: if trainerCanPlan(uid) && notOlder()
+        allow update: if stamped() && trainerCanPlan(uid) && notOlder()
                       && resource.data.get('authorId', request.auth.uid) == request.auth.uid
                       && commentKeepsIdentity()
                       && (isValidSessionComment(request.resource.data, id) || isTombstone(request.resource.data));
@@ -435,9 +453,9 @@ service cloud.firestore {
 
       match /exercises/{id} {
         allow read: if canRead(uid);
-        allow create: if ownerCanWrite(uid, 'workout')
+        allow create: if stamped() && ownerCanWrite(uid, 'workout')
                       && (isValidExercise(request.resource.data, id) || isTombstone(request.resource.data));
-        allow update: if ownerCanWrite(uid, 'workout') && notOlder()
+        allow update: if stamped() && ownerCanWrite(uid, 'workout') && notOlder()
                       && (isValidExercise(request.resource.data, id) || isTombstone(request.resource.data));
         allow delete: if false;
       }
@@ -445,27 +463,27 @@ service cloud.firestore {
       // Body data: owner writes, trainer reads only. No module gate.
       match /bodyweight/{date} {
         allow read: if canRead(uid);
-        allow create: if ownerCanWrite(uid, '')
+        allow create: if stamped() && ownerCanWrite(uid, '')
                       && (isValidBodyweight(request.resource.data, date) || isTombstone(request.resource.data));
-        allow update: if ownerCanWrite(uid, '') && notOlder()
+        allow update: if stamped() && ownerCanWrite(uid, '') && notOlder()
                       && (isValidBodyweight(request.resource.data, date) || isTombstone(request.resource.data));
         allow delete: if false;
       }
 
       match /bodyProfile/{id} {
         allow read: if canRead(uid);
-        allow create: if id == 'profile' && ownerCanWrite(uid, '')
+        allow create: if stamped() && id == 'profile' && ownerCanWrite(uid, '')
                       && isValidBodyProfile(request.resource.data);
-        allow update: if id == 'profile' && ownerCanWrite(uid, '') && notOlder()
+        allow update: if stamped() && id == 'profile' && ownerCanWrite(uid, '') && notOlder()
                       && isValidBodyProfile(request.resource.data);
         allow delete: if false;
       }
 
       match /foodLogs/{id} {
         allow read: if canRead(uid);
-        allow create: if ownerCanWrite(uid, 'nutrition')
+        allow create: if stamped() && ownerCanWrite(uid, 'nutrition')
                       && (isValidFoodLog(request.resource.data, id) || isTombstone(request.resource.data));
-        allow update: if ownerCanWrite(uid, 'nutrition') && notOlder()
+        allow update: if stamped() && ownerCanWrite(uid, 'nutrition') && notOlder()
                       && (isValidFoodLog(request.resource.data, id) || isTombstone(request.resource.data));
         allow delete: if false;
       }
@@ -475,14 +493,22 @@ service cloud.firestore {
       // A target the trainer set is never changed from the client.
       match /targets/{id} {
         allow read: if canRead(uid);
-        allow create: if ownerCanWrite(uid, 'nutrition')
+        allow create: if stamped() && ownerCanWrite(uid, 'nutrition')
                       && profile(uid).get('targetsSetBy', 'self') != 'trainer'
                       && (isValidOwnTarget(request.resource.data, id) || isTombstone(request.resource.data));
-        allow update: if ownerCanWrite(uid, 'nutrition') && notOlder()
+        allow update: if stamped() && ownerCanWrite(uid, 'nutrition') && notOlder()
                       && profile(uid).get('targetsSetBy', 'self') != 'trainer'
                       && resource.data.get('setByRole', 'self') == 'self'
                       && (isValidOwnTarget(request.resource.data, id) || isTombstone(request.resource.data));
         allow delete: if false;
+      }
+
+      // Per-user stats, kept up to date by Cloud Functions (functions/src/stats.ts)
+      // from sessions, foodLogs and bodyweight. Read like the data; never written
+      // from a client.
+      match /stats/{id} {
+        allow read: if canRead(uid);
+        allow write: if false;
       }
     }
 

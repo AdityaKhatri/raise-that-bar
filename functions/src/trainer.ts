@@ -167,6 +167,8 @@ export const trainerSetTargets = onCall(async req => {
       calculatedMaintenance: typeof maintenance === 'number' ? maintenance : targetCalories,
       weightAtTime: typeof weight === 'number' ? weight : 0,
       note, setBy: caller.uid, setByRole: 'trainer', updatedAt: now,
+      // Clients sync changes by syncedAt (firestore.rules); the commit time, like a client's serverTimestamp().
+      syncedAt: FieldValue.serverTimestamp(),
     });
     tx.update(userRef(uid), { targetsSetBy: 'trainer' });
   });

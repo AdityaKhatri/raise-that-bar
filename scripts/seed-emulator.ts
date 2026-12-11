@@ -11,7 +11,7 @@
 
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import type { DocumentData } from 'firebase-admin/firestore';
 import { countDocs, sampleClientDocs, traineeProfile, writeClient } from './sample-client.ts';
 import type { Modules } from './sample-client.ts';
@@ -78,7 +78,7 @@ await resetProfile(TRAINER, trainer);
 // Any synced record lets a new device skip onboarding (adoptOnboarding in src/access/AccountSync.tsx).
 await db.doc(`users/${TRAINER.uid}/bodyProfile/profile`).set({
   id: 'profile', name: TRAINER.name, dateOfBirth: null, heightCm: null, sex: null,
-  activityLevel: null, unit: 'kg', goalWeight: null, updatedAt: Date.now(),
+  activityLevel: null, unit: 'kg', goalWeight: null, updatedAt: Date.now(), syncedAt: FieldValue.serverTimestamp(),
 });
 
 for (const c of CLIENTS) {

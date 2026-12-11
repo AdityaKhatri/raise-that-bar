@@ -2,7 +2,7 @@
 // meals and a calorie target, shaped like what the app syncs (src/sync/stores.ts).
 // Shared by seed-dummy-client.ts and seed-emulator.ts.
 
-import { Timestamp } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import type { DocumentData, DocumentReference, Firestore } from 'firebase-admin/firestore';
 
 export type Modules = { workout: boolean; nutrition: boolean };
@@ -62,7 +62,10 @@ export async function writeClient(db: Firestore, userRef: DocumentReference, pro
   await userRef.set(profile);
   for (let i = 0; i < docs.length; i += 400) {
     const batch = db.batch();
-    for (const d of docs.slice(i, i + 400)) batch.set(userRef.collection(d.coll).doc(d.id), d.data);
+    // syncedAt: devices sync changes from it (firestore.rules); without it a doc never reaches the app.
+    for (const d of docs.slice(i, i + 400)) {
+      batch.set(userRef.collection(d.coll).doc(d.id), { ...d.data, syncedAt: FieldValue.serverTimestamp() });
+    }
     await batch.commit();
   }
 }
