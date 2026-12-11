@@ -57,6 +57,8 @@ const OUTBOX_KEY = 'syncOutbox';
 const DIRTY_KEY = 'syncDirty';
 /** Per collection: the newest syncedAt (ms) this device has applied. */
 const WATERMARKS_KEY = 'syncWatermarks';
+/** Per collection: `newest` of a first start that has not finished (see startCollection). */
+const FIRST_START_KEY = 'syncFirstStart';
 const OWNER_KEY = 'syncUid';
 const PUSH_DELAY_MS = 800;
 /** Removing confirmed keys from the dirty list can wait; adding cannot. */
@@ -70,7 +72,9 @@ const MARGIN_MS = 1000;
 const RETRY_MS = 15_000;
 
 /** meta keys that belong to the signed-in user's data, cleared when another user signs in. */
-const USER_META_KEYS = ['onboarding_done', 'activeSession', OUTBOX_KEY, DIRTY_KEY, WATERMARKS_KEY, HISTORY_KEY];
+const USER_META_KEYS = ['onboarding_done', 'activeSession', OUTBOX_KEY, DIRTY_KEY, WATERMARKS_KEY, HISTORY_KEY, FIRST_START_KEY];
+/** How long an older-history fetch waits for a collection's first pull before giving up. */
+const HISTORY_WAIT_MS = 30_000;
 
 /**
  * Makes this install's IndexedDB belong to `uid`. If another account's data is
@@ -109,6 +113,8 @@ export class FirestoreSync {
   private seenMax = new Map<string, number>();
   private watermarks: Record<string, number> = {};
   private historyFrom: Record<string, string> = {};
+  /** Per windowed store: resolves once historyFrom says what the device holds. */
+  private historyKnown = new Map<string, { promise: Promise<void>; resolve: () => void }>();
   private timers = new Map<string, { timer: ReturnType<typeof setTimeout>; send: () => void }>();
   private dirty = new Map<string, { item: OutboxItem; seq: number }>();
   private dirtySeq = 0;
@@ -155,6 +161,10 @@ export class FirestoreSync {
       this.watermarks = watermarks ?? {};
       this.historyFrom = historyFrom ?? {};
       for (const spec of STORE_SPECS) {
+        // Synced before: historyFrom is known. A first start records it after its first pull.
+        if (spec.window && this.watermarks[spec.collection] !== undefined) this.knowHistory(spec.store);
+      }
+      for (const spec of STORE_SPECS) {
         this.startCollection(spec).catch(e => { if (!this.stopped) this.setStatus({ error: describe(e) }); });
       }
       await this.pushDirty();
@@ -163,6 +173,8 @@ export class FirestoreSync {
 
   stop(): void {
     this.stopped = true;
+    // Let any fetch waiting on a first pull give up now.
+    for (const spec of STORE_SPECS) if (spec.window) this.knowHistory(spec.store);
     this.flush();
     this.saveDirtyNow();
     setChangeListener(null);
@@ -265,11 +277,11 @@ export class FirestoreSync {
   private async onWriteRefused(spec: StoreSpec, key: string, data: Rec, seq: number, e: unknown): Promise<void> {
     // The outbox takes over from here (or nothing needs keeping).
     this.clearDirty(spec.store, key, seq);
-    // Refused because the server already has a newer version: that version wins
-    // (it arrives through the listener), so there is nothing to keep.
+    // Refused because the server already has a version with a newer updatedAt.
     try {
       const remote = await getDoc(doc(this.db, 'users', this.uid, spec.collection, key));
       if (remote.exists() && updatedAtOf(remote.data()) >= updatedAtOf(data)) {
+        await this.onServerNewer(spec, key, data, remote.data());
         await this.removeFromOutbox(spec.store, key);
         return;
       }
@@ -283,6 +295,35 @@ export class FirestoreSync {
     items.push(item);
     await setMeta(OUTBOX_KEY, items);
     this.setStatus({ unsynced: items.length, error: describe(e) });
+  }
+
+  /**
+   * The server refused `data` because its copy has a newer updatedAt. That doc
+   * may never reach a change-only listener again (it can be older than the
+   * watermark), so settle it here:
+   * - Its updatedAt is in the future (another device's clock runs ahead) and
+   *   this device still holds what it sent: ours is the later edit, so stamp
+   *   it just after the server's and send it again.
+   * - Otherwise the server's copy is the later edit: apply it locally.
+   */
+  private async onServerNewer(spec: StoreSpec, key: string, data: Rec, remote: Rec): Promise<void> {
+    if (this.stopped) return;
+    const db = await getDb();
+    const local = await idbGet<Rec>(db, spec.store, key);
+    const remoteAt = updatedAtOf(remote);
+    const stillOurs = data.deleted === true ? !local : !!local && updatedAtOf(local) === updatedAtOf(data);
+    if (stillOurs && remoteAt > Date.now()) {
+      const at = remoteAt + 1;
+      if (data.deleted === true) {
+        this.push(spec, key, tombstone(at), true);
+      } else {
+        const restamped = { ...local!, updatedAt: at };
+        await idbPutQuiet(db, spec.store, restamped);
+        this.push(spec, key, toDoc(spec, restamped, this.uid), true);
+      }
+      return;
+    }
+    if (await this.reconcile(db, spec, key, remote, false)) notifyDataChanged([spec.store]);
   }
 
   private async removeFromOutbox(store: string, key: string): Promise<void> {
@@ -308,6 +349,8 @@ export class FirestoreSync {
   }
 
   private clearDirty(store: string, key: string, seq: number): void {
+    // After stop() the next engine owns the saved list; a late confirmation must not overwrite it.
+    if (this.stopped) return;
     const id = `${store}/${key}`;
     if (this.dirty.get(id)?.seq !== seq) return;
     this.dirty.delete(id);
@@ -342,9 +385,20 @@ export class FirestoreSync {
     // First start on this device for a dated collection. Note the newest
     // change now, listen from just before it, then fetch the recent window:
     // anything written meanwhile arrives through the listener.
-    const newest = await this.retrying(async () => {
+    const latest = await this.retrying(async () => {
       const snap = await getDocsFromServer(query(ref, orderBy('syncedAt', 'desc'), limit(1)));
       return maxSyncedAt(snap.docs.map(d => d.data()));
+    });
+    if (this.stopped) return;
+    // An earlier first start that did not finish may have applied changes from
+    // its listener: listen from where it started, so later changes to those
+    // records (deletes carry no date, so the window cannot return them) arrive.
+    // Collections start in parallel: the marker's read-modify-write goes through the queue.
+    let newest = latest;
+    await this.enqueue(async () => {
+      const started = (await getMeta<Record<string, number>>(FIRST_START_KEY)) ?? {};
+      if (started[coll] !== undefined) newest = Math.min(latest, started[coll]);
+      else await setMeta(FIRST_START_KEY, { ...started, [coll]: latest });
     });
     if (this.stopped) return;
     this.listen(spec, query(ref, where('syncedAt', '>', after(newest))));
@@ -352,12 +406,35 @@ export class FirestoreSync {
     const dates = await this.retrying(() => this.firstPull(spec, ref, cutoff));
     if (this.stopped) return;
     await this.enqueue(async () => {
+      // A stopped engine skipped applying what it fetched: record nothing.
+      if (this.stopped) return;
       this.historyFrom = { ...this.historyFrom, [spec.store]: historyFromAfterPull(spec, cutoff, dates) };
       await setMeta(HISTORY_KEY, this.historyFrom);
       this.pulled.add(coll);
       await this.saveWatermark(coll, Math.max(newest, this.seenMax.get(coll) ?? 0));
+      const pending = { ...((await getMeta<Record<string, number>>(FIRST_START_KEY)) ?? {}) };
+      delete pending[coll];
+      await setMeta(FIRST_START_KEY, pending);
+      this.knowHistory(spec.store);
+      // Views merging server stats by historyFrom read it again.
+      notifyDataChanged([spec.store]);
       this.checkReady();
     });
+  }
+
+  private historyEntry(store: string): { promise: Promise<void>; resolve: () => void } {
+    let entry = this.historyKnown.get(store);
+    if (!entry) {
+      let resolve!: () => void;
+      const promise = new Promise<void>(r => { resolve = r; });
+      entry = { promise, resolve };
+      this.historyKnown.set(store, entry);
+    }
+    return entry;
+  }
+
+  private knowHistory(store: string): void {
+    this.historyEntry(store).resolve();
   }
 
   /** The recent docs a new device starts with. Returns the dates fetched. */
@@ -376,6 +453,16 @@ export class FirestoreSync {
   private async fetchHistory(store: string, from: string): Promise<void> {
     const spec = specFor(store);
     if (this.stopped || !spec?.window) return;
+    // Before the first pull has recorded what this device holds, "nothing
+    // recorded" would read as "holds everything": wait for it.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const known = await Promise.race([
+      this.historyEntry(store).promise.then(() => true),
+      new Promise<boolean>(r => { timer = setTimeout(() => r(false), HISTORY_WAIT_MS); }),
+    ]);
+    clearTimeout(timer);
+    if (!known) throw new Error('Still loading your recent data. Try again when you are online.');
+    if (this.stopped) return;
     const held = this.historyFrom[store];
     // Nothing recorded = this device holds all of it (synced before windows existed).
     if (!held || from >= held) return;
@@ -384,9 +471,11 @@ export class FirestoreSync {
     const snap = await getDocsFromServer(query(ref, where('date', '>=', from), where('date', '<', held)));
     await this.enqueue(async () => {
       await this.applyFetched(spec, [snap]);
-      if ((this.historyFrom[store] ?? '') !== held) return;
+      // A stopped engine skipped applying the docs: record nothing.
+      if (this.stopped || (this.historyFrom[store] ?? '') !== held) return;
       this.historyFrom = { ...this.historyFrom, [store]: from };
       await setMeta(HISTORY_KEY, this.historyFrom);
+      notifyDataChanged([spec.store]);
     });
   }
 
