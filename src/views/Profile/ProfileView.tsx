@@ -13,12 +13,17 @@ import { getDb } from '../../db/connection';
 import type { ProfileRecord, Bodyweight, CalorieGoalLog } from '../../types';
 import type { BackupData } from '../../lib/sync';
 import { useAccount, useModules } from '../../access/accountContext';
+import type { AccessProfile } from '../../access/types';
+import { useDataChanged } from '../../hooks/useDataChanged';
 import './Profile.css';
 
 const TODAY = today();
 
 export function ProfileView() {
   const modules = useModules();
+  const accountProfile = useAccount()?.profile ?? null;
+  // A trainer who sets targets owns them: shown here, changed only by the trainer.
+  const targetsByTrainer = accountProfile?.targetsSetBy === 'trainer';
   const [profile, setProfileState] = useState<ProfileRecord>({
     id: 'profile', name: '', dateOfBirth: null, heightCm: null,
     sex: null, activityLevel: null, unit: 'kg', goalWeight: null, updatedAt: 0,
@@ -44,6 +49,7 @@ export function ProfileView() {
       if (todayBw) setBwInput(String(todayBw.weight));
     });
   }, []);
+  useDataChanged(['calorieGoalLog'], () => { getActiveGoalForDate(TODAY).then(setActiveGoal); });
 
   async function saveProfile(updated: ProfileRecord) {
     setProfileState(updated);
@@ -224,7 +230,9 @@ export function ProfileView() {
           {modules.nutrition && <section className="profile-section">
             <div className="profile-section-label">Calorie Goal</div>
 
-            {!canShowCalorieSection ? (
+            {targetsByTrainer ? (
+              <TrainerGoal goal={activeGoal} trainerName={accountProfile?.trainerName} />
+            ) : !canShowCalorieSection ? (
               <div className="profile-card">
                 <div className="profile-field last">
                   <span className="profile-field-hint">
@@ -451,7 +459,7 @@ function SettingsSection() {
 
       {/* ── Sync & Backup ── */}
       {accountInfo ? (
-        <AccountSettings email={accountInfo.profile?.email ?? null} unsynced={accountInfo.unsynced} />
+        <AccountSettings email={accountInfo.profile?.email ?? null} unsynced={accountInfo.unsynced} profile={accountInfo.profile} />
       ) : driveConfigured ? (
         <>
           <div className="profile-settings-group-label">Sync &amp; Backup</div>
@@ -591,7 +599,7 @@ function ProfileField({ label, children, last }: { label: string; children: Reac
 }
 
 /** Account mode: data syncs through the account, so Drive sync is not offered. */
-function AccountSettings({ email, unsynced }: { email: string | null; unsynced: number }) {
+function AccountSettings({ email, unsynced, profile }: { email: string | null; unsynced: number; profile: AccessProfile | null }) {
   const [busy, setBusy] = useState(false);
   async function handleSignOut() {
     setBusy(true);
@@ -616,6 +624,7 @@ function AccountSettings({ email, unsynced }: { email: string | null; unsynced: 
             </span>
           </div>
         </div>
+        {profile?.role === 'trainee' && <TrainerField trainerName={profile.trainerName} />}
         <div className="profile-field last" style={{ justifyContent: 'flex-end' }}>
           <button className="btn ghost btn-sm" onClick={handleSignOut} disabled={busy} style={{ color: 'var(--fg-mute)' }}>
             Sign out
@@ -623,5 +632,75 @@ function AccountSettings({ email, unsynced }: { email: string | null; unsynced: 
         </div>
       </div>
     </>
+  );
+}
+
+/** A trainee's trainer, and leaving them (leaveTrainer). */
+function TrainerField({ trainerName }: { trainerName: string | undefined }) {
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const name = trainerName || 'your trainer';
+
+  async function leave() {
+    setBusy(true);
+    setError(null);
+    try {
+      // Loaded on demand so legacy installs never download Firebase.
+      const { leaveTrainer } = await import('../../access/invites');
+      await leaveTrainer();
+      // The profile snapshot moves the app to the "awaiting approval" screen.
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not leave. Try again.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="profile-field" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+        <span className="profile-field-label">Trainer</span>
+        <span style={{ fontSize: 14, color: 'var(--fg)' }}>{trainerName || '—'}</span>
+      </div>
+      {confirm ? (
+        <>
+          <span className="profile-field-hint">
+            {name} stops seeing your data and planning your workouts. You keep everything you logged. Your account
+            then waits for approval, or for an invite from another trainer.
+          </span>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button className="btn ghost btn-sm" onClick={() => setConfirm(false)} disabled={busy}>Cancel</button>
+            <button className="btn btn-danger btn-sm" onClick={leave} disabled={busy}>{busy ? 'Leaving…' : `Leave ${name}`}</button>
+          </div>
+        </>
+      ) : (
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <button className="btn ghost btn-sm" onClick={() => setConfirm(true)} style={{ color: 'var(--fg-mute)' }}>Leave trainer…</button>
+        </div>
+      )}
+      {error && <span className="profile-field-hint" style={{ color: 'var(--color-danger)' }}>{error}</span>}
+    </div>
+  );
+}
+
+/** The calorie target the trainer set: read-only here. */
+function TrainerGoal({ goal, trainerName }: { goal: CalorieGoalLog | null; trainerName: string | undefined }) {
+  return (
+    <div className="profile-card">
+      <div className="profile-field">
+        <span className="profile-field-label">Daily target</span>
+        <span style={{ fontFamily: 'var(--mono)', fontSize: 14, color: 'var(--fg)' }}>
+          {goal ? `${goal.targetCalories.toLocaleString()} kcal` : 'Not set yet'}
+        </span>
+      </div>
+      {goal?.note && (
+        <div className="profile-field">
+          <span className="profile-field-hint">{goal.note}</span>
+        </div>
+      )}
+      <div className="profile-field last">
+        <span className="profile-field-hint">Set by {trainerName || 'your trainer'}. Ask them to change it.</span>
+      </div>
+    </div>
   );
 }

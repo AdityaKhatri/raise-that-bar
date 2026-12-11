@@ -96,6 +96,9 @@ export const adminInvite = (data: {
 
 /** Loose check before sending; the callable validates for real. */
 export const looksLikeEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+/** A trainee ends the link to their trainer; the account goes back to waiting for approval. */
+export const leaveTrainer = () => call<{ ok: true }>('leaveTrainer', {});
+
 export const adminRevokeInvite = (inviteId: string) => call<{ ok: true }>('adminRevokeInvite', { inviteId });
 
 const ms = (v: unknown): number | undefined =>
