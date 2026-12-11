@@ -4,9 +4,9 @@ import { firebase } from '../lib/firebase';
 import { buildInviteUrl } from '../lib/invite';
 import { InviteLink } from '../components/InviteLink/InviteLink';
 import { addMonthsInput, dateInputFromExpiry, expiryFromDateInput, todayInput } from '../admin/model';
-import { inviteState, trainerInvite, trainerRevokeInvite, useSentInvites } from './invites';
-import type { CreatedInvite, SentInvite } from './invites';
-import type { AccessProfile, Modules } from './types';
+import { inviteState, trainerInvite, trainerRevokeInvite, useSentInvites } from '../access/invites';
+import type { CreatedInvite, SentInvite } from '../access/invites';
+import type { AccessProfile, Modules } from '../access/types';
 
 interface Props {
   uid: string;
@@ -14,10 +14,7 @@ interface Props {
   canWrite: boolean;
 }
 
-/**
- * Trainer: invite clients (Phase 4). Lazy-loaded from Profile, so only trainers
- * download it. The client list and dashboards come with the trainer view (Phase 6).
- */
+/** Trainer: invite clients (Phase 4). Shown in the Clients tab's invite dialog. */
 export default function TrainerInvites({ uid, profile, canWrite }: Props) {
   const plan: Modules = profile.planModules ?? { workout: false, nutrition: false };
   const ownExpiry = profile.expiresAt ?? 0;
@@ -51,8 +48,7 @@ export default function TrainerInvites({ uid, profile, canWrite }: Props) {
   }
 
   return (
-    <section className="profile-section">
-      <div className="profile-section-label">Clients</div>
+    <section className="profile-section" style={{ margin: 0 }}>
       <div className="profile-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div className="profile-field-hint">
           Seats: {trainees === null ? '…' : seatsUsed} of {seatLimit} used

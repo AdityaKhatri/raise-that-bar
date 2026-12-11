@@ -1,0 +1,113 @@
+import { useEffect, useState } from 'react';
+import { Modal } from '../components/Modal/Modal';
+import { getAllExercises } from '../db/exercises';
+import type { AccessProfile, Modules } from '../access/types';
+import type { Exercise } from '../types';
+import { useClients } from './data';
+import { ClientList } from './ClientList';
+import { ClientDetail } from './ClientDetail';
+import { PlanSheet } from './PlanSheet';
+import type { PlanRequest } from './PlanSheet';
+import TrainerInvites from './TrainerInvites';
+import './Clients.css';
+
+interface Props {
+  uid: string;
+  profile: AccessProfile;
+  canWrite: boolean;
+}
+
+export interface Notice {
+  text: string;
+  error?: boolean;
+}
+
+/**
+ * The trainer's Clients tab (spec §6a, Phases 6 and 7a): client list | client
+ * detail side by side on wide screens, one at a time on a phone. Lazy-loaded
+ * from App, so only trainers download it (and the Firebase code it uses).
+ */
+export default function ClientsView({ uid, profile, canWrite }: Props) {
+  const { clients, loaded, error } = useClients(uid);
+  const [selectedUid, setSelectedUid] = useState<string | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [planRequest, setPlanRequest] = useState<PlanRequest | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [library, setLibrary] = useState<Map<string, Exercise>>(new Map());
+
+  useEffect(() => {
+    getAllExercises().then(all => setLibrary(new Map(all.map(e => [e.id, e]))));
+  }, []);
+
+  useEffect(() => {
+    if (!notice || notice.error) return;
+    const t = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  const plan: Modules = profile.planModules ?? { workout: false, nutrition: false };
+  const trainer = { uid, name: profile.displayName || profile.email };
+  const client = clients.find(c => c.uid === selectedUid) ?? null;
+
+  return (
+    <div className={`cl${client ? ' cl--detail' : ''}`}>
+      <aside className="cl-list">
+        <ClientList
+          clients={clients}
+          loaded={loaded}
+          error={error}
+          seatLimit={profile.seatLimit ?? 0}
+          selectedUid={client?.uid ?? null}
+          canWrite={canWrite}
+          canPlan={canWrite && plan.workout}
+          onSelect={setSelectedUid}
+          onInvite={() => setInviteOpen(true)}
+          onPlan={() => setPlanRequest({ clientUids: [], dates: [] })}
+        />
+      </aside>
+
+      <section className="cl-detail">
+        {client ? (
+          <ClientDetail
+            key={client.uid}
+            client={client}
+            planModules={plan}
+            trainerExpiresAt={profile.expiresAt}
+            canWrite={canWrite}
+            library={library}
+            onBack={() => setSelectedUid(null)}
+            onPlan={dates => setPlanRequest({ clientUids: [client.uid], dates })}
+            onNotice={setNotice}
+          />
+        ) : (
+          <div className="cl-placeholder">
+            {clients.length > 0 ? 'Pick a client to see their plan, workouts and progress.' : null}
+          </div>
+        )}
+      </section>
+
+      {notice && (
+        <div className={`cl-notice${notice.error ? ' cl-notice--error' : ''}`} role="status">
+          <span>{notice.text}</span>
+          <button className="cl-notice__close" aria-label="Dismiss" onClick={() => setNotice(null)}>×</button>
+        </div>
+      )}
+
+      <Modal open={inviteOpen} onClose={() => setInviteOpen(false)} title="Invite a client" size="md">
+        <TrainerInvites uid={uid} profile={profile} canWrite={canWrite} />
+      </Modal>
+
+      {planRequest && (
+        <PlanSheet
+          request={planRequest}
+          clients={clients}
+          planModules={plan}
+          trainer={trainer}
+          library={library}
+          onClose={() => setPlanRequest(null)}
+          onNotice={setNotice}
+        />
+      )}
+    </div>
+  );
+}

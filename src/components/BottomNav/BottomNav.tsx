@@ -1,6 +1,6 @@
 import './BottomNav.css';
 import type { ViewId } from '../../types';
-import { isViewVisible, useModules } from '../../access/accountContext';
+import { isViewVisible, useAccount, useModules } from '../../access/accountContext';
 
 const PRIMARY_TABS: { id: ViewId; label: string; icon: React.ReactNode }[] = [
   {
@@ -40,6 +40,20 @@ const PRIMARY_TABS: { id: ViewId; label: string; icon: React.ReactNode }[] = [
   },
 ];
 
+/** Trainers only: their clients (src/trainer). */
+const CLIENTS_TAB: { id: ViewId; label: string; icon: React.ReactNode } = {
+  id: 'clients',
+  label: 'Clients',
+  icon: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="9" cy="8" r="3.2" />
+      <path d="M3 19.5c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" />
+      <path d="M15.5 4.9a3.2 3.2 0 0 1 0 6.2" />
+      <path d="M17.5 14.3c2.1.6 3.5 2.6 3.5 5.2" />
+    </svg>
+  ),
+};
+
 const MORE_VIEWS: ViewId[] = ['library', 'profile', 'progress', 'editor', 'analyze'];
 
 interface BottomNavProps {
@@ -51,10 +65,12 @@ interface BottomNavProps {
 export function BottomNav({ current, onChange, onMore }: BottomNavProps) {
   const moreActive = MORE_VIEWS.includes(current);
   const modules = useModules();
+  const isTrainer = useAccount()?.profile?.role === 'trainer';
+  const tabs = [...PRIMARY_TABS.filter(t => isViewVisible(t.id, modules)), ...(isTrainer ? [CLIENTS_TAB] : [])];
 
   return (
     <nav className="botnav">
-      {PRIMARY_TABS.filter(t => isViewVisible(t.id, modules)).map(item => (
+      {tabs.map(item => (
         <button
           key={item.id}
           className={`tab${current === item.id ? ' active' : ''}`}

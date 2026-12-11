@@ -1,5 +1,5 @@
 // ─── View Routing ────────────────────────────────────────────────────────────
-export type ViewId = 'today' | 'plan' | 'workouts' | 'library' | 'profile' | 'progress' | 'editor' | 'analyze';
+export type ViewId = 'today' | 'plan' | 'workouts' | 'library' | 'profile' | 'progress' | 'editor' | 'analyze' | 'clients';
 
 // ─── Exercises ───────────────────────────────────────────────────────────────
 export type EquipmentType =

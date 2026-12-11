@@ -1,0 +1,168 @@
+import { useEffect, useState } from 'react';
+import {
+  collection, doc, limit, onSnapshot, orderBy, query, setDoc, where, writeBatch,
+} from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
+import { firebase } from '../lib/firebase';
+import { uid as newId } from '../lib/ids';
+import { toProfile } from '../access/profile';
+import { inviteErrorMessage } from '../access/invites';
+import type { AccessProfile, Modules } from '../access/types';
+import type { AssignedWorkout, Exercise, Session, Workout } from '../types';
+
+// Trainer side of the Clients tab (spec §6a, Phases 6 and 7a). Reads clients'
+// data straight from Firestore (rules: canRead lets the current trainer read)
+// and writes only assignedWorkouts. Firebase is imported here, so this module
+// is only in the lazy trainer chunk.
+
+export interface Client extends AccessProfile {
+  uid: string;
+}
+
+const db = () => firebase().db;
+
+// ─── Live reads ──────────────────────────────────────────────────────────────
+
+/** The trainer's clients. The rules allow this list only with both filters. */
+export function useClients(trainerUid: string): { clients: Client[]; loaded: boolean; error: string | null } {
+  const [state, setState] = useState<{ for: string; clients: Client[]; error: string | null } | null>(null);
+  useEffect(() => onSnapshot(
+    query(collection(db(), 'users'), where('role', '==', 'trainee'), where('trainerId', '==', trainerUid)),
+    snap => setState({
+      for: trainerUid,
+      clients: snap.docs
+        .map(d => ({ ...toProfile(d.data()), uid: d.id }))
+        .sort((a, b) => clientName(a).localeCompare(clientName(b))),
+      error: null,
+    }),
+    e => setState({ for: trainerUid, clients: [], error: e.message }),
+  ), [trainerUid]);
+  const current = state?.for === trainerUid ? state : null;
+  return { clients: current?.clients ?? [], loaded: !!current, error: current?.error ?? null };
+}
+
+type Rec = Record<string, unknown>;
+
+/** Every live (non-tombstone) doc of one of a client's collections. */
+export function useClientDocs<T>(clientUid: string, coll: string): { docs: T[]; loaded: boolean; error: string | null } {
+  const key = `${clientUid}/${coll}`;
+  const [state, setState] = useState<{ key: string; docs: T[]; error: string | null } | null>(null);
+  useEffect(() => onSnapshot(
+    collection(db(), 'users', clientUid, coll),
+    snap => setState({
+      key,
+      docs: snap.docs.map(d => d.data() as Rec).filter(d => d.deleted !== true) as T[],
+      error: null,
+    }),
+    e => setState({ key, docs: [], error: e.message }),
+  ), [clientUid, coll, key]);
+  const current = state?.key === key ? state : null;
+  return { docs: current?.docs ?? [], loaded: !!current, error: current?.error ?? null };
+}
+
+/** A client's most recent sessions, for the list (last workout, this week). */
+export function useRecentSessions(clientUid: string): Session[] | null {
+  const [state, setState] = useState<{ uid: string; list: Session[] } | null>(null);
+  useEffect(() => onSnapshot(
+    query(collection(db(), 'users', clientUid, 'sessions'), orderBy('date', 'desc'), limit(15)),
+    snap => setState({
+      uid: clientUid,
+      list: snap.docs.map(d => d.data() as Session).filter(s => s.finishedAt),
+    }),
+    () => setState({ uid: clientUid, list: [] }),
+  ), [clientUid]);
+  return state?.uid === clientUid ? state.list : null;
+}
+
+// ─── Planning (assignedWorkouts) ─────────────────────────────────────────────
+
+/**
+ * The doc a client gets for one planned day: a copy of the template (blocks
+ * carry exercise names) and snapshots of the trainer's custom exercises in it.
+ */
+export function buildAssigned(
+  workout: Workout,
+  exerciseMap: Map<string, Exercise>,
+  date: string,
+  note: string,
+  trainer: { uid: string; name: string },
+): AssignedWorkout {
+  const custom = new Map<string, Exercise>();
+  const groups = workout.groups.map(g => ({
+    ...g,
+    blocks: g.blocks.map(b => {
+      const ex = exerciseMap.get(b.exerciseId);
+      if (ex?.source === 'custom') custom.set(ex.id, ex);
+      return { ...b, exerciseName: ex?.name ?? b.exerciseId };
+    }),
+  }));
+  return {
+    id: newId('aw'),
+    date,
+    workout: { name: workout.name, notes: workout.notes ?? '', groups },
+    exercises: [...custom.values()],
+    sourceWorkoutId: workout.id,
+    note,
+    assignedBy: trainer.uid,
+    assignedByName: trainer.name,
+    updatedAt: Date.now(),
+  };
+}
+
+/** Plain JSON for Firestore (no undefined anywhere). */
+const plain = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+/**
+ * Plans the workout on every date for every client: one batch per client, so
+ * each batch's rule checks stay small. The writes show up at once through the
+ * local cache; the promise settles when the server has them (or refused).
+ */
+export async function planWorkouts(clientUids: string[], docsFor: (date: string) => AssignedWorkout, dates: string[]): Promise<void> {
+  const results = await Promise.allSettled(clientUids.map(clientUid => {
+    const batch = writeBatch(db());
+    for (const date of dates) {
+      const a = docsFor(date);
+      batch.set(doc(db(), 'users', clientUid, 'assignedWorkouts', a.id), plain(a));
+    }
+    return batch.commit();
+  }));
+  const failed = results.filter(r => r.status === 'rejected').length;
+  if (failed) throw new Error(`${failed} of ${clientUids.length} clients could not be planned for. ${describe(results.find(r => r.status === 'rejected'))}`);
+}
+
+export function moveAssigned(clientUid: string, a: AssignedWorkout, date: string): Promise<void> {
+  return setDoc(doc(db(), 'users', clientUid, 'assignedWorkouts', a.id), plain({ ...a, date, updatedAt: Date.now() }));
+}
+
+export function removeAssigned(clientUid: string, id: string): Promise<void> {
+  return setDoc(doc(db(), 'users', clientUid, 'assignedWorkouts', id), { deleted: true, updatedAt: Date.now() });
+}
+
+// ─── Managing clients (callables) ────────────────────────────────────────────
+
+async function call(name: string, data: unknown): Promise<void> {
+  try {
+    await httpsCallable(firebase().functions, name)(data);
+  } catch (e) {
+    throw new Error(inviteErrorMessage(e), { cause: e });
+  }
+}
+
+export const updateClient = (data: { uid: string; modules?: Modules; expiresAt?: number }) =>
+  call('trainerUpdateTrainee', data);
+
+export const removeClient = (uid: string) => call('trainerRemoveTrainee', { uid });
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+export function clientName(c: Pick<AccessProfile, 'displayName' | 'email'>): string {
+  return c.displayName || c.email || 'Client';
+}
+
+function describe(r: PromiseSettledResult<unknown> | undefined): string {
+  if (!r || r.status !== 'rejected') return '';
+  const e = r.reason as { code?: string; message?: string };
+  return e.code === 'permission-denied'
+    ? 'The server refused it (check the client\'s Workouts module and your own access).'
+    : e.message ?? '';
+}

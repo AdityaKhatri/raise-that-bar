@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useActiveSession } from './context/ActiveSessionContext';
 import { BottomNav } from './components/BottomNav/BottomNav';
 import { TodayView } from './views/Today/TodayView';
@@ -21,7 +21,18 @@ import {
 import type { SharePayload, ImportPreview } from './lib/share';
 import { ImportSheet } from './components/ImportSheet/ImportSheet';
 import type { ViewId } from './types';
-import { isViewVisible, useModules } from './access/accountContext';
+import { isViewVisible, useAccount, useModules } from './access/accountContext';
+
+// Trainers only, and it loads Firebase: kept out of the main bundle.
+const ClientsView = lazy(() => import('./trainer/ClientsView').catch(() => ({ default: ClientsUnavailable })));
+
+function ClientsUnavailable() {
+  return (
+    <div style={{ padding: 32, color: 'var(--fg-dim)', textAlign: 'center', fontSize: 14, lineHeight: 1.5 }}>
+      Clients could not be loaded. Check your connection and open the tab again.
+    </div>
+  );
+}
 
 // ─── More Sheet ───────────────────────────────────────────────────────────────
 
@@ -178,8 +189,11 @@ export function App() {
   const [onboardingDone, setOnboardingDoneState] = useState<boolean | null>(null);
   const [requestedView, setView] = useState<ViewId>('today');
   const modules = useModules();
-  // A module turned off while its view is open falls back to Today.
-  const view: ViewId = isViewVisible(requestedView, modules) ? requestedView : 'today';
+  const account = useAccount();
+  const trainer = account?.profile?.role === 'trainer' ? account : null;
+  // A module turned off (or a trainer role ended) while its view is open falls back to Today.
+  const view: ViewId = isViewVisible(requestedView, modules) && (requestedView !== 'clients' || trainer)
+    ? requestedView : 'today';
   const [moreOpen, setMoreOpen] = useState(false);
   const [importState, setImportState] = useState<{
     payload: SharePayload;
@@ -279,6 +293,11 @@ export function App() {
           {view === 'progress' && <ProgressView onBack={() => setView('today')} />}
           {view === 'analyze'  && <AnalyzeView onBack={() => setView('today')} />}
           {view === 'editor'   && <ExerciseEditorView onBack={() => setView('library')} />}
+          {view === 'clients'  && trainer?.profile && (
+            <Suspense fallback={null}>
+              <ClientsView uid={trainer.uid} profile={trainer.profile} canWrite={trainer.canWrite} />
+            </Suspense>
+          )}
         </main>
         <ConditionalNav current={navView} onChange={setView} onMore={() => setMoreOpen(true)} />
 
