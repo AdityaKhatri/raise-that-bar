@@ -20,7 +20,7 @@ export interface SampleOptions {
 }
 
 export const SUBCOLLECTIONS = [
-  'sessions', 'workouts', 'plan', 'exercises', 'bodyweight', 'bodyProfile', 'foodLogs', 'targets', 'assignedWorkouts',
+  'sessions', 'workouts', 'plan', 'exercises', 'bodyweight', 'bodyProfile', 'foodLogs', 'targets', 'assignedWorkouts', 'sessionComments',
 ];
 
 /** A trainee profile linked to the trainer, as acceptInvite writes it (functions/src/invites.ts). */
