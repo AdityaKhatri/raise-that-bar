@@ -13,6 +13,7 @@ export {
   adminInvite, trainerInvite, adminRevokeInvite, trainerRevokeInvite,
   previewInvite, acceptInvite, declineInvite,
 } from './invites.js';
+export { trainerUpdateTrainee, trainerRemoveTrainee } from './trainer.js';
 const userRef = (uid: string) => db.collection('users').doc(uid);
 
 function toJson(p: Profile): ProfileJson {
