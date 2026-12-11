@@ -3,7 +3,8 @@ import { useAllPlanDays } from '../../hooks/usePlanDay';
 import { useAssignedByDate } from '../../hooks/useAssignedWorkouts';
 import { useDataChanged } from '../../hooks/useDataChanged';
 import { useHistory } from '../../hooks/useHistory';
-import { putPlanDay, deletePlanDay } from '../../db/plan';
+import { getPlanDay, putPlanDay, deletePlanDay } from '../../db/plan';
+import { ensureHistory } from '../../sync/history';
 import { getAllWorkouts, putWorkout } from '../../db/workouts';
 import { getAllSessions } from '../../db/sessions';
 import { getAllExercises } from '../../db/exercises';
@@ -84,9 +85,19 @@ export function PlanView() {
     }
   }
 
+  /**
+   * The day as stored, after making sure this device holds it: an older day
+   * than the device has pulled may exist on the server, and saving without it
+   * would replace it.
+   */
+  async function currentDay(date: string): Promise<PlanDay | undefined> {
+    await ensureHistory(['plan'], date);
+    return getPlanDay(date);
+  }
+
   async function addWorkoutToDay(workout: Workout) {
     if (!selectedDate) return;
-    const existing = days.get(selectedDate);
+    const existing = await currentDay(selectedDate);
     const updated: PlanDay = {
       date: selectedDate,
       workouts: [...(existing?.workouts ?? []), { workoutId: workout.id, note: '' }],
@@ -127,7 +138,7 @@ export function PlanView() {
   }
 
   async function removeWorkoutFromDay(date: string, workoutId: string) {
-    const existing = days.get(date);
+    const existing = await currentDay(date);
     if (!existing) return;
     const remaining = existing.workouts.filter(pw => pw.workoutId !== workoutId);
     if (remaining.length === 0) {
