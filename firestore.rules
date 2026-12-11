@@ -38,6 +38,13 @@ rules_version = '2';
 //   - exercises: list (<= 100), sourceWorkoutId: string|null (<= 100), note: string (<= 1000),
 //     assignedByName: string (<= 200) (optional)
 //
+// sessionComments/{id}    (workout module; written by the current trainer only)
+//   A trainer's comment on one of the client's sessions; the client reads it.
+//   - id (== doc id), sessionId: string (1..100), text: string (1..2000),
+//     authorId (== the writing trainer's uid; immutable per doc), authorName: string (<= 200),
+//     createdAt: number (epoch ms), updatedAt (all required)
+//   - sessionId and createdAt never change once written
+//
 // workouts/{id}           (workout module)
 //   - id (== doc id), name: string (1..200), groups: list (<= 50), updatedAt (required)
 //   - notes: string (<= 5000), archived: bool (optional)
@@ -74,8 +81,8 @@ rules_version = '2';
 //   - calculatedMaintenance / weightAtTime: number|null, note: string (<= 1000) (optional)
 //   Trainer-set targets are written by trainerSetTargets (Admin SDK), never here.
 //
-// Not yet opened (denied by default): sessions/{id}/comments, programs,
-// measurements. They get rules with the features that write them (Phase 7).
+// Not yet opened (denied by default): programs, measurements. They get rules
+// with the features that write them.
 //
 // Limits of these rules:
 //   - Nested lists (session groups, plan workouts, secondary muscles) are
@@ -155,7 +162,8 @@ service cloud.firestore {
     }
 
     // The caller is uid's current trainer, may write right now (active, not
-    // expired), and uid's workout module is on: may plan workouts for uid.
+    // expired), and uid's workout module is on: may plan workouts for uid and
+    // comment on their sessions.
     function trainerCanPlan(uid) {
       return isAuthenticated() && exists(userPath(uid)) && isTrainerOf(uid)
           && canWrite(profile(request.auth.uid))
@@ -242,6 +250,28 @@ service cloud.firestore {
           && optStr(d, 'note', 1000)
           && optStr(d, 'assignedByName', 200)
           && validUpdatedAt(d);
+    }
+
+    // A trainer's comment on a session. Ownership is fixed by authorId == caller.
+    function isValidSessionComment(d, id) {
+      return d.keys().hasOnly(['id', 'sessionId', 'text', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
+          && d.keys().hasAll(['id', 'sessionId', 'text', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
+          && d.id == id && str(d, 'id', 100)
+          && str(d, 'sessionId', 100) && d.sessionId.size() > 0
+          && str(d, 'text', 2000) && d.text.size() > 0
+          && d.authorId == request.auth.uid
+          && str(d, 'authorName', 200)
+          && d.createdAt is number && d.createdAt >= 0
+          && d.createdAt <= request.time.toMillis() + 86400000
+          && validUpdatedAt(d);
+    }
+
+    // Editing a live comment keeps the session it belongs to and when it was made.
+    function commentKeepsIdentity() {
+      return !resource.data.keys().hasAll(['sessionId', 'createdAt'])
+          || isTombstone(request.resource.data)
+          || (request.resource.data.sessionId == resource.data.sessionId
+              && request.resource.data.createdAt == resource.data.createdAt);
     }
 
     function isValidPlanDay(d, date) {
@@ -387,6 +417,19 @@ service cloud.firestore {
         allow update: if trainerCanPlan(uid) && notOlder()
                       && resource.data.get('assignedBy', request.auth.uid) == request.auth.uid
                       && (isValidAssignedWorkout(request.resource.data, id) || isTombstone(request.resource.data));
+        allow delete: if false;
+      }
+
+      // Trainer comments on sessions: same writer as assignedWorkouts (the current,
+      // writable trainer, client's workout module on), only over their own docs.
+      match /sessionComments/{id} {
+        allow read: if canRead(uid);
+        allow create: if trainerCanPlan(uid)
+                      && (isValidSessionComment(request.resource.data, id) || isTombstone(request.resource.data));
+        allow update: if trainerCanPlan(uid) && notOlder()
+                      && resource.data.get('authorId', request.auth.uid) == request.auth.uid
+                      && commentKeepsIdentity()
+                      && (isValidSessionComment(request.resource.data, id) || isTombstone(request.resource.data));
         allow delete: if false;
       }
 

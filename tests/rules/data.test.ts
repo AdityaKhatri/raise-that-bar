@@ -93,6 +93,10 @@ const assigned = (id: string, assignedBy: string, updatedAt = NOW) => ({
   workout: { name: 'Upper A', notes: '', groups: [{ id: 'g1', name: 'Main', groupType: 'main', blocks: [] }] },
   updatedAt,
 });
+const comment = (id: string, authorId: string, updatedAt = NOW) => ({
+  id, sessionId: 's1', text: 'Great depth on the squats.', authorId, authorName: 'Coach X',
+  createdAt: NOW, updatedAt,
+});
 const tomb = (updatedAt = NOW) => ({ deleted: true, updatedAt });
 const omit = (d: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== key));
 
@@ -116,6 +120,9 @@ beforeAll(async () => {
     await setDoc(doc(fs, 'users', 'traineeT1', 'assignedWorkouts', 'aw1'), assigned('aw1', 'trainerX'));
     // Planned by trainerY back when traineeT1 trained with them.
     await setDoc(doc(fs, 'users', 'traineeT1', 'assignedWorkouts', 'awOld'), assigned('awOld', 'trainerY'));
+    await setDoc(doc(fs, 'users', 'traineeT1', 'sessionComments', 'c1'), comment('c1', 'trainerX'));
+    // Written by trainerY back when traineeT1 trained with them.
+    await setDoc(doc(fs, 'users', 'traineeT1', 'sessionComments', 'cOld'), comment('cOld', 'trainerY'));
   });
 });
 
@@ -376,5 +383,62 @@ describe('trainer-planned workouts (assignedWorkouts)', () => {
   it('a session may record which planned workout it came from', async () => {
     await assertSucceeds(setDoc(ref('traineeT1', 'traineeT1', 'sessions', 'fromPlan'), { ...session('fromPlan'), assignedId: 'aw1' }));
     await assertFails(setDoc(ref('traineeT1', 'traineeT1', 'sessions', 'badRef'), { ...session('badRef'), assignedId: 42 }));
+  });
+});
+
+describe('trainer comments on sessions (sessionComments)', () => {
+  const c = (as: string, id: string, uid = 'traineeT1') => ref(as, uid, 'sessionComments', id);
+
+  it('the client and their trainer read them; nobody else does', async () => {
+    await assertSucceeds(getDoc(c('traineeT1', 'c1')));
+    await assertSucceeds(getDocs(collection(db('traineeT1'), 'users', 'traineeT1', 'sessionComments')));
+    await assertSucceeds(getDocs(collection(db('trainerX'), 'users', 'traineeT1', 'sessionComments')));
+    await assertFails(getDoc(c('trainerY', 'c1')));
+    await assertFails(getDoc(c('alice', 'c1')));
+    await assertFails(getDoc(c('adminUser', 'c1')));
+  });
+  it('the current trainer adds, edits and removes their comments', async () => {
+    await assertSucceeds(setDoc(c('trainerX', 'cNew'), comment('cNew', 'trainerX')));
+    await assertSucceeds(setDoc(c('trainerX', 'cNew'), { ...comment('cNew', 'trainerX', NOW + 5), text: 'Edited.' }));
+    await assertSucceeds(setDoc(c('trainerX', 'cNew'), tomb(NOW + 10)));
+    await assertFails(deleteDoc(c('trainerX', 'c1')));
+  });
+  it('the client cannot write them', async () => {
+    await assertFails(setDoc(c('traineeT1', 'c1'), { ...comment('c1', 'trainerX', NOW + 5), text: 'Changed.' }));
+    await assertFails(setDoc(c('traineeT1', 'c1'), tomb(NOW + 5)));
+    await assertFails(setDoc(c('traineeT1', 'mine'), comment('mine', 'traineeT1')));
+    await assertFails(deleteDoc(c('traineeT1', 'c1')));
+  });
+  it('a trainer writes only as themselves, only for their own clients, only over their own comments', async () => {
+    await assertFails(setDoc(c('trainerX', 'forged'), comment('forged', 'trainerY')));
+    await assertFails(setDoc(c('trainerY', 'y1'), comment('y1', 'trainerY')));
+    await assertFails(setDoc(c('trainerX', 'x2', 'alice'), comment('x2', 'trainerX')));
+    await assertFails(setDoc(c('trainerX', 'cOld'), comment('cOld', 'trainerX', NOW + 5)));
+    await assertFails(setDoc(c('trainerX', 'cOld'), tomb(NOW + 5)));
+  });
+  it('an expired or disabled trainer cannot comment; nor with the client\'s workout module off', async () => {
+    await assertFails(setDoc(c('trainerOld', 'o1', 'traineeOld'), comment('o1', 'trainerOld')));
+    await assertFails(setDoc(c('trainerBanned', 'b1', 'traineeBanned'), comment('b1', 'trainerBanned')));
+    await assertFails(setDoc(c('trainerX', 'n1', 'traineeNoWorkout'), comment('n1', 'trainerX')));
+  });
+  it('validates the comment', async () => {
+    const w = (d: Record<string, unknown>) => setDoc(c('trainerX', 'v1'), d);
+    await assertFails(w({ ...comment('v1', 'trainerX'), extra: 1 }));
+    await assertFails(w(omit(comment('v1', 'trainerX'), 'authorName')));
+    await assertFails(w({ ...comment('v1', 'trainerX'), text: '' }));
+    await assertFails(w({ ...comment('v1', 'trainerX'), text: 'x'.repeat(2001) }));
+    await assertFails(w({ ...comment('v1', 'trainerX'), sessionId: '' }));
+    await assertFails(w({ ...comment('v1', 'trainerX'), id: 'other' }));
+    await assertFails(w({ ...comment('v1', 'trainerX'), createdAt: NOW + 2 * 86400000 }));
+    await assertFails(w({ ...comment('v1', 'trainerX'), createdAt: 'yesterday' }));
+    await assertSucceeds(w(comment('v1', 'trainerX')));
+  });
+  it('keeps last-write-wins, the session and the creation time', async () => {
+    const w = (d: Record<string, unknown>) => setDoc(c('trainerX', 'v2'), d);
+    await assertSucceeds(w(comment('v2', 'trainerX', NOW + 20)));
+    await assertFails(w(comment('v2', 'trainerX', NOW + 10)));
+    await assertFails(w({ ...comment('v2', 'trainerX', NOW + 30), sessionId: 'other' }));
+    await assertFails(w({ ...comment('v2', 'trainerX', NOW + 30), createdAt: NOW - 1000 }));
+    await assertSucceeds(w({ ...comment('v2', 'trainerX', NOW + 30), text: 'Still the same comment.' }));
   });
 });
