@@ -14,6 +14,7 @@ export {
   previewInvite, acceptInvite, declineInvite, listMyInvites,
 } from './invites.js';
 export { trainerUpdateTrainee, trainerRemoveTrainee, trainerSetTargets, leaveTrainer } from './trainer.js';
+export { statsOnSession, statsOnFoodLog, statsOnBodyweight } from './stats.js';
 const userRef = (uid: string) => db.collection('users').doc(uid);
 
 function toJson(p: Profile): ProfileJson {

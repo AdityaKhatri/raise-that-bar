@@ -84,10 +84,11 @@ rules_version = '2';
 //   Trainer-set targets are written by trainerSetTargets (Admin SDK), never here.
 //
 // stats/{id}              (read by owner and trainer; written only by Cloud Functions)
-//   Per-user stats derived from sessions, foodLogs and bodyweight. Ids:
-//   training_<yyyy> (sessions: map of session id -> summary), nutrition_<yyyy>
-//   (days: map of date -> totals), bodyweight (entries: map of date -> weight).
-//   - id, year (number, optional), sessions / days / entries (map),
+//   Per-user stats derived from sessions, foodLogs and bodyweight
+//   (functions/src/shared/stats.ts). Ids: training_<yyyy-mm> (sessions: map of
+//   session id -> summary), nutrition_<yyyy> (days: map of date -> totals),
+//   bodyweight (entries: map of date -> weight).
+//   - id, month / year (optional), sessions / days / entries (map),
 //     updatedAt (number), syncedAt (timestamp)
 //
 // Not yet opened (denied by default): programs, measurements. They get rules
