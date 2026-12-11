@@ -7,7 +7,8 @@ const PREFIX = '#invite=';
 
 export interface PendingInvite {
   inviteId: string;
-  token: string;
+  /** From a link. Absent for an invite picked from the in-app list (proof is the email it was sent to). */
+  token?: string;
 }
 
 export function parseInviteFragment(hash: string): PendingInvite | null {

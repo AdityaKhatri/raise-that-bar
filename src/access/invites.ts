@@ -68,6 +68,18 @@ export const previewInvite = (i: PendingInvite) => call<InvitePreview>('previewI
 export const acceptInvite = (i: PendingInvite) => call<{ role: Role }>('acceptInvite', i);
 export const declineInvite = (i: PendingInvite) => call<{ ok: true }>('declineInvite', i);
 
+/** An open invite addressed to the signed-in user's email (listMyInvites). */
+export interface MyInvite {
+  inviteId: string;
+  role: InviteRole;
+  inviterName: string;
+  modules: Modules | null;
+  accessExpiresAt: number;
+  linkExpiresAt: number;
+}
+
+export const listMyInvites = () => call<{ invites: MyInvite[] }>('listMyInvites', {}).then(r => r.invites);
+
 export const trainerInvite = (data: { modules: Modules; accessExpiresAt: number; linkDays?: number; emailHint?: string }) =>
   call<CreatedInvite>('trainerInvite', data);
 export const trainerRevokeInvite = (inviteId: string) => call<{ ok: true }>('trainerRevokeInvite', { inviteId });

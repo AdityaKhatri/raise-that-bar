@@ -95,7 +95,7 @@ export function SignInScreen({ redirectError, invited = false }: { redirectError
   );
 }
 
-export function PendingScreen({ email }: { email: string | null | undefined }) {
+export function PendingScreen({ email, children }: { email: string | null | undefined; children?: ReactNode }) {
   return (
     <Shell>
       <div className="gate-panel">
@@ -104,6 +104,7 @@ export function PendingScreen({ email }: { email: string | null | undefined }) {
         <p className="gate-text">This screen moves on by itself once you're approved. You can close the app and come back later.</p>
         {email && <span className="gate-email">{email}</span>}
       </div>
+      {children}
       <div className="gate-actions"><SignOutButton /></div>
     </Shell>
   );

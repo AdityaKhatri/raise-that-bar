@@ -9,6 +9,7 @@ import {
 } from './GateScreens';
 import { AccountSync } from './AccountSync';
 import { InviteScreen } from './InviteScreen';
+import { MyInvites } from './MyInvites';
 import { getPendingInvite } from '../lib/invite';
 
 interface Props {
@@ -88,6 +89,10 @@ export default function AuthGate({ legacy, children }: Props) {
     case 'disabled':
       return <DisabledScreen email={access.user?.email} />;
     default:
-      return <PendingScreen email={access.user?.email} />;
+      return (
+        <PendingScreen email={access.user?.email}>
+          <MyInvites onOpen={inviteId => setInvite({ inviteId })} />
+        </PendingScreen>
+      );
   }
 }
