@@ -83,6 +83,17 @@ export interface AssignedWorkout {
   updatedAt: number;
 }
 
+/** A trainer's comment on one of this user's sessions (sessionComments). Written only by the trainer. */
+export interface SessionComment {
+  id: string;                  // 'sc_<random>'
+  sessionId: string;
+  text: string;
+  authorId: string;            // trainer uid
+  authorName: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 // ─── Plan ─────────────────────────────────────────────────────────────────────
 export interface PlanDayWorkout {
   workoutId: string;

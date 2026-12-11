@@ -113,6 +113,9 @@ describe('writeBlockReason', () => {
   it('always blocks local writes to trainer-planned workouts', () => {
     expect(spec('assignedWorkouts').readOnly).toBe(true);
     expect(writeBlockReason(spec('assignedWorkouts'), { canWrite: true, modules: ALL })).toMatch(/trainer/);
-    expect(STORE_SPECS.filter(s => s.readOnly).map(s => s.store)).toEqual(['assignedWorkouts']);
+    expect(STORE_SPECS.filter(s => s.readOnly).map(s => s.store)).toEqual(['assignedWorkouts', 'sessionComments']);
+  });
+  it('always blocks local writes to trainer comments, with their own message', () => {
+    expect(writeBlockReason(spec('sessionComments'), { canWrite: true, modules: ALL })).toMatch(/comments/);
   });
 });

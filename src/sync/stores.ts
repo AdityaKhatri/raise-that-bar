@@ -7,7 +7,7 @@ import type { Modules } from '../access/types';
 
 export type SyncedStore =
   | 'sessions' | 'workouts' | 'plan' | 'exercises'
-  | 'bodyweight' | 'profile' | 'nutritionLog' | 'calorieGoalLog' | 'assignedWorkouts';
+  | 'bodyweight' | 'profile' | 'nutritionLog' | 'calorieGoalLog' | 'assignedWorkouts' | 'sessionComments';
 
 type Rec = Record<string, unknown>;
 
@@ -27,6 +27,8 @@ export interface StoreSpec {
   normalize?: (r: Rec, uid: string) => Rec;
   /** Written by someone else (the trainer): pulled only, never pushed, local writes blocked. */
   readOnly?: boolean;
+  /** What the write guard says when a local write to a readOnly store is blocked. */
+  readOnlyReason?: string;
 }
 
 const TS_IN_ID = /_(\d{12,})$/;
@@ -90,6 +92,14 @@ export const STORE_SPECS: readonly StoreSpec[] = [
     store: 'assignedWorkouts', collection: 'assignedWorkouts', keyPath: 'id', module: 'workout',
     fields: ['id', 'date', 'workout', 'exercises', 'sourceWorkoutId', 'note', 'assignedBy', 'assignedByName', 'updatedAt'],
     readOnly: true,
+    readOnlyReason: 'Your trainer plans these workouts; only they can change them.',
+  },
+  {
+    // The trainer's comments on this user's sessions; the trainer writes them.
+    store: 'sessionComments', collection: 'sessionComments', keyPath: 'id', module: 'workout',
+    fields: ['id', 'sessionId', 'text', 'authorId', 'authorName', 'createdAt', 'updatedAt'],
+    readOnly: true,
+    readOnlyReason: 'Only your trainer writes comments on your sessions.',
   },
 ];
 
@@ -172,7 +182,7 @@ export function writeBlockReason(
   access: { canWrite: boolean; modules: Modules },
 ): string | null {
   if (!spec) return null;
-  if (spec.readOnly) return 'Your trainer plans these workouts; only they can change them.';
+  if (spec.readOnly) return spec.readOnlyReason ?? 'Only your trainer can change these.';
   if (!access.canWrite) return 'Your access is read-only, so changes are not saved.';
   if (spec.module && !access.modules[spec.module]) {
     return `The ${spec.module} module is turned off for your account.`;

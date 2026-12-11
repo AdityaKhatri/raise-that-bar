@@ -430,7 +430,7 @@ function SettingsSection() {
     if (!wipePending) { setWipePending(true); return; }
     try {
       const stores = ['exercises', 'workouts', 'plan', 'sessions', 'bodyweight', 'meta',
-        'profile', 'nutritionLog', 'calorieGoalLog', 'assignedWorkouts'];
+        'profile', 'nutritionLog', 'calorieGoalLog', 'assignedWorkouts', 'sessionComments'];
       const db = await getDb();
       await Promise.all(stores.map(store =>
         new Promise<void>((resolve, reject) => {
