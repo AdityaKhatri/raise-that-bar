@@ -14,6 +14,7 @@ import { estimateMeals, isDescriptionDetailed, MAX_MEALS_PER_REQUEST, MIN_DESC_W
 import { getAllBodyweight } from '../../db/bodyweight';
 import { getActiveGoalForDate, getAllCalorieGoals } from '../../db/calorieGoalLog';
 import { kcalStatus } from '../../lib/calories';
+import { useSessionComments } from '../../hooks/useSessionComments';
 import { Modal } from '../../components/Modal/Modal';
 import { BottomSheet } from '../../components/BottomSheet/BottomSheet';
 import { SearchBar } from '../../components/SearchBar/SearchBar';
@@ -30,7 +31,7 @@ import { normaliseScores, type MuscleStats } from '../Analyze/analyzeEngine';
 import { BodySvg } from '../Analyze/BodySvg';
 import { useSyncContext } from '../../context/SyncContext';
 import { useOnline } from '../../hooks/useOnline';
-import type { Session, SessionBlock, SessionSet, Workout, Exercise, NutritionLog, CalorieGoalLog, MealCategory, EstimateState, AssignedWorkout, AssignedBlock } from '../../types';
+import type { Session, SessionBlock, SessionSet, Workout, Exercise, NutritionLog, CalorieGoalLog, MealCategory, EstimateState, AssignedWorkout, AssignedBlock, SessionComment } from '../../types';
 import { useCanWrite, useModules } from '../../access/accountContext';
 import './Today.css';
 
@@ -89,6 +90,7 @@ export function TodayView() {
   const [doneSessions, setDoneSessions] = useState<Map<string, Session>>(new Map());
   const [viewingWorkout, setViewingWorkout] = useState<Workout | null>(null);
   const [viewingSession, setViewingSession] = useState<Session | null>(null);
+  const commentsBySession = useSessionComments();
   const [profileName, setProfileName] = useState('');
   const [nutritionLogs, setNutritionLogs] = useState<NutritionLog[]>([]);
   // Bumped after every nutrition write so all-days derived data (week ring totals, pending list) reloads
@@ -263,6 +265,7 @@ export function TodayView() {
   if (viewingSession) {
     return (
       <SessionDetailPage
+        comments={commentsBySession.get(viewingSession.id) ?? []}
         session={viewingSession}
         onBack={() => setViewingSession(null)}
         onEdit={() => { setViewingSession(null); resumeSession(viewingSession); }}
@@ -405,6 +408,7 @@ export function TodayView() {
                       onResume={unpauseSession}
                       onView={w => setViewingWorkout(w)}
                       onViewSession={s => setViewingSession(s)}
+                      comments={doneSession ? commentsBySession.get(doneSession.id) : undefined}
                     />
                   );
                 })}
@@ -421,6 +425,7 @@ export function TodayView() {
                       onResume={unpauseSession}
                       onView={() => setViewingAssigned(a)}
                       onViewSession={s => setViewingSession(s)}
+                      comments={doneSession ? commentsBySession.get(doneSession.id) : undefined}
                     />
                   );
                 })}
@@ -438,6 +443,7 @@ export function TodayView() {
                         {s.groups.reduce((a, g) => a + g.blocks.length, 0)} exercises
                         {effectiveSessionDuration(s) ? ` · ${formatDuration(effectiveSessionDuration(s)!)}` : ''}
                       </div>
+                      <CommentLine comments={commentsBySession.get(s.id)} />
                     </div>
                     <span className="plan-card__done-badge">
                       <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
@@ -1145,7 +1151,18 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
 }
 
 /** A workout the trainer planned for this day. Read-only: the trainer moves or removes it. */
-function AssignedWorkoutCard({ assigned, doneSession, pausedSession, onEdit, onResume, onView, onViewSession }: {
+/** "2 comments from Subina" under a done workout. */
+function CommentLine({ comments }: { comments: SessionComment[] | undefined }) {
+  if (!comments?.length) return null;
+  const authors = [...new Set(comments.map(c => c.authorName).filter(Boolean))];
+  return (
+    <div className="plan-card__comments">
+      {comments.length} comment{comments.length === 1 ? '' : 's'}{authors.length ? ` from ${authors.join(', ')}` : ''}
+    </div>
+  );
+}
+
+function AssignedWorkoutCard({ assigned, doneSession, pausedSession, onEdit, onResume, onView, onViewSession, comments }: {
   assigned: AssignedWorkout;
   doneSession: Session | null;
   pausedSession: Session | null;
@@ -1153,6 +1170,7 @@ function AssignedWorkoutCard({ assigned, doneSession, pausedSession, onEdit, onR
   onResume: () => void;
   onView: () => void;
   onViewSession: (s: Session) => void;
+  comments?: SessionComment[];
 }) {
   const isDone = doneSession !== null;
   const isPausedMatch = pausedSession !== null && pausedSession.assignedId === assigned.id;
@@ -1174,6 +1192,7 @@ function AssignedWorkoutCard({ assigned, doneSession, pausedSession, onEdit, onR
           {isDone && effectiveSessionDuration(doneSession) ? ` · ${formatDuration(effectiveSessionDuration(doneSession)!)}` : ''}
         </div>
         <div className="plan-card__by">Planned by {assigned.assignedByName || 'your trainer'}</div>
+        <CommentLine comments={comments} />
       </div>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }} onClick={e => e.stopPropagation()}>
         {isDone ? (
@@ -1198,7 +1217,7 @@ function AssignedWorkoutCard({ assigned, doneSession, pausedSession, onEdit, onR
   );
 }
 
-function PlannedWorkoutCard({ workoutId, note, doneSession, pausedSession, onEdit, onResume, onView, onViewSession }: {
+function PlannedWorkoutCard({ workoutId, note, doneSession, pausedSession, onEdit, onResume, onView, onViewSession, comments }: {
   workoutId: string;
   note: string;
   doneSession: Session | null;
@@ -1207,6 +1226,7 @@ function PlannedWorkoutCard({ workoutId, note, doneSession, pausedSession, onEdi
   onResume: () => void;
   onView: (w: Workout) => void;
   onViewSession: (s: Session) => void;
+  comments?: SessionComment[];
 }) {
   const [workout, setWorkout] = useState<Workout | null>(null);
 
@@ -1238,6 +1258,7 @@ function PlannedWorkoutCard({ workoutId, note, doneSession, pausedSession, onEdi
           {note ? ` · ${note}` : ''}
           {isDone && doneSession && effectiveSessionDuration(doneSession) ? ` · ${formatDuration(effectiveSessionDuration(doneSession)!)}` : ''}
         </div>
+        <CommentLine comments={comments} />
       </div>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }} onClick={e => e.stopPropagation()}>
         {isDone ? (
@@ -2293,8 +2314,9 @@ function SessionSummaryScreen({ session, onDismiss }: { session: Session; onDism
 
 // ─── Session Detail Page (read-only, full screen) ────────────────────────────
 
-function SessionDetailPage({ session, onBack, onEdit, onDelete, onUpdate }: {
+function SessionDetailPage({ session, comments, onBack, onEdit, onDelete, onUpdate }: {
   session: Session;
+  comments: SessionComment[];
   onBack: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -2410,6 +2432,20 @@ function SessionDetailPage({ session, onBack, onEdit, onDelete, onUpdate }: {
           <div className="sess-detail-meta">
             <span className="sess-detail-notes">{session.notes}</span>
           </div>
+        )}
+
+        {comments.length > 0 && (
+          <section className="sess-comments" aria-label="Trainer comments">
+            <span className="summary-section-label">From your trainer</span>
+            {comments.map(c => (
+              <div key={c.id} className="sess-comment">
+                <span className="sess-comment__meta">
+                  {c.authorName} · {new Date(c.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+                </span>
+                <p className="sess-comment__text">{c.text}</p>
+              </div>
+            ))}
+          </section>
         )}
 
         {/* Groups / blocks / sets */}
