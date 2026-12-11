@@ -163,7 +163,7 @@
 
 .cl-plan__bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
 .cl-plan__month { font-family: var(--mono); font-size: 13px; letter-spacing: 0.06em; min-width: 9em; text-align: center; color: var(--fg); }
-.cl-plan__add { margin-left: auto; }
+.cl-plan__add { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
 
 .cl-cal {
   display: grid;

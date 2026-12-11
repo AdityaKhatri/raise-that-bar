@@ -95,6 +95,13 @@ export function addDays(date: string, days: number): string {
   return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
 }
 
+/** Whole calendar days from `a` to `b`. */
+export function daysBetween(a: string, b: string): number {
+  const [y1, m1, d1] = a.split('-').map(Number);
+  const [y2, m2, d2] = b.split('-').map(Number);
+  return Math.round((new Date(y2, m2 - 1, d2).getTime() - new Date(y1, m1 - 1, d1).getTime()) / DAY);
+}
+
 /** The Sunday that starts the week of `date`. */
 export function weekStart(date: string): string {
   const [y, m, d] = date.split('-').map(Number);
@@ -126,9 +133,7 @@ export function copyWeek(
   now: number,
 ): AssignedWorkout[] {
   const days = weekDates(fromStart);
-  const [y1, m1, d1] = fromStart.split('-').map(Number);
-  const [y2, m2, d2] = toStart.split('-').map(Number);
-  const shift = Math.round((new Date(y2, m2 - 1, d2).getTime() - new Date(y1, m1 - 1, d1).getTime()) / DAY);
+  const shift = daysBetween(fromStart, toStart);
   return source
     .filter(a => a.assignedBy === trainer.uid && days.includes(a.date))
     .sort((a, b) => a.date.localeCompare(b.date) || a.workout.name.localeCompare(b.workout.name))

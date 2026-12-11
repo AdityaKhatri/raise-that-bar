@@ -8,6 +8,8 @@ import { ClientList } from './ClientList';
 import { ClientDetail } from './ClientDetail';
 import { PlanSheet } from './PlanSheet';
 import type { PlanRequest } from './PlanSheet';
+import { CopyWeekSheet } from './CopyWeekSheet';
+import type { CopyWeekRequest } from './CopyWeekSheet';
 import TrainerInvites from './TrainerInvites';
 import './Clients.css';
 
@@ -32,6 +34,7 @@ export default function ClientsView({ uid, profile, canWrite }: Props) {
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [planRequest, setPlanRequest] = useState<PlanRequest | null>(null);
+  const [copyRequest, setCopyRequest] = useState<CopyWeekRequest | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [library, setLibrary] = useState<Map<string, Exercise>>(new Map());
 
@@ -78,6 +81,7 @@ export default function ClientsView({ uid, profile, canWrite }: Props) {
             library={library}
             onBack={() => setSelectedUid(null)}
             onPlan={dates => setPlanRequest({ clientUids: [client.uid], dates })}
+            onCopyWeek={start => setCopyRequest({ sourceUid: client.uid, weekStart: start })}
             onNotice={setNotice}
           />
         ) : (
@@ -106,6 +110,17 @@ export default function ClientsView({ uid, profile, canWrite }: Props) {
           trainer={trainer}
           library={library}
           onClose={() => setPlanRequest(null)}
+          onNotice={setNotice}
+        />
+      )}
+
+      {copyRequest && (
+        <CopyWeekSheet
+          request={copyRequest}
+          clients={clients}
+          planModules={plan}
+          trainer={trainer}
+          onClose={() => setCopyRequest(null)}
           onNotice={setNotice}
         />
       )}

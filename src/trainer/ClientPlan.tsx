@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { formatDisplayDate, today } from '../lib/date';
 import type { AssignedWorkout, PlanDay, Session, Workout } from '../types';
 import { moveAssigned, removeAssigned } from './data';
-import { monthCells, monthLabel, shiftMonth } from './model';
+import { monthCells, monthLabel, shiftMonth, weekStart } from './model';
 import type { Notice } from './ClientsView';
 
 interface Props {
@@ -13,13 +13,15 @@ interface Props {
   sessions: Session[];
   canPlan: boolean;
   onPlan: (dates: string[]) => void;
+  /** Copy the week that starts on this Sunday. */
+  onCopyWeek: (weekStart: string) => void;
   onNotice: (n: Notice) => void;
 }
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
 /** Month calendar of the trainer's planned workouts, the client's own plan and done sessions. */
-export function ClientPlan({ clientUid, assigned, ownPlan, ownWorkouts, sessions, canPlan, onPlan, onNotice }: Props) {
+export function ClientPlan({ clientUid, assigned, ownPlan, ownWorkouts, sessions, canPlan, onPlan, onCopyWeek, onNotice }: Props) {
   const now = new Date();
   const [{ year, month }, setMonth] = useState({ year: now.getFullYear(), month: now.getMonth() });
   const [selected, setSelected] = useState<string>(today());
@@ -49,7 +51,12 @@ export function ClientPlan({ clientUid, assigned, ownPlan, ownWorkouts, sessions
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 18 15 12 9 6" /></svg>
         </button>
         <button className="btn ghost btn-sm" onClick={() => { setMonth({ year: now.getFullYear(), month: now.getMonth() }); setSelected(todayStr); }}>Today</button>
-        {canPlan && <button className="btn btn-primary btn-sm cl-plan__add" onClick={() => onPlan([])}>Plan workouts</button>}
+        {canPlan && (
+          <span className="cl-plan__add">
+            <button className="btn outline btn-sm" onClick={() => onCopyWeek(weekStart(selected))}>Copy week…</button>
+            <button className="btn btn-primary btn-sm" onClick={() => onPlan([])}>Plan workouts</button>
+          </span>
+        )}
       </div>
 
       <div className="cl-cal">
