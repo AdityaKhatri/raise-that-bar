@@ -29,7 +29,23 @@ export interface StoreSpec {
   readOnly?: boolean;
   /** What the write guard says when a local write to a readOnly store is blocked. */
   readOnlyReason?: string;
+  /**
+   * Dated history: a new device first pulls only recent docs (by `date`) and
+   * fetches older ones when a view needs them (src/sync/history.ts). Unset:
+   * the whole collection is pulled.
+   */
+  window?: WindowSpec;
 }
+
+export interface WindowSpec {
+  /** Instead of the last WINDOW_DAYS days: the newest N docs by date. */
+  latest?: number;
+  /** Also every doc with field == value, whatever its date (e.g. meals waiting for an estimate). */
+  alsoEqual?: { field: string; value: string };
+}
+
+/** How many days of dated history a new device pulls first. */
+export const WINDOW_DAYS = 35;
 
 const TS_IN_ID = /_(\d{12,})$/;
 
@@ -38,6 +54,7 @@ export const STORE_SPECS: readonly StoreSpec[] = [
     store: 'sessions', collection: 'sessions', keyPath: 'id', module: 'workout',
     fields: ['id', 'date', 'startedAt', 'finishedAt', 'durationMs', 'workoutId', 'workoutName',
       'unplanned', 'groups', 'notes', 'estimatedKcal', 'assignedId', 'updatedAt'],
+    window: {},
   },
   {
     store: 'workouts', collection: 'workouts', keyPath: 'id', module: 'workout',
@@ -46,6 +63,7 @@ export const STORE_SPECS: readonly StoreSpec[] = [
   {
     store: 'plan', collection: 'plan', keyPath: 'date', module: 'workout',
     fields: ['date', 'workouts', 'notes', 'updatedAt'],
+    window: {},
   },
   {
     // The shared library comes from library.csv on every device; only custom exercises sync.
@@ -57,6 +75,9 @@ export const STORE_SPECS: readonly StoreSpec[] = [
   {
     store: 'bodyweight', collection: 'bodyweight', keyPath: 'date', module: null,
     fields: ['date', 'weight', 'unit', 'notes', 'updatedAt'],
+    // The latest weight drives the protein goal and kcal estimates however old
+    // it is, and the Body chart shows the last 60 entries.
+    window: { latest: 60 },
   },
   {
     store: 'profile', collection: 'bodyProfile', keyPath: 'id', module: null,
@@ -66,6 +87,8 @@ export const STORE_SPECS: readonly StoreSpec[] = [
     store: 'nutritionLog', collection: 'foodLogs', keyPath: 'id', module: 'nutrition',
     fields: ['id', 'date', 'name', 'category', 'kcal', 'protein', 'carbs', 'time', 'notes',
       'aiDescription', 'estimateState', 'estimateError', 'createdAt', 'updatedAt'],
+    // Meals waiting for an AI estimate are listed on Today whatever their date.
+    window: { alsoEqual: { field: 'estimateState', value: 'pending' } },
     // Same backfill as src/db/nutritionLog.ts applies when reading.
     normalize: r => ({
       ...r,
@@ -91,6 +114,7 @@ export const STORE_SPECS: readonly StoreSpec[] = [
     // Workouts the trainer planned for this user; the trainer writes them.
     store: 'assignedWorkouts', collection: 'assignedWorkouts', keyPath: 'id', module: 'workout',
     fields: ['id', 'date', 'workout', 'exercises', 'sourceWorkoutId', 'note', 'assignedBy', 'assignedByName', 'updatedAt'],
+    window: {},
     readOnly: true,
     readOnlyReason: 'Your trainer plans these workouts; only they can change them.',
   },
@@ -179,6 +203,31 @@ export function decide(local: Rec | undefined, remote: Rec | undefined): Decisio
   if (r > l) return 'pull';
   if (l > r) return 'push';
   return 'none';
+}
+
+// ─── Change-only sync ────────────────────────────────────────────────────────
+
+/** Newest syncedAt (ms) among docs the server has confirmed; 0 if none. */
+export function maxSyncedAt(docs: { syncedAt?: unknown }[]): number {
+  let max = 0;
+  for (const d of docs) {
+    const t = d.syncedAt as { toMillis?: () => number } | null | undefined;
+    const ms = typeof t?.toMillis === 'function' ? t.toMillis() : 0;
+    if (ms > max) max = ms;
+  }
+  return max;
+}
+
+/**
+ * The oldest date this device holds every doc from, after a first pull that
+ * fetched `dates`: the cutoff for a day window; for "newest N", the oldest of
+ * them, or '' (everything) when the collection had fewer than N.
+ */
+export function historyFromAfterPull(spec: StoreSpec, cutoff: string, dates: string[]): string {
+  const latest = spec.window?.latest;
+  if (latest === undefined) return cutoff;
+  if (dates.length < latest) return '';
+  return dates.reduce((min, d) => (d < min ? d : min), dates[0] ?? '');
 }
 
 /** Why a write to this store is blocked right now, or null if it is allowed. */

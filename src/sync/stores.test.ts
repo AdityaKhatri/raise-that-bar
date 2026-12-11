@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  STORE_SPECS, decide, fromDoc, keyOf, specFor, specForCollection, syncs, toDoc, tombstone, writeBlockReason,
+  STORE_SPECS, decide, fromDoc, historyFromAfterPull, keyOf, maxSyncedAt, specFor, specForCollection, syncs, toDoc, tombstone,
+  writeBlockReason,
 } from './stores';
 
 const spec = (store: string) => specFor(store)!;
@@ -128,5 +129,33 @@ describe('writeBlockReason', () => {
     expect(writeBlockReason(spec('calorieGoalLog'), own)).toBeNull();
     expect(writeBlockReason(spec('calorieGoalLog'), trainer)).toMatch(/trainer sets/);
     expect(writeBlockReason(spec('nutritionLog'), trainer)).toBeNull();
+  });
+});
+
+describe('change-only sync helpers', () => {
+  const ts = (ms: number) => ({ toMillis: () => ms });
+
+  it('maxSyncedAt: newest server time, ignoring docs not yet stamped', () => {
+    expect(maxSyncedAt([])).toBe(0);
+    expect(maxSyncedAt([{ syncedAt: ts(5) }, { syncedAt: null }, {}, { syncedAt: ts(9) }, { syncedAt: ts(7) }])).toBe(9);
+  });
+
+  it('dated stores pull a window first; small ones are pulled whole', () => {
+    const windowed = STORE_SPECS.filter(s => s.window).map(s => s.store).sort();
+    expect(windowed).toEqual(['assignedWorkouts', 'bodyweight', 'nutritionLog', 'plan', 'sessions']);
+    for (const s of STORE_SPECS.filter(x => x.window)) expect(s.fields).toContain('date');
+  });
+
+  it('historyFromAfterPull: the cutoff for a day window', () => {
+    expect(historyFromAfterPull(spec('sessions'), '2026-11-06', ['2026-12-01'])).toBe('2026-11-06');
+    expect(historyFromAfterPull(spec('sessions'), '2026-11-06', [])).toBe('2026-11-06');
+  });
+
+  it('historyFromAfterPull: for "newest N", the oldest of them, or everything when fewer came back', () => {
+    const bw = spec('bodyweight');
+    const n = bw.window!.latest!;
+    const full = Array.from({ length: n }, (_, i) => `2026-${String(1 + Math.floor(i / 28)).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')}`);
+    expect(historyFromAfterPull(bw, '2026-11-06', full)).toBe('2026-01-01');
+    expect(historyFromAfterPull(bw, '2026-11-06', full.slice(1))).toBe('');
   });
 });

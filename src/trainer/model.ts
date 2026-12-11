@@ -1,6 +1,6 @@
 // Pure helpers for the Clients tab: no Firebase, no IndexedDB, unit-tested.
 
-import { getDaysInMonth, getFirstDayOfMonth } from '../lib/date';
+import { addDays, getDaysInMonth, getFirstDayOfMonth } from '../lib/date';
 import type { AccessProfile, Modules } from '../access/types';
 import { kcalStatus } from '../lib/calories';
 import type { AssignedWorkout, CalorieGoalLog, NutritionLog, Session } from '../types';
@@ -88,12 +88,7 @@ export function formatDay(ms: number): string {
 
 // ─── Weeks (Sunday first, like the calendars) ────────────────────────────────
 
-/** 'YYYY-MM-DD' shifted by whole days (local calendar days, DST-safe). */
-export function addDays(date: string, days: number): string {
-  const [y, m, d] = date.split('-').map(Number);
-  const next = new Date(y, m - 1, d + days);
-  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
-}
+export { addDays };
 
 /** Whole calendar days from `a` to `b`. */
 export function daysBetween(a: string, b: string): number {

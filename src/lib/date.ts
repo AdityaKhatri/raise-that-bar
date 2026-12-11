@@ -9,6 +9,13 @@ export function today(): string {
   return toISODate(new Date());
 }
 
+/** 'YYYY-MM-DD' shifted by whole days (local calendar days, DST-safe). */
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const next = new Date(y, m - 1, d + days);
+  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
+}
+
 export function formatDisplayDate(isoDate: string): string {
   const [y, m, d] = isoDate.split('-').map(Number);
   const date = new Date(y, m - 1, d);
