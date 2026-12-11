@@ -11,7 +11,7 @@ const db = getFirestore();
 
 export {
   adminInvite, trainerInvite, adminRevokeInvite, trainerRevokeInvite,
-  previewInvite, acceptInvite, declineInvite,
+  previewInvite, acceptInvite, declineInvite, listMyInvites,
 } from './invites.js';
 export { trainerUpdateTrainee, trainerRemoveTrainee, trainerSetTargets, leaveTrainer } from './trainer.js';
 const userRef = (uid: string) => db.collection('users').doc(uid);

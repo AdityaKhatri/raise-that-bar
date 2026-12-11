@@ -280,3 +280,59 @@ describe('revoking and declining', () => {
     expect(await profileOf(u.uid)).toBeUndefined();
   });
 });
+
+describe('invites by email (listMyInvites)', () => {
+  type Listed = { invites: { inviteId: string; role: string; inviterName: string; modules: unknown }[] };
+  const traineeInvite = (t: { call: <T>(n: string, d?: unknown) => Promise<T> }, emailHint?: string) =>
+    t.call<{ inviteId: string; token: string }>('trainerInvite', {
+      modules: { workout: true, nutrition: false }, accessExpiresAt: inFuture(30), ...(emailHint ? { emailHint } : {}),
+    });
+
+  it('lists the open invites addressed to the caller, who accepts one without the token', async () => {
+    const t = await user(trainerProfile({ seatLimit: 5 }));
+    const u = await user({ role: 'personal', status: 'pending', expiresAt: null, modules: both });
+    const mine = await traineeInvite(t, u.email.toUpperCase());
+    await traineeInvite(t, 'someone-else@example.com');
+    await traineeInvite(t);
+
+    const listed = await u.call<Listed>('listMyInvites');
+    expect(listed.invites.map(i => i.inviteId)).toEqual([mine.inviteId]);
+    expect(listed.invites[0]).toMatchObject({ role: 'trainee', modules: { workout: true, nutrition: false } });
+
+    expect((await u.call('previewInvite', { inviteId: mine.inviteId })).role).toBe('trainee');
+    await u.call('acceptInvite', { inviteId: mine.inviteId });
+    expect(await profileOf(u.uid)).toMatchObject({ role: 'trainee', status: 'active', trainerId: t.uid });
+    expect(await inviteOf(mine.inviteId)).toMatchObject({ status: 'accepted', acceptedBy: u.uid });
+    expect((await u.call<Listed>('listMyInvites')).invites).toEqual([]);
+  });
+
+  it('without the token, only the addressee can use an invite, and only one with an email', async () => {
+    const t = await user(trainerProfile({ seatLimit: 5 }));
+    const u = await user(personal());
+    const stranger = await user(personal());
+    const addressed = await traineeInvite(t, u.email);
+    for (const fn of ['previewInvite', 'acceptInvite', 'declineInvite']) {
+      await expectCode(stranger.call(fn, { inviteId: addressed.inviteId }), 'not-found');
+    }
+    expect((await stranger.call<Listed>('listMyInvites')).invites).toEqual([]);
+    const linkOnly = await traineeInvite(t);
+    await expectCode(u.call('acceptInvite', { inviteId: linkOnly.inviteId }), 'not-found');
+    expect((await inviteOf(addressed.inviteId))?.status).toBe('open');
+    expect((await inviteOf(linkOnly.inviteId))?.status).toBe('open');
+  });
+
+  it('declining by email closes the invite; expired and revoked ones are not listed', async () => {
+    const t = await user(trainerProfile({ seatLimit: 5 }));
+    const u = await user(personal());
+    const declined = await traineeInvite(t, u.email);
+    const expired = await traineeInvite(t, u.email);
+    const revoked = await traineeInvite(t, u.email);
+    await adb().collection('invites').doc(expired.inviteId).update({ linkExpiresAt: Timestamp.fromMillis(Date.now() - 1000) });
+    await t.call('trainerRevokeInvite', { inviteId: revoked.inviteId });
+    expect((await u.call<Listed>('listMyInvites')).invites.map(i => i.inviteId)).toEqual([declined.inviteId]);
+    await u.call('declineInvite', { inviteId: declined.inviteId });
+    expect((await inviteOf(declined.inviteId))?.status).toBe('declined');
+    expect((await profileOf(u.uid))?.role).toBe('personal');
+    expect((await u.call<Listed>('listMyInvites')).invites).toEqual([]);
+  });
+});

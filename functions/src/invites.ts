@@ -188,13 +188,22 @@ export const trainerRevokeInvite = onCall(async req => {
 
 // ─── Using a link ────────────────────────────────────────────────────────────
 
-/** The open, unexpired invite a link points to. Wrong ids and tokens look the same. */
-async function openInvite(data: Record<string, unknown>, tx?: Transaction): Promise<{ id: string; invite: Invite }> {
+/**
+ * The open, unexpired invite a link points to. Proof is the link's token or,
+ * without one, an `emailHint` equal to the caller's verified email (the in-app
+ * list from listMyInvites). Wrong ids, tokens and emails look the same.
+ */
+async function openInvite(
+  data: Record<string, unknown>, callerEmail: string, tx?: Transaction,
+): Promise<{ id: string; invite: Invite }> {
   const id = parseInviteId(data.inviteId);
-  const token = parseToken(data.token);
+  const token = data.token === undefined ? null : parseToken(data.token);
   const snap = tx ? await tx.get(inviteRef(id)) : await inviteRef(id).get();
   const invite = snap.data() as Invite | undefined;
-  if (!invite || !tokenMatches(token, invite.tokenHash)) {
+  const proven = !!invite && (token !== null
+    ? tokenMatches(token, invite.tokenHash)
+    : !!invite.emailHint && !!callerEmail && invite.emailHint === callerEmail.toLowerCase());
+  if (!invite || !proven) {
     throw new HttpsError('not-found', 'This invite link is not valid.');
   }
   if (invite.status === 'accepted') throw new HttpsError('failed-precondition', 'This invite has already been used.');
@@ -207,8 +216,8 @@ async function openInvite(data: Record<string, unknown>, tx?: Transaction): Prom
 
 /** What the accept screen shows. */
 export const previewInvite = onCall(async req => {
-  requireVerifiedUser(req);
-  const { invite } = await openInvite(asObject(req.data));
+  const caller = requireVerifiedUser(req);
+  const { invite } = await openInvite(asObject(req.data), caller.email);
   const inviter = (await userRef(invite.invitedBy).get()).data() as Profile | undefined;
   return {
     role: invite.role,
@@ -246,7 +255,7 @@ export const acceptInvite = onCall(async req => {
   const data = asObject(req.data);
 
   await db().runTransaction(async tx => {
-    const { id, invite } = await openInvite(data, tx);
+    const { id, invite } = await openInvite(data, caller.email, tx);
     const ref = userRef(caller.uid);
     const me = (await tx.get(ref)).data() as Profile | undefined;
     const refused = refusal(invite.role, me);
@@ -306,12 +315,45 @@ export const acceptInvite = onCall(async req => {
 });
 
 export const declineInvite = onCall(async req => {
-  requireVerifiedUser(req);
+  const caller = requireVerifiedUser(req);
   const data = asObject(req.data);
   await db().runTransaction(async tx => {
-    const { id } = await openInvite(data, tx);
+    const { id } = await openInvite(data, caller.email, tx);
     tx.update(inviteRef(id), { status: 'declined', declinedAt: Timestamp.now() });
   });
   return { ok: true };
 });
 
+/**
+ * Open, unexpired invites addressed to the caller's verified email (spec §3):
+ * the fallback for someone who never got or lost the link. Each one can be
+ * previewed, accepted or declined by id alone (see openInvite).
+ */
+export const listMyInvites = onCall(async req => {
+  const caller = requireVerifiedUser(req);
+  const email = caller.email.toLowerCase();
+  if (!email) return { invites: [] };
+  const snap = await db().collection('invites')
+    .where('emailHint', '==', email).where('status', '==', 'open').get();
+  const now = Date.now();
+  const open = snap.docs
+    .map(d => ({ id: d.id, invite: d.data() as Invite }))
+    .filter(({ invite }) => invite.linkExpiresAt.toMillis() > now)
+    .sort((a, b) => b.invite.createdAt.toMillis() - a.invite.createdAt.toMillis());
+  const inviterIds = [...new Set(open.map(o => o.invite.invitedBy))];
+  const inviters = new Map(await Promise.all(inviterIds.map(async uid =>
+    [uid, (await userRef(uid).get()).data() as Profile | undefined] as const)));
+  return {
+    invites: open.map(({ id, invite }) => {
+      const inviter = inviters.get(invite.invitedBy);
+      return {
+        inviteId: id,
+        role: invite.role,
+        inviterName: inviter?.displayName || inviter?.email || 'Raise That Bar',
+        modules: invite.modules,
+        accessExpiresAt: invite.accessExpiresAt.toMillis(),
+        linkExpiresAt: invite.linkExpiresAt.toMillis(),
+      };
+    }),
+  };
+});
