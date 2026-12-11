@@ -16,6 +16,12 @@ import type { FoodLogLike, SessionLike } from './shared/stats.js';
 // always grows, so devices pick every change up.
 
 const db = () => getFirestore();
+/**
+ * Triggers retry on failure (retry: true): a rebuild reads the current data,
+ * so running one again is safe. Many writes at once (an import) contend on the
+ * same stats doc, hence more transaction attempts than the default 5.
+ */
+const TX = { maxAttempts: 10 };
 const userRef = (uid: string) => db().collection('users').doc(uid);
 
 type Entry = Record<string, unknown> | null;
@@ -49,7 +55,7 @@ async function putEntries(
   });
 }
 
-export const statsOnSession = onDocumentWritten('users/{uid}/sessions/{id}', async event => {
+export const statsOnSession = onDocumentWritten({ document: 'users/{uid}/sessions/{id}', retry: true }, async event => {
   const { uid, id } = event.params;
   const before = event.data?.before.get('date') as unknown;
   const user = userRef(uid);
@@ -67,10 +73,10 @@ export const statsOnSession = onDocumentWritten('users/{uid}/sessions/{id}', asy
       value: storedSummary(summary),
       base: { month: summary.date.slice(0, 7) },
     });
-  });
+  }, TX);
 });
 
-export const statsOnFoodLog = onDocumentWritten('users/{uid}/foodLogs/{id}', async event => {
+export const statsOnFoodLog = onDocumentWritten({ document: 'users/{uid}/foodLogs/{id}', retry: true }, async event => {
   const { uid } = event.params;
   const dates = new Set<string>();
   for (const d of [event.data?.before.get('date'), event.data?.after.get('date')] as unknown[]) {
@@ -88,11 +94,11 @@ export const statsOnFoodLog = onDocumentWritten('users/{uid}/foodLogs/{id}', asy
         value: { ...day },
         base: { year: Number(date.slice(0, 4)) },
       });
-    });
+    }, TX);
   }
 });
 
-export const statsOnBodyweight = onDocumentWritten('users/{uid}/bodyweight/{date}', async event => {
+export const statsOnBodyweight = onDocumentWritten({ document: 'users/{uid}/bodyweight/{date}', retry: true }, async event => {
   const { uid, date } = event.params;
   if (!isIsoDate(date)) return;
   const user = userRef(uid);
@@ -105,5 +111,5 @@ export const statsOnBodyweight = onDocumentWritten('users/{uid}/bodyweight/{date
       value: { weight: d.weight as number, unit: d.unit === 'lb' ? 'lb' : 'kg' },
       base: {},
     } : null);
-  });
+  }, TX);
 });
