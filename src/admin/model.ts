@@ -217,7 +217,9 @@ export function buildUpdate(p: AdminProfile, f: EditForm): UpdatePayload | null 
   if (p.role !== 'admin') {
     const expiresAt = expiryFromDateInput(f.until);
     if (expiresAt === null) return 'Pick the last day of access.';
-    if (expiresAt !== p.expiresAt) out.expiresAt = expiresAt;
+    // Compare days, not instants: a free trial ends at its signup time of day, and
+    // re-sending it as midnight would end the trial (adminUpdate clears `trial`).
+    if (p.expiresAt === null || f.until !== dateInputFromExpiry(p.expiresAt)) out.expiresAt = expiresAt;
   }
   if (!sameModules(p.modules, f.modules)) out.modules = { ...f.modules };
   if (f.status !== p.status) out.status = f.status;

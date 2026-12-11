@@ -166,6 +166,14 @@ describe('buildUpdate', () => {
     expect(buildUpdate(p, f)).toEqual({ uid: 'u1', expiresAt: midnight(2027, 7, 1), status: 'disabled' });
   });
 
+  it('a free trial ending mid-day keeps its exact end unless the admin picks another day', () => {
+    // Signed up at 15:20: the trial ends 14 days later at 15:20, not at midnight.
+    const p = profile({ trial: true, expiresAt: new Date(2026, 11, 24, 15, 20).getTime() });
+    expect(buildUpdate(p, editFormFor(p))).toBeNull();
+    expect(buildUpdate(p, { ...editFormFor(p), status: 'disabled' })).toEqual({ uid: 'u1', status: 'disabled' });
+    expect(buildUpdate(p, { ...editFormFor(p), until: '2027-01-31' })).toEqual({ uid: 'u1', expiresAt: midnight(2027, 2, 1) });
+  });
+
   it('includes trainer plan and seats only for trainers', () => {
     const t = profile({ role: 'trainer', planModules: { workout: true, nutrition: true }, seatLimit: 3 });
     const f = { ...editFormFor(t), planModules: { workout: true, nutrition: false }, seatLimit: 4 };
