@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { formatDisplayDate, today } from '../lib/date';
 import type { Modules } from '../access/types';
 import type { AssignedWorkout, CalorieGoalLog, NutritionLog } from '../types';
-import { clientName, useClientDocs, useClientDocsSince, useRecentSessions } from './data';
+import { clientName, useClientDocs, useClientDocsBetween, useClientDocsSince, useRecentSessions } from './data';
 import type { Client } from './data';
 import { accessSummary, addDays, adherence, effectiveModules, weekDates, weekLabel, weekStart } from './model';
 
@@ -72,13 +72,14 @@ function OverviewRow({ client, planModules, start, now, showNutrition, onSelect 
   const modules = effectiveModules(client, planModules);
   const end = addDays(start, 6);
   const todayStr = today();
-  const recent = useRecentSessions(client.uid);
-  const assigned = useClientDocsSince<AssignedWorkout>(client.uid, 'assignedWorkouts', start);
+  const recent = useRecentSessions(client.uid)?.list ?? null;
+  // Only this week's: later weeks may hold many planned workouts.
+  const assigned = useClientDocsBetween<AssignedWorkout>(client.uid, 'assignedWorkouts', start, end);
   const access = accessSummary(client, now);
 
   const week = recent?.filter(s => s.date >= start && s.date <= end) ?? null;
   const last = recent?.[0];
-  const planned = assigned?.filter(a => a.date <= end) ?? null;
+  const planned = assigned.loaded ? assigned.docs : null;
   const doneIds = new Set((week ?? []).map(s => s.assignedId).filter(Boolean));
   const due = planned?.filter(a => a.date <= todayStr) ?? [];
   const missed = due.filter(a => !doneIds.has(a.id) && a.date < todayStr).length;

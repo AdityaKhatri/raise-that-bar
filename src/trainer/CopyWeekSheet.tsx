@@ -4,7 +4,7 @@ import { formatDisplayDate } from '../lib/date';
 import { uid as newId } from '../lib/ids';
 import type { Modules } from '../access/types';
 import type { AssignedWorkout } from '../types';
-import { clientName, useClientDocs, writeAssigned } from './data';
+import { clientName, useClientDocsBetween, writeAssigned } from './data';
 import type { Client } from './data';
 import { addDays, copyWeek, daysBetween, effectiveModules, weekLabel } from './model';
 import type { Notice } from './ClientsView';
@@ -32,8 +32,9 @@ interface Props {
  */
 export function CopyWeekSheet({ request, clients, planModules, trainer, onClose, onNotice }: Props) {
   const source = clients.find(c => c.uid === request.sourceUid);
-  const assigned = useClientDocs<AssignedWorkout>(request.sourceUid, 'assignedWorkouts');
   const [from, setFrom] = useState(request.weekStart);
+  // Only the source week's planned workouts.
+  const assigned = useClientDocsBetween<AssignedWorkout>(request.sourceUid, 'assignedWorkouts', from, addDays(from, 6));
   const [to, setTo] = useState(addDays(request.weekStart, 7));
   const [chosen, setChosen] = useState<Set<string>>(new Set([request.sourceUid]));
 

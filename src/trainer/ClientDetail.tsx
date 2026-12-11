@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react';
 import { ProgressTabs } from '../views/Progress/ProgressView';
 import type { ProgressData } from '../views/Progress/ProgressView';
 import type { Modules } from '../access/types';
-import type {
-  AssignedWorkout, Bodyweight, CalorieGoalLog, Exercise, NutritionLog, PlanDay, ProfileRecord, Session, SessionComment, Workout,
-} from '../types';
+import type { CalorieGoalLog, Exercise, ProfileRecord, SessionComment, Workout } from '../types';
+import { bodyweightFromDocs, daysFromDocs, summariesFromDocs } from '../stats/derive';
+import type { StatsDoc } from '../stats/derive';
 import { clientName, useClientDocs } from './data';
 import type { Client } from './data';
 import { accessSummary, effectiveModules } from './model';
@@ -40,22 +40,18 @@ export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, c
   const [now] = useState(() => Date.now());
   const tab = tabs.some(t => t.id === requested) ? requested : tabs[0].id;
 
-  // The client's data, live. Rules let the current trainer read it all.
-  const sessions = useClientDocs<Session>(client.uid, 'sessions');
-  const assigned = useClientDocs<AssignedWorkout>(client.uid, 'assignedWorkouts');
-  const plan = useClientDocs<PlanDay>(client.uid, 'plan');
+  // The client's data, live (rules let the current trainer read it). Their
+  // history comes from the stats the server keeps (functions/src/stats.ts):
+  // a few docs instead of every session and meal. The Plan and Workouts tabs
+  // query only the month or the page they show.
+  const stats = useClientDocs<StatsDoc>(client.uid, 'stats');
   const workouts = useClientDocs<Workout>(client.uid, 'workouts');
   const customExercises = useClientDocs<Exercise>(client.uid, 'exercises');
-  const bodyweight = useClientDocs<Bodyweight>(client.uid, 'bodyweight');
-  const foodLogs = useClientDocs<NutritionLog>(client.uid, 'foodLogs');
   const targets = useClientDocs<CalorieGoalLog>(client.uid, 'targets');
   const bodyProfile = useClientDocs<ProfileRecord>(client.uid, 'bodyProfile');
   const comments = useClientDocs<SessionComment>(client.uid, 'sessionComments');
 
-  const finished = useMemo(
-    () => sessions.docs.filter(s => s.finishedAt).sort((a, b) => b.date.localeCompare(a.date) || b.startedAt - a.startedAt),
-    [sessions.docs],
-  );
+  const summaries = useMemo(() => summariesFromDocs(stats.docs), [stats.docs]);
 
   // Library exercises from this device, the client's own custom ones from their account.
   const exercises = useMemo(() => {
@@ -65,16 +61,16 @@ export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, c
   }, [library, customExercises.docs]);
 
   const progress: ProgressData = useMemo(() => ({
-    sessions: finished,
+    summaries,
     exercises,
-    bodyweight: bodyweight.docs,
-    nutritionLogs: foodLogs.docs,
+    bodyweight: bodyweightFromDocs(stats.docs),
+    nutritionDays: daysFromDocs(stats.docs),
     calorieGoals: [...targets.docs].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)),
     unit: bodyProfile.docs[0]?.unit ?? 'kg',
-  }), [finished, exercises, bodyweight.docs, foodLogs.docs, targets.docs, bodyProfile.docs]);
+  }), [summaries, exercises, stats.docs, targets.docs, bodyProfile.docs]);
 
   const access = accessSummary(client, now);
-  const loadError = [sessions, assigned, plan].find(r => r.error)?.error;
+  const loadError = [stats, workouts].find(r => r.error)?.error;
 
   return (
     <div className="cl-client">
@@ -105,10 +101,8 @@ export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, c
         {tab === 'plan' && (
           <ClientPlan
             clientUid={client.uid}
-            assigned={assigned.docs}
-            ownPlan={plan.docs}
             ownWorkouts={workouts.docs}
-            sessions={finished}
+            summaries={summaries}
             canPlan={canWrite}
             onPlan={onPlan}
             onCopyWeek={onCopyWeek}
@@ -118,9 +112,6 @@ export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, c
         {tab === 'workouts' && (
           <ClientSessions
             clientUid={client.uid}
-            sessions={finished}
-            loaded={sessions.loaded}
-            assigned={assigned.docs}
             comments={comments.docs}
             trainer={trainer}
             canComment={canWrite && modules.workout}
@@ -129,7 +120,7 @@ export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, c
         )}
         {tab === 'progress' && (
           <div className="cl-progress">
-            <ProgressTabs data={progress} modules={modules} loading={!sessions.loaded} />
+            <ProgressTabs data={progress} modules={modules} loading={!stats.loaded} />
           </div>
         )}
         {tab === 'manage' && (

@@ -73,18 +73,37 @@ export function useClientDocsSince<T>(clientUid: string, coll: string, from: str
   return state?.key === key ? state.docs : null;
 }
 
-/** A client's most recent sessions, for the list (last workout, this week). */
-export function useRecentSessions(clientUid: string): Session[] | null {
-  const [state, setState] = useState<{ uid: string; list: Session[] } | null>(null);
+/** A client's docs dated from `from` to `to` (inclusive, 'YYYY-MM-DD'), live. Tombstones have no date, so none come back. */
+export function useClientDocsBetween<T>(clientUid: string, coll: string, from: string, to: string): { docs: T[]; loaded: boolean; error: string | null } {
+  const key = `${clientUid}/${coll}/${from}/${to}`;
+  const [state, setState] = useState<{ key: string; docs: T[]; error: string | null } | null>(null);
   useEffect(() => onSnapshot(
-    query(collection(db(), 'users', clientUid, 'sessions'), orderBy('date', 'desc'), limit(15)),
+    query(collection(db(), 'users', clientUid, coll), where('date', '>=', from), where('date', '<=', to)),
+    snap => setState({ key, docs: snap.docs.map(d => d.data() as T), error: null }),
+    e => setState({ key, docs: [], error: e.message }),
+  ), [clientUid, coll, from, to, key]);
+  const current = state?.key === key ? state : null;
+  return { docs: current?.docs ?? [], loaded: !!current, error: current?.error ?? null };
+}
+
+/**
+ * A client's most recent finished sessions, newest first: the last `count`
+ * sessions by date (unfinished ones are dropped, so a few less may come back).
+ * `more`: whether older sessions may exist.
+ */
+export function useRecentSessions(clientUid: string, count = 15): { list: Session[]; more: boolean } | null {
+  const key = `${clientUid}/${count}`;
+  const [state, setState] = useState<{ key: string; list: Session[]; more: boolean } | null>(null);
+  useEffect(() => onSnapshot(
+    query(collection(db(), 'users', clientUid, 'sessions'), orderBy('date', 'desc'), limit(count)),
     snap => setState({
-      uid: clientUid,
+      key,
       list: snap.docs.map(d => d.data() as Session).filter(s => s.finishedAt),
+      more: snap.size >= count,
     }),
-    () => setState({ uid: clientUid, list: [] }),
-  ), [clientUid]);
-  return state?.uid === clientUid ? state.list : null;
+    () => setState({ key, list: [], more: false }),
+  ), [clientUid, count, key]);
+  return state?.key === key ? { list: state.list, more: state.more } : null;
 }
 
 // ─── Planning (assignedWorkouts) ─────────────────────────────────────────────

@@ -63,7 +63,7 @@ export function ClientList({
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 function ClientRow({ client, now, selected, onSelect }: { client: Client; now: number; selected: boolean; onSelect: () => void }) {
-  const recent = useRecentSessions(client.uid);
+  const recent = useRecentSessions(client.uid)?.list ?? null;
   const access = accessSummary(client, now);
   const weekAgo = toISODate(new Date(now - WEEK_MS));
   const lastWeek = recent?.filter(s => s.date > weekAgo).length ?? 0;

@@ -1,16 +1,16 @@
 import { useState } from 'react';
 import { formatDisplayDate, today } from '../lib/date';
-import type { AssignedWorkout, PlanDay, Session, Workout } from '../types';
-import { moveAssigned, removeAssigned } from './data';
+import type { AssignedWorkout, PlanDay, Workout } from '../types';
+import type { SessionSummary } from '../stats/derive';
+import { moveAssigned, removeAssigned, useClientDocsBetween } from './data';
 import { monthCells, monthLabel, shiftMonth, weekStart } from './model';
 import type { Notice } from './ClientsView';
 
 interface Props {
   clientUid: string;
-  assigned: AssignedWorkout[];
-  ownPlan: PlanDay[];
   ownWorkouts: Workout[];
-  sessions: Session[];
+  /** Every finished session of the client (from their stats). */
+  summaries: SessionSummary[];
   canPlan: boolean;
   onPlan: (dates: string[]) => void;
   /** Copy the week that starts on this Sunday. */
@@ -21,10 +21,16 @@ interface Props {
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
 /** Month calendar of the trainer's planned workouts, the client's own plan and done sessions. */
-export function ClientPlan({ clientUid, assigned, ownPlan, ownWorkouts, sessions, canPlan, onPlan, onCopyWeek, onNotice }: Props) {
+export function ClientPlan({ clientUid, ownWorkouts, summaries, canPlan, onPlan, onCopyWeek, onNotice }: Props) {
   const now = new Date();
   const [{ year, month }, setMonth] = useState({ year: now.getFullYear(), month: now.getMonth() });
   const [selected, setSelected] = useState<string>(today());
+  const cells = monthCells(year, month);
+  const days = cells.filter((d): d is string => d !== null);
+  // Only the month on screen (and the selected day, which is in it).
+  const assigned = useClientDocsBetween<AssignedWorkout>(clientUid, 'assignedWorkouts', days[0], days[days.length - 1]).docs;
+  const ownPlan = useClientDocsBetween<PlanDay>(clientUid, 'plan', days[0], days[days.length - 1]).docs;
+  const sessions = summaries;
 
   const byDate = <T extends { date: string }>(list: T[]) => {
     const m = new Map<string, T[]>();
@@ -38,7 +44,6 @@ export function ClientPlan({ clientUid, assigned, ownPlan, ownWorkouts, sessions
   const doneAssigned = new Set(sessions.map(s => s.assignedId).filter(Boolean));
 
   const todayStr = today();
-  const cells = monthCells(year, month);
 
   return (
     <div className="cl-plan">
@@ -112,7 +117,7 @@ function DayPanel({ date, clientUid, assigned, own, sessions, doneAssigned, canP
   clientUid: string;
   assigned: AssignedWorkout[];
   own: string[];
-  sessions: Session[];
+  sessions: SessionSummary[];
   doneAssigned: Set<string | null | undefined>;
   canPlan: boolean;
   onPlan: () => void;

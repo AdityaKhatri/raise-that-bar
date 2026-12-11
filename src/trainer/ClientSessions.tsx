@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { formatDisplayDate, formatDuration } from '../lib/date';
-import type { AssignedWorkout, Session, SessionComment } from '../types';
-import { newComment, removeComment, saveComment } from './data';
+import type { Session, SessionComment } from '../types';
+import { newComment, removeComment, saveComment, useRecentSessions } from './data';
 import { exerciseCount, formatSet, sessionVolume } from './model';
 import type { Notice } from './ClientsView';
 
+/** Sessions per page: the list reads only these (live), not the client's whole history. */
+const PAGE = 20;
+
 interface Props {
   clientUid: string;
-  sessions: Session[];
-  loaded: boolean;
-  assigned: AssignedWorkout[];
   comments: SessionComment[];
   trainer: { uid: string; name: string };
   /** Rules: an active trainer, and the client's Workouts module on. */
@@ -18,9 +18,12 @@ interface Props {
 }
 
 /** A client's finished sessions, newest first, with a read-only detail and the trainer's comments. */
-export function ClientSessions({ clientUid, sessions, loaded, assigned, comments, trainer, canComment, onNotice }: Props) {
+export function ClientSessions({ clientUid, comments, trainer, canComment, onNotice }: Props) {
   const [openId, setOpenId] = useState<string | null>(null);
-  const plannedIds = new Set(assigned.map(a => a.id));
+  const [count, setCount] = useState(PAGE);
+  const page = useRecentSessions(clientUid, count);
+  const loaded = page !== null;
+  const sessions = page?.list ?? [];
   const open = sessions.find(s => s.id === openId) ?? null;
   const bySession = new Map<string, SessionComment[]>();
   for (const c of [...comments].sort((a, b) => a.createdAt - b.createdAt)) {
@@ -31,7 +34,7 @@ export function ClientSessions({ clientUid, sessions, loaded, assigned, comments
     return (
       <SessionDetail
         session={open}
-        planned={!!open.assignedId && plannedIds.has(open.assignedId)}
+        planned={!!open.assignedId}
         onBack={() => setOpenId(null)}
       >
         <SessionComments
@@ -65,10 +68,13 @@ export function ClientSessions({ clientUid, sessions, loaded, assigned, comments
               </span>
             </div>
             {count > 0 && <span className="cl-badge cl-badge--note">{count} comment{count === 1 ? '' : 's'}</span>}
-            {s.assignedId && plannedIds.has(s.assignedId) && <span className="cl-badge cl-badge--ok">Your plan</span>}
+            {s.assignedId && <span className="cl-badge cl-badge--ok">Your plan</span>}
           </button>
         );
       })}
+      {page?.more && (
+        <button className="btn ghost btn-sm cl-more" onClick={() => setCount(c => c + PAGE)}>Show older workouts</button>
+      )}
     </div>
   );
 }
