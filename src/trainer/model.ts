@@ -2,7 +2,8 @@
 
 import { getDaysInMonth, getFirstDayOfMonth } from '../lib/date';
 import type { AccessProfile, Modules } from '../access/types';
-import type { Session } from '../types';
+import { kcalStatus } from '../lib/calories';
+import type { AssignedWorkout, CalorieGoalLog, NutritionLog, Session } from '../types';
 
 const DAY = 24 * 60 * 60 * 1000;
 export const EXPIRY_WARNING_DAYS = 14;
@@ -83,4 +84,89 @@ export function formatSet(st: Session['groups'][number]['blocks'][number]['sets'
 
 export function formatDay(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+// ─── Weeks (Sunday first, like the calendars) ────────────────────────────────
+
+/** 'YYYY-MM-DD' shifted by whole days (local calendar days, DST-safe). */
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const next = new Date(y, m - 1, d + days);
+  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
+}
+
+/** The Sunday that starts the week of `date`. */
+export function weekStart(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return addDays(date, -new Date(y, m - 1, d).getDay());
+}
+
+/** The seven dates of the week that starts on `start`. */
+export function weekDates(start: string): string[] {
+  return Array.from({ length: 7 }, (_, i) => addDays(start, i));
+}
+
+/** "7 – 13 Dec 2026" */
+export function weekLabel(start: string): string {
+  const fmt = (s: string, o: Intl.DateTimeFormatOptions) => new Date(`${s}T00:00`).toLocaleDateString(undefined, o);
+  const end = addDays(start, 6);
+  return `${fmt(start, { day: 'numeric', month: 'short' })} – ${fmt(end, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+}
+
+/**
+ * Copies of the trainer's own planned workouts in the source week, moved by
+ * whole weeks: same weekday, new id, stamped as the trainer's now.
+ */
+export function copyWeek(
+  source: AssignedWorkout[],
+  fromStart: string,
+  toStart: string,
+  trainer: { uid: string; name: string },
+  newId: () => string,
+  now: number,
+): AssignedWorkout[] {
+  const days = weekDates(fromStart);
+  const [y1, m1, d1] = fromStart.split('-').map(Number);
+  const [y2, m2, d2] = toStart.split('-').map(Number);
+  const shift = Math.round((new Date(y2, m2 - 1, d2).getTime() - new Date(y1, m1 - 1, d1).getTime()) / DAY);
+  return source
+    .filter(a => a.assignedBy === trainer.uid && days.includes(a.date))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.workout.name.localeCompare(b.workout.name))
+    .map(a => ({ ...a, id: newId(), date: addDays(a.date, shift), assignedBy: trainer.uid, assignedByName: trainer.name, updatedAt: now }));
+}
+
+// ─── Nutrition adherence ─────────────────────────────────────────────────────
+
+export interface Adherence {
+  /** Days with a complete log (some kcal, no meal waiting for an estimate). */
+  logged: number;
+  hit: number;
+  over: number;
+  /** No target set on or before any of the days. */
+  noTarget: boolean;
+}
+
+/** How a client's logged days compare with their target (kcalStatus: ±15%). */
+export function adherence(logs: NutritionLog[], targets: CalorieGoalLog[], dates: string[]): Adherence {
+  const goalOn = (date: string) => targetOn(targets, date)?.targetCalories ?? null;
+  const result: Adherence = { logged: 0, hit: 0, over: 0, noTarget: dates.every(d => goalOn(d) === null) };
+  for (const date of dates) {
+    const day = logs.filter(l => l.date === date);
+    if (day.length === 0 || day.some(l => l.estimateState === 'pending')) continue;
+    const total = day.reduce((n, l) => n + (l.kcal || 0), 0);
+    if (total <= 0) continue;
+    result.logged++;
+    const status = kcalStatus(total, goalOn(date));
+    if (status === 'hit') result.hit++;
+    if (status === 'over') result.over++;
+  }
+  return result;
+}
+
+/** The target in force on `date`, if any. */
+export function targetOn(targets: CalorieGoalLog[], date: string): CalorieGoalLog | null {
+  return [...targets]
+    .filter(t => t.date <= date)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
+    .at(-1) ?? null;
 }
