@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { InviteLink } from '../components/InviteLink/InviteLink';
 import { buildInviteUrl } from '../lib/invite';
-import { adminInvite, adminRevokeInvite, inviteState, useSentInvites } from '../access/invites';
+import { adminInvite, adminRevokeInvite, inviteState, looksLikeEmail, useSentInvites } from '../access/invites';
 import type { CreatedInvite, SentInvite } from '../access/invites';
 import type { Modules } from '../access/types';
 import { addMonthsInput, expiryFromDateInput, formatDate } from './model';
@@ -54,6 +54,7 @@ function CreateInvite({ now }: { now: number }) {
   const [modules, setModules] = useState<Modules>(ALL);
   const [seatLimit, setSeatLimit] = useState(5);
   const [linkDays, setLinkDays] = useState(7);
+  const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedInvite | null>(null);
@@ -62,12 +63,16 @@ function CreateInvite({ now }: { now: number }) {
     const accessExpiresAt = expiryFromDateInput(until);
     if (accessExpiresAt === null) { setError('Pick an access end date.'); return; }
     if (!modules.workout && !modules.nutrition) { setError('Turn on at least one module.'); return; }
+    const emailHint = email.trim();
+    if (emailHint && !looksLikeEmail(emailHint)) { setError('That email address does not look right.'); return; }
+    const hint = emailHint ? { emailHint } : {};
     setBusy(true);
     setError(null);
     try {
       setCreated(await adminInvite(role === 'trainer'
-        ? { role, accessExpiresAt, planModules: modules, seatLimit, linkDays }
-        : { role, accessExpiresAt, modules, linkDays }));
+        ? { role, accessExpiresAt, planModules: modules, seatLimit, linkDays, ...hint }
+        : { role, accessExpiresAt, modules, linkDays, ...hint }));
+      setEmail('');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -118,6 +123,19 @@ function CreateInvite({ now }: { now: number }) {
         <select id="adm-link-days" className="adm-input adm-input--narrow" value={linkDays} onChange={e => setLinkDays(Number(e.target.value))}>
           {[1, 3, 7, 14, 30].map(d => <option key={d} value={d}>{d} day{d === 1 ? '' : 's'}</option>)}
         </select>
+      </div>
+      <div className="adm-field">
+        <label className="adm-label" htmlFor="adm-invite-email">Email (optional)</label>
+        <input
+          id="adm-invite-email"
+          className="adm-input"
+          type="email"
+          placeholder="name@example.com"
+          autoComplete="off"
+          value={email}
+          onChange={e => setEmail(e.target.value)}
+        />
+        <span className="adm-hint">Their Google account email: they also find the invite in the app after signing in.</span>
       </div>
       {error && <div className="gate-error" role="alert">{error}</div>}
       <button className="btn btn-primary" disabled={busy} onClick={submit}>

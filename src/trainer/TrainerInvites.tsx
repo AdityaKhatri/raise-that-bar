@@ -4,7 +4,7 @@ import { firebase } from '../lib/firebase';
 import { buildInviteUrl } from '../lib/invite';
 import { InviteLink } from '../components/InviteLink/InviteLink';
 import { addMonthsInput, dateInputFromExpiry, expiryFromDateInput, todayInput } from '../admin/model';
-import { inviteState, trainerInvite, trainerRevokeInvite, useSentInvites } from '../access/invites';
+import { inviteState, looksLikeEmail, trainerInvite, trainerRevokeInvite, useSentInvites } from '../access/invites';
 import type { CreatedInvite, SentInvite } from '../access/invites';
 import type { AccessProfile, Modules } from '../access/types';
 
@@ -32,6 +32,9 @@ export default function TrainerInvites({ uid, profile, canWrite }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedInvite | null>(null);
+  const [email, setEmail] = useState('');
+  const emailHint = email.trim();
+  const emailBad = emailHint !== '' && !looksLikeEmail(emailHint);
 
   async function create() {
     const accessExpiresAt = expiryFromDateInput(until);
@@ -39,7 +42,12 @@ export default function TrainerInvites({ uid, profile, canWrite }: Props) {
     setBusy(true);
     setError(null);
     try {
-      setCreated(await trainerInvite({ modules, accessExpiresAt: Math.min(accessExpiresAt, ownExpiry) }));
+      setCreated(await trainerInvite({
+        modules,
+        accessExpiresAt: Math.min(accessExpiresAt, ownExpiry),
+        ...(emailHint ? { emailHint } : {}),
+      }));
+      setEmail('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create the invite.');
     } finally {
@@ -86,10 +94,24 @@ export default function TrainerInvites({ uid, profile, canWrite }: Props) {
                 className="profile-input"
               />
             </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+              <span className="profile-field-hint">
+                Client's Google email (optional): they also find the invite in the app after signing in with it
+              </span>
+              <input
+                type="email"
+                value={email}
+                placeholder="name@example.com"
+                autoComplete="off"
+                onChange={e => setEmail(e.target.value)}
+                className="profile-input"
+              />
+            </label>
+            {emailBad && <div className="profile-field-hint">That doesn't look like an email address.</div>}
             <button
               className="btn primary btn-sm"
               onClick={create}
-              disabled={busy || (!modules.workout && !modules.nutrition)}
+              disabled={busy || emailBad || (!modules.workout && !modules.nutrition)}
               style={{ alignSelf: 'flex-start' }}
             >
               {busy ? 'Creating…' : 'Create invite link'}

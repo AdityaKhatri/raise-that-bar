@@ -68,7 +68,7 @@ export const previewInvite = (i: PendingInvite) => call<InvitePreview>('previewI
 export const acceptInvite = (i: PendingInvite) => call<{ role: Role }>('acceptInvite', i);
 export const declineInvite = (i: PendingInvite) => call<{ ok: true }>('declineInvite', i);
 
-export const trainerInvite = (data: { modules: Modules; accessExpiresAt: number; linkDays?: number }) =>
+export const trainerInvite = (data: { modules: Modules; accessExpiresAt: number; linkDays?: number; emailHint?: string }) =>
   call<CreatedInvite>('trainerInvite', data);
 export const trainerRevokeInvite = (inviteId: string) => call<{ ok: true }>('trainerRevokeInvite', { inviteId });
 
@@ -79,7 +79,11 @@ export const adminInvite = (data: {
   planModules?: Modules;
   seatLimit?: number;
   linkDays?: number;
+  emailHint?: string;
 }) => call<CreatedInvite>('adminInvite', data);
+
+/** Loose check before sending; the callable validates for real. */
+export const looksLikeEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 export const adminRevokeInvite = (inviteId: string) => call<{ ok: true }>('adminRevokeInvite', { inviteId });
 
 const ms = (v: unknown): number | undefined =>
