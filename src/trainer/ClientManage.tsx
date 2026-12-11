@@ -1,15 +1,19 @@
 import { useState } from 'react';
 import { addMonthsInput, dateInputFromExpiry, expiryFromDateInput } from '../admin/model';
-import { formatDay } from './model';
+import { today } from '../lib/date';
+import { formatDay, targetOn } from './model';
 import type { Modules } from '../access/types';
-import { clientName, removeClient, updateClient } from './data';
+import type { CalorieGoalLog } from '../types';
+import { clientName, removeClient, setClientTarget, updateClient } from './data';
 import type { Client } from './data';
 import type { Notice } from './ClientsView';
 
 /** Change a client's modules and access end date, or remove them (spec §3, Phase 7a). */
-export function ClientManage({ client, planModules, trainerExpiresAt, canWrite, onNotice, onRemoved }: {
+export function ClientManage({ client, planModules, trainerExpiresAt, canWrite, targets, onNotice, onRemoved }: {
   client: Client;
   planModules: Modules;
+  /** The client's calorie targets; null when nutrition is off for them. */
+  targets: CalorieGoalLog[] | null;
   trainerExpiresAt: number | null;
   canWrite: boolean;
   onNotice: (n: Notice) => void;
@@ -123,6 +127,8 @@ export function ClientManage({ client, planModules, trainerExpiresAt, canWrite, 
         </button>
       </section>
 
+      {targets && <TargetCard client={client} targets={targets} canWrite={canWrite} onNotice={onNotice} />}
+
       <section className="cl-card cl-card--danger">
         <div className="cl-card__title">Remove client</div>
         <p className="cl-item__meta">
@@ -141,5 +147,96 @@ export function ClientManage({ client, planModules, trainerExpiresAt, canWrite, 
         )}
       </section>
     </div>
+  );
+}
+
+/** Set the client's calorie target (trainerSetTargets); after the first one, only the trainer sets targets. */
+function TargetCard({ client, targets, canWrite, onNotice }: {
+  client: Client;
+  targets: CalorieGoalLog[];
+  canWrite: boolean;
+  onNotice: (n: Notice) => void;
+}) {
+  const todayStr = today();
+  const current = targetOn(targets, todayStr);
+  const upcoming = targets.filter(t => t.date > todayStr).sort((a, b) => a.date.localeCompare(b.date));
+  const [from, setFrom] = useState(todayStr);
+  const [kcal, setKcal] = useState(current ? String(current.targetCalories) : '');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const value = Number(kcal);
+  const valid = Number.isInteger(value) && value >= 800 && value <= 10000 && /^\d{4}-\d{2}-\d{2}$/.test(from);
+  const byTrainer = client.targetsSetBy === 'trainer';
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      await setClientTarget({ uid: client.uid, date: from, targetCalories: value, ...(note.trim() ? { note: note.trim() } : {}) });
+      onNotice({ text: `${clientName(client)}'s target is ${value.toLocaleString()} kcal from ${formatDay(new Date(`${from}T12:00`).getTime())}.` });
+      setNote('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="cl-card">
+      <div className="cl-card__title">Calorie target</div>
+      <p className="cl-item__meta">
+        {current
+          ? `Now ${current.targetCalories.toLocaleString()} kcal a day, since ${formatDay(new Date(`${current.date}T12:00`).getTime())}` +
+            ` (set by ${current.setByRole === 'trainer' ? 'you' : 'them'}).`
+          : 'No target set yet.'}
+        {upcoming.map(t => ` From ${formatDay(new Date(`${t.date}T12:00`).getTime())}: ${t.targetCalories.toLocaleString()} kcal.`).join('')}
+      </p>
+      <p className="cl-item__meta">
+        {byTrainer
+          ? 'You set their targets: they see them but cannot change them.'
+          : 'Once you set a target, only you can change it; they keep seeing it in their app.'}
+      </p>
+
+      <div className="cl-row-inline">
+        <div className="cl-field">
+          <label className="cl-label" htmlFor="cl-kcal">kcal a day</label>
+          <input
+            id="cl-kcal"
+            className="input cl-kcal"
+            type="number"
+            inputMode="numeric"
+            min={800}
+            max={10000}
+            step={10}
+            value={kcal}
+            disabled={!canWrite}
+            onChange={e => setKcal(e.target.value)}
+          />
+        </div>
+        <div className="cl-field">
+          <label className="cl-label" htmlFor="cl-from">From</label>
+          <input id="cl-from" className="input cl-date" type="date" value={from} disabled={!canWrite} onChange={e => setFrom(e.target.value)} />
+        </div>
+      </div>
+      <div className="cl-field">
+        <label className="cl-label" htmlFor="cl-target-note">Note (optional)</label>
+        <input
+          id="cl-target-note"
+          className="input"
+          maxLength={300}
+          placeholder="Why this target"
+          value={note}
+          disabled={!canWrite}
+          onChange={e => setNote(e.target.value)}
+        />
+      </div>
+      {kcal !== '' && !valid && <div className="cl-hint cl-hint--error">Enter a whole number between 800 and 10,000.</div>}
+      {error && <div className="cl-hint cl-hint--error">{error}</div>}
+      <button className="btn btn-primary btn-sm" disabled={!canWrite || busy || !valid} onClick={save}>
+        {busy ? 'Saving…' : 'Set target'}
+      </button>
+    </section>
   );
 }

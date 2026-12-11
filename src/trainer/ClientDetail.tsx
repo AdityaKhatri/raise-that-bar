@@ -136,6 +136,7 @@ export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, c
             planModules={planModules}
             trainerExpiresAt={trainerExpiresAt}
             canWrite={canWrite}
+            targets={modules.nutrition ? targets.docs : null}
             onNotice={onNotice}
             onRemoved={onBack}
           />

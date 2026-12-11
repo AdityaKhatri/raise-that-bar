@@ -218,6 +218,10 @@ export interface CalorieGoalLog {
   calculatedMaintenance: number; // TDEE at time of setting
   weightAtTime: number;          // snapshot from bodyweight log
   note: string;
+  /** Account mode: who set it (sync fills in the user's own uid / 'self'). */
+  setBy?: string;
+  setByRole?: 'self' | 'trainer';
+  updatedAt?: number;
 }
 
 // ─── Meta ─────────────────────────────────────────────────────────────────────

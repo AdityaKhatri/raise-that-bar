@@ -264,6 +264,7 @@
 .cl-item__name { font-weight: 700; font-size: 15px; }
 .cl-item__actions { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .cl-date { width: auto; min-width: 150px; }
+.cl-kcal { width: 120px; }
 
 .cl-sessions { display: flex; flex-direction: column; gap: 6px; }
 
