@@ -21,6 +21,7 @@ import { PreferencesProvider } from './context/PreferencesContext';
 import { ModeGate } from './access/ModeGate';
 import './styles/global.css';
 import App from './App';
+import './styles/desktop.css'; // wide-screen layer: after every other stylesheet
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

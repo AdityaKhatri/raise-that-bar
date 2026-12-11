@@ -349,136 +349,139 @@ export function TodayView() {
         />
         <DateNav date={selectedNutritionDate} onChange={setSelectedNutritionDate} />
 
-        {/* Workouts / Movement */}
-        {modules.workout && (() => {
-          const allSessions = Array.from(doneSessions.values());
-          const plannedWorkoutIds = new Set(day?.workouts.map(pw => pw.workoutId) ?? []);
-          const assignedIds = new Set(assignedToday.map(a => a.id));
-          const unplannedSessions = allSessions.filter(s => s.assignedId
-            ? !assignedIds.has(s.assignedId)
-            : !s.workoutId || !plannedWorkoutIds.has(s.workoutId));
-          const hasPlanned = day && day.workouts.length > 0;
-          const hasAnything = hasPlanned || assignedToday.length > 0 || unplannedSessions.length > 0;
+        {/* Workouts | Nutrition: stacked on phones, side by side on wide screens (styles/desktop.css). */}
+        <div className="today-cols">
+          {/* Workouts / Movement */}
+          {modules.workout && (() => {
+            const allSessions = Array.from(doneSessions.values());
+            const plannedWorkoutIds = new Set(day?.workouts.map(pw => pw.workoutId) ?? []);
+            const assignedIds = new Set(assignedToday.map(a => a.id));
+            const unplannedSessions = allSessions.filter(s => s.assignedId
+              ? !assignedIds.has(s.assignedId)
+              : !s.workoutId || !plannedWorkoutIds.has(s.workoutId));
+            const hasPlanned = day && day.workouts.length > 0;
+            const hasAnything = hasPlanned || assignedToday.length > 0 || unplannedSessions.length > 0;
 
-          const pausedSession = paused && session ? session : null;
+            const pausedSession = paused && session ? session : null;
 
-          return (
-            <div className="plan-section">
-              <div className="plan-section-header">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span className="plan-section-label" style={{ marginBottom: 0 }}>Workouts</span>
-                  {(() => {
-                    const totalBurned = allSessions.reduce((sum, s) => sum + (s.estimatedKcal ?? 0), 0);
-                    return totalBurned > 0 ? <span className="nutrition-burned-pill">{`−${totalBurned}`} kcal</span> : null;
-                  })()}
+            return (
+              <div className="plan-section">
+                <div className="plan-section-header">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span className="plan-section-label" style={{ marginBottom: 0 }}>Workouts</span>
+                    {(() => {
+                      const totalBurned = allSessions.reduce((sum, s) => sum + (s.estimatedKcal ?? 0), 0);
+                      return totalBurned > 0 ? <span className="nutrition-burned-pill">{`−${totalBurned}`} kcal</span> : null;
+                    })()}
+                  </div>
+                  {!pausedSession && canWrite && (
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button className="btn outline btn-sm" onClick={() => setShowWorkoutPicker(true)}>
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                          <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+                        </svg>
+                        Workout
+                      </button>
+                      <button className="btn outline btn-sm" onClick={startFreestyle}>
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                          <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+                        </svg>
+                        Freestyle
+                      </button>
+                    </div>
+                  )}
                 </div>
-                {!pausedSession && canWrite && (
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button className="btn outline btn-sm" onClick={() => setShowWorkoutPicker(true)}>
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                        <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+
+                {hasPlanned && day!.workouts.map(pw => {
+                  const doneSession = allSessions.find(s => s.workoutId === pw.workoutId) ?? null;
+                  return (
+                    <PlannedWorkoutCard
+                      key={pw.workoutId}
+                      workoutId={pw.workoutId}
+                      note={pw.note}
+                      doneSession={doneSession}
+                      pausedSession={pausedSession}
+                      onEdit={() => resumeSession(doneSession!)}
+                      onResume={unpauseSession}
+                      onView={w => setViewingWorkout(w)}
+                      onViewSession={s => setViewingSession(s)}
+                    />
+                  );
+                })}
+
+                {assignedToday.map(a => {
+                  const doneSession = allSessions.find(s => s.assignedId === a.id) ?? null;
+                  return (
+                    <AssignedWorkoutCard
+                      key={a.id}
+                      assigned={a}
+                      doneSession={doneSession}
+                      pausedSession={pausedSession}
+                      onEdit={() => resumeSession(doneSession!)}
+                      onResume={unpauseSession}
+                      onView={() => setViewingAssigned(a)}
+                      onViewSession={s => setViewingSession(s)}
+                    />
+                  );
+                })}
+
+                {unplannedSessions.map(s => (
+                  <button
+                    key={s.id}
+                    className="plan-card plan-card--done"
+                    style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
+                    onClick={() => setViewingSession(s)}
+                  >
+                    <div style={{ flex: 1 }}>
+                      <div className="plan-card__name">{s.workoutName}</div>
+                      <div className="plan-card__meta">
+                        {s.groups.reduce((a, g) => a + g.blocks.length, 0)} exercises
+                        {effectiveSessionDuration(s) ? ` · ${formatDuration(effectiveSessionDuration(s)!)}` : ''}
+                      </div>
+                    </div>
+                    <span className="plan-card__done-badge">
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                        <polyline points="20 6 9 17 4 12" />
                       </svg>
-                      Workout
-                    </button>
-                    <button className="btn outline btn-sm" onClick={startFreestyle}>
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                        <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-                      </svg>
-                      Freestyle
-                    </button>
+                      Done
+                    </span>
+                  </button>
+                ))}
+
+                {!hasAnything && (
+                  <div className="plan-empty">
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="plan-empty__icon">
+                      <rect x="3" y="4" width="18" height="18" rx="2" />
+                      <line x1="16" y1="2" x2="16" y2="6" />
+                      <line x1="8" y1="2" x2="8" y2="6" />
+                      <line x1="3" y1="10" x2="21" y2="10" />
+                    </svg>
+                    <span>Nothing planned for this day</span>
                   </div>
                 )}
               </div>
+            );
+          })()}
 
-              {hasPlanned && day!.workouts.map(pw => {
-                const doneSession = allSessions.find(s => s.workoutId === pw.workoutId) ?? null;
-                return (
-                  <PlannedWorkoutCard
-                    key={pw.workoutId}
-                    workoutId={pw.workoutId}
-                    note={pw.note}
-                    doneSession={doneSession}
-                    pausedSession={pausedSession}
-                    onEdit={() => resumeSession(doneSession!)}
-                    onResume={unpauseSession}
-                    onView={w => setViewingWorkout(w)}
-                    onViewSession={s => setViewingSession(s)}
-                  />
-                );
-              })}
-
-              {assignedToday.map(a => {
-                const doneSession = allSessions.find(s => s.assignedId === a.id) ?? null;
-                return (
-                  <AssignedWorkoutCard
-                    key={a.id}
-                    assigned={a}
-                    doneSession={doneSession}
-                    pausedSession={pausedSession}
-                    onEdit={() => resumeSession(doneSession!)}
-                    onResume={unpauseSession}
-                    onView={() => setViewingAssigned(a)}
-                    onViewSession={s => setViewingSession(s)}
-                  />
-                );
-              })}
-
-              {unplannedSessions.map(s => (
-                <button
-                  key={s.id}
-                  className="plan-card plan-card--done"
-                  style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
-                  onClick={() => setViewingSession(s)}
-                >
-                  <div style={{ flex: 1 }}>
-                    <div className="plan-card__name">{s.workoutName}</div>
-                    <div className="plan-card__meta">
-                      {s.groups.reduce((a, g) => a + g.blocks.length, 0)} exercises
-                      {effectiveSessionDuration(s) ? ` · ${formatDuration(effectiveSessionDuration(s)!)}` : ''}
-                    </div>
-                  </div>
-                  <span className="plan-card__done-badge">
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                    Done
-                  </span>
-                </button>
-              ))}
-
-              {!hasAnything && (
-                <div className="plan-empty">
-                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="plan-empty__icon">
-                    <rect x="3" y="4" width="18" height="18" rx="2" />
-                    <line x1="16" y1="2" x2="16" y2="6" />
-                    <line x1="8" y1="2" x2="8" y2="6" />
-                    <line x1="3" y1="10" x2="21" y2="10" />
-                  </svg>
-                  <span>Nothing planned for this day</span>
-                </div>
-              )}
-            </div>
-          );
-        })()}
-
-        {/* Nutrition */}
-        {modules.nutrition && <NutritionSection
-          logs={nutritionLogs}
-          goal={calorieGoal}
-          proteinGoalG={proteinGoalG}
-          pendingTotal={pendingLogs.length}
-          estimatingAll={estimatingAll}
-          estimateSummary={estimateSummary}
-          online={online}
-          onEstimateAll={estimateAllPending}
-          onAdd={() => setShowAddMeal(true)}
-          onEdit={log => setEditingLog(log)}
-          onDelete={async (id) => {
-            await deleteNutritionLog(id);
-            setNutritionLogs(prev => prev.filter(l => l.id !== id));
-            bumpNutrition();
-          }}
-        />}
+          {/* Nutrition */}
+          {modules.nutrition && <NutritionSection
+            logs={nutritionLogs}
+            goal={calorieGoal}
+            proteinGoalG={proteinGoalG}
+            pendingTotal={pendingLogs.length}
+            estimatingAll={estimatingAll}
+            estimateSummary={estimateSummary}
+            online={online}
+            onEstimateAll={estimateAllPending}
+            onAdd={() => setShowAddMeal(true)}
+            onEdit={log => setEditingLog(log)}
+            onDelete={async (id) => {
+              await deleteNutritionLog(id);
+              setNutritionLogs(prev => prev.filter(l => l.id !== id));
+              bumpNutrition();
+            }}
+          />}
+        </div>
       </div>
 
       <WorkoutPickerModal

@@ -300,7 +300,7 @@ export function WorkoutsView() {
       )}
 
       {/* Search */}
-      <div style={{ padding: '12px 20px 0' }}>
+      <div className="workouts-search">
         <SearchBar value={search} onChange={setSearch} placeholder="Search workouts…" />
       </div>
 

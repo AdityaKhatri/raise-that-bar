@@ -387,6 +387,23 @@ a { color: var(--accent); text-decoration: none; }
 .icon-btn:hover { color: var(--fg); border-color: var(--line-2); }
 .icon-btn--active { color: var(--accent); border-color: var(--accent-line); background: var(--accent-tint); }
 
+/* ─── App shell ──────────────────────────────────────────────────────────────── */
+/* Phones: main above the bottom nav. Wide screens: see styles/desktop.css. */
+.shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.shell__main {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sidenav { display: none; }
+
 /* ─── Bottom Nav ─────────────────────────────────────────────────────────────── */
 .botnav {
   display: grid;

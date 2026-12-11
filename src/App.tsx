@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useActiveSession } from './context/ActiveSessionContext';
 import { BottomNav } from './components/BottomNav/BottomNav';
+import { MORE_ITEMS } from './components/BottomNav/navItems';
+import { SideNav } from './components/SideNav/SideNav';
 import { TodayView } from './views/Today/TodayView';
 import { PlanView } from './views/Plan/PlanView';
 import { WorkoutsView } from './views/Workouts/WorkoutsView';
@@ -35,52 +37,6 @@ function ClientsUnavailable() {
 }
 
 // ─── More Sheet ───────────────────────────────────────────────────────────────
-
-const MORE_ITEMS: { id: ViewId; label: string; icon: React.ReactNode }[] = [
-  {
-    id: 'library',
-    label: 'Exercises',
-    icon: (
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M4 6h16M4 10h16M4 14h10" />
-      </svg>
-    ),
-  },
-  {
-    id: 'progress',
-    label: 'Progress',
-    icon: (
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <line x1="18" y1="20" x2="18" y2="10" />
-        <line x1="12" y1="20" x2="12" y2="4" />
-        <line x1="6" y1="20" x2="6" y2="14" />
-        <line x1="3" y1="20" x2="21" y2="20" />
-      </svg>
-    ),
-  },
-  {
-    id: 'analyze',
-    label: 'Analyze',
-    icon: (
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="11" cy="11" r="8" />
-        <line x1="21" y1="21" x2="16.65" y2="16.65" />
-        <line x1="8" y1="11" x2="14" y2="11" />
-        <line x1="11" y1="8" x2="11" y2="14" />
-      </svg>
-    ),
-  },
-  {
-    id: 'profile',
-    label: 'Profile & Settings',
-    icon: (
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="12" cy="8" r="4" />
-        <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />
-      </svg>
-    ),
-  },
-];
 
 function MoreSheet({ onClose, onNavigate }: { onClose: () => void; onNavigate: (v: ViewId) => void }) {
   const modules = useModules();
@@ -134,10 +90,17 @@ function MoreSheet({ onClose, onNavigate }: { onClose: () => void; onNavigate: (
 
 // ─── Conditional Nav ─────────────────────────────────────────────────────────
 
+// A running session takes the whole screen: no navigation until it is paused or finished.
 function ConditionalNav({ current, onChange, onMore }: { current: ViewId; onChange: (v: ViewId) => void; onMore: () => void }) {
   const { session, paused } = useActiveSession();
   if (session && !paused) return null;
   return <BottomNav current={current} onChange={onChange} onMore={onMore} />;
+}
+
+function ConditionalSideNav({ current, onChange }: { current: ViewId; onChange: (v: ViewId) => void }) {
+  const { session, paused } = useActiveSession();
+  if (session && !paused) return null;
+  return <SideNav current={current} onChange={onChange} />;
 }
 
 // ─── Splash screen ────────────────────────────────────────────────────────────
@@ -284,22 +247,28 @@ export function App() {
   return (
     <SyncProvider>
       <ActiveSessionProvider>
-        <main style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-          {view === 'today'    && <TodayView />}
-          {view === 'plan'     && <PlanView />}
-          {view === 'workouts' && <WorkoutsView />}
-          {view === 'library'  && <ExercisesView onOpenEditor={() => setView('editor')} />}
-          {view === 'profile'  && <ProfileView />}
-          {view === 'progress' && <ProgressView onBack={() => setView('today')} />}
-          {view === 'analyze'  && <AnalyzeView onBack={() => setView('today')} />}
-          {view === 'editor'   && <ExerciseEditorView onBack={() => setView('library')} />}
-          {view === 'clients'  && trainer?.profile && (
-            <Suspense fallback={null}>
-              <ClientsView uid={trainer.uid} profile={trainer.profile} canWrite={trainer.canWrite} />
-            </Suspense>
-          )}
-        </main>
-        <ConditionalNav current={navView} onChange={setView} onMore={() => setMoreOpen(true)} />
+        {/* Phones: main above the bottom nav. Wide screens (styles/desktop.css): side nav | main. */}
+        <div className="shell">
+          <ConditionalSideNav current={navView} onChange={setView} />
+          <div className="shell__main">
+            <main style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+              {view === 'today'    && <TodayView />}
+              {view === 'plan'     && <PlanView />}
+              {view === 'workouts' && <WorkoutsView />}
+              {view === 'library'  && <ExercisesView onOpenEditor={() => setView('editor')} />}
+              {view === 'profile'  && <ProfileView />}
+              {view === 'progress' && <ProgressView onBack={() => setView('today')} />}
+              {view === 'analyze'  && <AnalyzeView onBack={() => setView('today')} />}
+              {view === 'editor'   && <ExerciseEditorView onBack={() => setView('library')} />}
+              {view === 'clients'  && trainer?.profile && (
+                <Suspense fallback={null}>
+                  <ClientsView uid={trainer.uid} profile={trainer.profile} canWrite={trainer.canWrite} />
+                </Suspense>
+              )}
+            </main>
+            <ConditionalNav current={navView} onChange={setView} onMore={() => setMoreOpen(true)} />
+          </div>
+        </div>
 
         {/* More sheet */}
         {moreOpen && (
@@ -365,7 +334,7 @@ export function App() {
 
         {/* Import success toast */}
         {importSuccess && (
-          <div style={{
+          <div className="app-toast" style={{
             position: 'fixed',
             bottom: 'calc(80px + env(safe-area-inset-bottom, 0px))',
             left: 16, right: 16,
