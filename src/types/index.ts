@@ -59,6 +59,30 @@ export interface Workout {
   updatedAt: number;
 }
 
+// ─── Trainer-planned workouts (account mode) ──────────────────────────────────
+/** A template block copied for a client; carries the name in case the client lacks the exercise. */
+export interface AssignedBlock extends WorkoutBlock {
+  exerciseName?: string;
+}
+
+/** One workout the trainer planned on one day (assignedWorkouts, spec §2). Written only by the trainer. */
+export interface AssignedWorkout {
+  id: string;                  // 'aw_<random>'
+  date: string;                // "YYYY-MM-DD"
+  workout: {
+    name: string;
+    notes: string;
+    groups: (Omit<WorkoutGroup, 'blocks'> & { blocks: AssignedBlock[] })[];
+  };
+  /** Snapshots of the trainer's custom exercises used by the workout. */
+  exercises: Exercise[];
+  sourceWorkoutId: string | null;
+  note: string;
+  assignedBy: string;          // trainer uid
+  assignedByName: string;
+  updatedAt: number;
+}
+
 // ─── Plan ─────────────────────────────────────────────────────────────────────
 export interface PlanDayWorkout {
   workoutId: string;
@@ -111,6 +135,8 @@ export interface Session {
   groups: SessionGroup[];
   notes: string;
   estimatedKcal?: number | null;
+  /** The trainer-planned workout (AssignedWorkout id) this session was started from. */
+  assignedId?: string | null;
   updatedAt: number;
 }
 

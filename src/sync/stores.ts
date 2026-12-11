@@ -7,7 +7,7 @@ import type { Modules } from '../access/types';
 
 export type SyncedStore =
   | 'sessions' | 'workouts' | 'plan' | 'exercises'
-  | 'bodyweight' | 'profile' | 'nutritionLog' | 'calorieGoalLog';
+  | 'bodyweight' | 'profile' | 'nutritionLog' | 'calorieGoalLog' | 'assignedWorkouts';
 
 type Rec = Record<string, unknown>;
 
@@ -25,6 +25,8 @@ export interface StoreSpec {
   include?: (r: Rec) => boolean;
   /** Fills fields the rules require that older local records may lack. */
   normalize?: (r: Rec, uid: string) => Rec;
+  /** Written by someone else (the trainer): pulled only, never pushed, local writes blocked. */
+  readOnly?: boolean;
 }
 
 const TS_IN_ID = /_(\d{12,})$/;
@@ -33,7 +35,7 @@ export const STORE_SPECS: readonly StoreSpec[] = [
   {
     store: 'sessions', collection: 'sessions', keyPath: 'id', module: 'workout',
     fields: ['id', 'date', 'startedAt', 'finishedAt', 'durationMs', 'workoutId', 'workoutName',
-      'unplanned', 'groups', 'notes', 'estimatedKcal', 'updatedAt'],
+      'unplanned', 'groups', 'notes', 'estimatedKcal', 'assignedId', 'updatedAt'],
   },
   {
     store: 'workouts', collection: 'workouts', keyPath: 'id', module: 'workout',
@@ -82,6 +84,12 @@ export const STORE_SPECS: readonly StoreSpec[] = [
       setByRole: r.setByRole ?? 'self',
       updatedAt: r.updatedAt ?? Number(TS_IN_ID.exec(String(r.id))?.[1] ?? 0),
     }),
+  },
+  {
+    // Workouts the trainer planned for this user; the trainer writes them.
+    store: 'assignedWorkouts', collection: 'assignedWorkouts', keyPath: 'id', module: 'workout',
+    fields: ['id', 'date', 'workout', 'exercises', 'sourceWorkoutId', 'note', 'assignedBy', 'assignedByName', 'updatedAt'],
+    readOnly: true,
   },
 ];
 
@@ -164,6 +172,7 @@ export function writeBlockReason(
   access: { canWrite: boolean; modules: Modules },
 ): string | null {
   if (!spec) return null;
+  if (spec.readOnly) return 'Your trainer plans these workouts; only they can change them.';
   if (!access.canWrite) return 'Your access is read-only, so changes are not saved.';
   if (spec.module && !access.modules[spec.module]) {
     return `The ${spec.module} module is turned off for your account.`;

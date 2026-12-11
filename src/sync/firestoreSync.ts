@@ -20,7 +20,7 @@ import { notifyDataChanged, setChangeListener } from '../db/changes';
 import type { LocalChange } from '../db/changes';
 import { getMeta, setMeta } from '../db/meta';
 import {
-  STORE_SPECS, decide, fromDoc, keyOf, specFor, syncs, toDoc, tombstone, updatedAtOf,
+  STORE_SPECS, decide, fromDoc, isTombstone, keyOf, specFor, syncs, toDoc, tombstone, updatedAtOf,
 } from './stores';
 import type { StoreSpec } from './stores';
 
@@ -149,6 +149,7 @@ export class FirestoreSync {
     if (this.stopped) return;
     const spec = specFor(change.store);
     if (!spec) return;
+    if (spec.readOnly) return;
     for (const r of change.puts) {
       if (syncs(spec, r)) this.push(spec, keyOf(spec, r), toDoc(spec, r, this.uid));
     }
@@ -236,7 +237,14 @@ export class FirestoreSync {
       const remoteIds = new Set(snap.docs.map(d => d.id));
       for (const local of await idbGetAll<Rec>(db, spec.store)) {
         const key = keyOf(spec, local);
-        if (!remoteIds.has(key) && syncs(spec, local)) this.push(spec, key, toDoc(spec, local, this.uid), true);
+        if (remoteIds.has(key) || !syncs(spec, local)) continue;
+        // Pull-only: the server is the truth, so a record it doesn't have goes.
+        if (spec.readOnly) {
+          await idbDeleteQuiet(db, spec.store, key);
+          changed = true;
+        } else {
+          this.push(spec, key, toDoc(spec, local, this.uid), true);
+        }
       }
       this.serverSeen.add(spec.store);
       if (this.serverSeen.size === STORE_SPECS.length) {
@@ -253,6 +261,17 @@ export class FirestoreSync {
     const local = await idbGet<Rec>(db, spec.store, id);
     // Same key as a local record that never syncs (e.g. a library exercise): leave it.
     if (local && !syncs(spec, local)) return false;
+    // Pull-only: take whatever the server has.
+    if (spec.readOnly) {
+      if (isTombstone(remote)) {
+        if (!local) return false;
+        await idbDeleteQuiet(db, spec.store, id);
+        return true;
+      }
+      if (local && updatedAtOf(local) === updatedAtOf(remote)) return false;
+      await idbPutQuiet(db, spec.store, fromDoc(spec, id, remote));
+      return true;
+    }
     switch (decide(local, remote)) {
       case 'pull':
         await idbPutQuiet(db, spec.store, fromDoc(spec, id, remote));

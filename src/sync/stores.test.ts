@@ -110,4 +110,9 @@ describe('writeBlockReason', () => {
     expect(writeBlockReason(spec('sessions'), access)).toBeNull();
     expect(writeBlockReason(spec('bodyweight'), access)).toBeNull();
   });
+  it('always blocks local writes to trainer-planned workouts', () => {
+    expect(spec('assignedWorkouts').readOnly).toBe(true);
+    expect(writeBlockReason(spec('assignedWorkouts'), { canWrite: true, modules: ALL })).toMatch(/trainer/);
+    expect(STORE_SPECS.filter(s => s.readOnly).map(s => s.store)).toEqual(['assignedWorkouts']);
+  });
 });
