@@ -42,6 +42,8 @@ Existing users are anonymous Drive-sync users. We do not know who they are, so t
 | Trainer | `now < expiresAt` | Read-only; dashboard view only; trainees also go read-only |
 | Trainee | `now < min(own expiresAt, trainer expiresAt)` and trainer is active | Read-only |
 
+*Superseded by [ADR 0003](0003-free-trial-and-trainee-grace.md): trainees get the 7-day grace too, and self-signups start a 14-day free trial (no grace) instead of waiting as pending.*
+
 - Module toggles are layered: admin sets `planModules` per trainer; trainer sets `modules` per trainee within that.
 - Trainer seat limit is set per trainer by the admin. Pending invites count toward seats.
 - A trainee has exactly one trainer. If they leave or are removed, their data stays with them and they become a `personal` user with status `pending` until the admin approves.

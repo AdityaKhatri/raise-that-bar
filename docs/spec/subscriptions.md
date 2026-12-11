@@ -28,6 +28,8 @@ type Profile = {
   trainerExpiresAt?: Timestamp;
   trainerPlanModules?: { workout: boolean; nutrition: boolean };
   targetsSetBy?: 'self' | 'trainer';  // 'trainer' once the trainer sets a target; locks trainee edits
+  // personal only
+  trial?: boolean;                    // self-signup on its free trial (ADR 0003): no grace; cleared when access is granted
   // trainer only
   planModules?: { workout: boolean; nutrition: boolean }; // set by admin
   seatLimit?: number;                                     // set by admin
@@ -131,7 +133,9 @@ All use the Admin SDK and validate the caller.
 
 **Any signed-in user**
 - `requestAccess({ legacy: boolean })`: called after first sign-in when there is no invite in the URL. Rejects unless `token.email_verified`.
-  - No profile: create `role: personal`, `status: pending`, `source: legacy-claim | self-signup`.
+  - No profile, self-signup: start the free trial (ADR 0003): `role: personal`, `status: active`, `expiresAt` = now + 14 days (`TRIAL_DAYS`), both modules on, `trial: true`, `source: self-signup`.
+  - No profile, legacy claim: `role: personal`, `status: pending`, `source: legacy-claim` (approved by the admin; migration in Phase 8).
+  - `adminUpdate` setting `expiresAt`, `adminApprove` and `acceptInvite` clear `trial`.
   - Profile already exists: no-op, return it.
 - `previewInvite({ inviteId, token })`: returns inviter name, role, modules and access expiry for the accept screen. Fails if the token hash doesn't match, or the invite is not open or past `linkExpiresAt`.
 - `acceptInvite({ inviteId, token })`: the only way to become a trainer, trainee or invited personal user. In one transaction: verifies the token, re-checks seat limit and trainer status for trainee invites, creates or updates the profile (`status: active`), marks the invite `accepted` with `acceptedBy` and `acceptedEmail`.
@@ -177,18 +181,21 @@ service cloud.firestore {
     }
     function profile(uid) { return get(/databases/$(db)/documents/users/$(uid)).data; }
 
+    // 7-day grace for personal users and trainees (ADR 0003); none for a free trial or trainers.
+    function inGrace(t) { return t is timestamp && request.time < t + duration.value(7, 'd'); }
+
     function trainerOk(p) {
-      return profile(p.trainerId).status == 'active'
-          && request.time < profile(p.trainerId).expiresAt;
+      return profile(p.trainerId).status == 'active' && inGrace(profile(p.trainerId).expiresAt);
     }
 
     // Can the owner of profile p write their own data right now?
     function canWrite(p) {
       return p.status == 'active' && (
         p.role == 'admin' ||
-        (p.role == 'personal' && request.time < p.expiresAt + duration.value(7, 'd')) ||
+        (p.role == 'personal' && p.get('trial', false) == true && request.time < p.expiresAt) ||
+        (p.role == 'personal' && p.get('trial', false) != true && inGrace(p.expiresAt)) ||
         (p.role == 'trainer'  && request.time < p.expiresAt) ||
-        (p.role == 'trainee'  && request.time < p.expiresAt && trainerOk(p))
+        (p.role == 'trainee'  && inGrace(p.expiresAt) && trainerOk(p))
       );
     }
 
@@ -473,6 +480,7 @@ Phases keep their original numbers; they are built in the order listed (reordere
 - **Phase 10.** Desktop layout: the main app uses the width of a laptop or desktop screen (navigation and content laid out for wide screens) instead of a stretched phone layout. Mobile stays as it is. The Clients tab is already responsive (list | detail on wide screens). **Done.** From 1024px a side nav (icon rail, labels from 1280px) replaces the bottom nav and More sheet, and views centre their content at a per-view width, with two columns where they fit (`src/styles/desktop.css`).
 - **Phase 7b.** Trainer client view, write side, rest: `trainerSetTargets`, session comments, copying a week between clients, overview across clients, `leaveTrainer` for trainees, `listMyInvites`. **Done.** Trainers set a client's calorie target from Manage (then only the trainer can change it; the client's Profile shows "Set by <trainer>"), comment on sessions (clients see them on Today and the session page), copy a planned week to another week and other clients from the Plan tab, and see every client's week when no client is picked ("This week" on phones). Trainees can leave their trainer from Profile. Invites take an optional email; the pending screen lists invites sent to the user's email and opens them without the link. Tested on the emulators, not deployed to production yet. Still open from §6a: adjusting dates or sets across selected clients in bulk.
 - **Phase 3b.** Change-only sync and per-user stats (§5, "Change-only sync" and "Per-user stats"), added 2026-12-11 to keep reads and listener costs down. **Done.** Tested on the emulators, not deployed to production yet.
+- **Free trial and trainee grace** (ADR 0003), added 2026-12-11. **Done.** Self-signups start a 14-day trial; the app shows the days left, then read-only with the contact email (`VITE_CONTACT_EMAIL`); the admin view has a Trials tab. Trainees get the 7-day grace. Tested on the emulators, not deployed to production yet.
 - **Phase 2.** Sync adapter refactor: move existing Drive code behind `SyncAdapter`. No behavior change. Moved later: account and legacy installs never sync both ways, so Phase 3 does not need it; it is done together with Phase 8, where Drive data flows into Firestore.
 - **Phase 8.** Legacy claim migration and Drive restore on a new device.
 - **Phase 9.** Later: legacy sunset, 4 Percent Training onto the platform.
@@ -481,9 +489,9 @@ Phases keep their original numbers; they are built in the order listed (reordere
 
 - Legacy sunset date and policy (deferred).
 - One user, two trainers: v1 is strict one-trainer; module-split model under consideration.
-- On a trainer transfer, whether the new trainer sees the full history or only data from the link date.
+- ~~On a trainer transfer, whether the new trainer sees the full history or only data from the link date.~~ Decided (ADR 0003): the full history, for now.
 - End-to-end encryption to hide user data from the operator (deferred).
-- Grace period for trainees (currently none; only personal users have 7 days).
+- ~~Grace period for trainees.~~ Decided (ADR 0003): 7 days, like personal users.
 - Where nutrition logs live in IndexedDB today.
 - Check that the old `/iron-log/` GitHub Pages path still reaches legacy users after the repo rename.
 - TODO: sync the `admin` custom claim from the profile role (ADR 0002, option C). A Cloud Function trigger on `users/{uid}` would set or clear the claim when `role`/`status` change. Until then the claim may disagree with the role and must not be checked anywhere.
