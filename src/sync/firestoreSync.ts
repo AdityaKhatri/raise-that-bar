@@ -302,16 +302,18 @@ export class FirestoreSync {
    * may never reach a change-only listener again (it can be older than the
    * watermark), so settle it here:
    * - Its updatedAt is in the future (another device's clock runs ahead) and
-   *   this device still holds what it sent: ours is the later edit, so stamp
-   *   it just after the server's and send it again.
-   * - Otherwise the server's copy is the later edit: apply it locally.
+   *   this device holds what it sent, or a newer edit of it (the user kept
+   *   typing): ours is the later edit, so stamp the current record just after
+   *   the server's and send it again.
+   * - Otherwise the server's copy is the later edit: apply it locally (reconcile
+   *   leaves a local record newer than it alone; that change is sent on its own).
    */
   private async onServerNewer(spec: StoreSpec, key: string, data: Rec, remote: Rec): Promise<void> {
     if (this.stopped) return;
     const db = await getDb();
     const local = await idbGet<Rec>(db, spec.store, key);
     const remoteAt = updatedAtOf(remote);
-    const stillOurs = data.deleted === true ? !local : !!local && updatedAtOf(local) === updatedAtOf(data);
+    const stillOurs = data.deleted === true ? !local : !!local && updatedAtOf(local) >= updatedAtOf(data);
     if (stillOurs && remoteAt > Date.now()) {
       const at = remoteAt + 1;
       if (data.deleted === true) {
