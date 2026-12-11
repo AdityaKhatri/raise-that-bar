@@ -17,7 +17,8 @@
     "test:emulators": "npm --prefix functions run build && firebase emulators:exec --only auth,firestore,functions --project demo-raise-that-bar 'vitest run --config vitest.emulator.config.ts'",
     "emulators": "npm --prefix functions run build && firebase emulators:start --project demo-raise-that-bar",
     "set-admin": "node scripts/set-admin.ts",
-    "seed:dummy-client": "node scripts/seed-dummy-client.ts"
+    "seed:dummy-client": "node scripts/seed-dummy-client.ts",
+    "seed:emulator": "node scripts/seed-emulator.ts"
   },
   "dependencies": {
     "@types/qrcode": "^1.5.6",
