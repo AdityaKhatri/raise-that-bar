@@ -390,7 +390,9 @@ a { color: var(--accent); text-decoration: none; }
 /* ─── Bottom Nav ─────────────────────────────────────────────────────────────── */
 .botnav {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  /* One equal column per tab: 4 normally, 5 for trainers (Clients), fewer with modules off. */
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   border-top: 1px solid var(--line);
   background: var(--bg);
   padding: 4px 0;
