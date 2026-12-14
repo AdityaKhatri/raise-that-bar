@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  accessSummary, addDays, adherence, copyWeek, effectiveModules, formatSet, formatTarget, monthCells, nutritionDays, sessionVolume, shiftMonth,
+  accessSummary, addDays, adherence, copyWeek, effectiveModules, formatSet, formatTarget, nutritionDaysFromTotals, nutritionDocIds, trainingDocIds, monthCells, nutritionDays, sessionVolume, shiftMonth,
   sortMeals, targetOn, weekDates, weekStart, workoutDays,
 } from './model';
 import type { AssignedWorkout, CalorieGoalLog, NutritionLog, Session } from '../types';
@@ -174,5 +174,32 @@ describe('formatTarget', () => {
     expect(formatTarget(b({ targetSets: 1 }))).toBe('1 set');
     expect(formatTarget(b({ targetDistance: 2500 }))).toBe('2.5 km');
     expect(formatTarget(b({}))).toBe('No targets');
+  });
+});
+
+describe('stats doc ids', () => {
+  it('names every month and year a range touches', () => {
+    expect(trainingDocIds('2026-12-27', '2027-01-02')).toEqual(['training_2026-12', 'training_2027-01']);
+    expect(trainingDocIds('2026-11-01', '2026-12-14')).toEqual(['training_2026-11', 'training_2026-12']);
+    expect(trainingDocIds('2026-12-01', '2026-12-31')).toEqual(['training_2026-12']);
+    expect(nutritionDocIds('2026-12-27', '2027-01-02')).toEqual(['nutrition_2026', 'nutrition_2027']);
+    expect(nutritionDocIds('2026-03-01', '2026-03-07')).toEqual(['nutrition_2026']);
+  });
+});
+
+describe('nutritionDaysFromTotals', () => {
+  const target = (date: string, kcal: number) => ({ id: `cg_${date}`, date, targetCalories: kcal, calculatedMaintenance: 2200, weightAtTime: 70, note: '', updatedAt: 1 });
+  it('matches nutritionDays from the day totals: status, target in force, meal count', () => {
+    const totals = new Map([
+      ['2026-12-13', { kcal: 1700, protein: 90, carbs: 200, meals: 3, pending: 0 }],
+      ['2026-12-14', { kcal: 400, protein: 20, carbs: 50, meals: 2, pending: 1 }],
+    ]);
+    const days = nutritionDaysFromTotals(totals, [target('2026-11-01', 1700)], ['2026-12-12', '2026-12-13', '2026-12-14']);
+    expect(days.map(d => [d.date, d.status, d.kcal, d.mealCount, d.target])).toEqual([
+      ['2026-12-12', 'empty', 0, 0, 1700],
+      ['2026-12-13', 'hit', 1700, 3, 1700],
+      ['2026-12-14', 'pending', 400, 2, 1700],
+    ]);
+    expect(days.every(d => d.meals.length === 0)).toBe(true);
   });
 });

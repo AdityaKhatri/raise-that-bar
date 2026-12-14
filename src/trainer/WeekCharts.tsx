@@ -55,7 +55,7 @@ export function NutritionBars({ days, todayStr, large = false, onDay }: {
             {large && <span className="wk-bars__kcal">{d.status === 'empty' ? '–' : d.kcal.toLocaleString()}</span>}
           </>
         );
-        return onDay && d.meals.length > 0 ? (
+        return onDay && d.mealCount > 0 ? (
           <button key={d.date} type="button" role="listitem" className="wk-bars__col" title={label} aria-label={label} onClick={() => onDay(d.date)}>
             {body}
           </button>

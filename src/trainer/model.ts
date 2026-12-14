@@ -5,6 +5,8 @@ import type { AccessProfile, Modules } from '../access/types';
 import { GRACE_MS } from '../access/computeAccess';
 import { kcalStatus } from '../lib/calories';
 import type { AssignedWorkout, CalorieGoalLog, NutritionLog, Session, WorkoutBlock } from '../types';
+import type { DaySummary } from '../stats/derive';
+import { nutritionDocId, trainingDocId } from '../../functions/src/shared/stats';
 
 const DAY = 24 * 60 * 60 * 1000;
 export const EXPIRY_WARNING_DAYS = 14;
@@ -170,8 +172,10 @@ export type DayStatus =
 
 export interface NutritionDay {
   date: string;
-  /** In eating order (sortMeals). */
+  /** In eating order (sortMeals). Empty when built from the server's day totals. */
   meals: NutritionLog[];
+  /** How many meals were logged (also known from the day totals). */
+  mealCount: number;
   kcal: number;
   protein: number;
   carbs: number;
@@ -201,7 +205,22 @@ export function nutritionDays(logs: NutritionLog[], targets: CalorieGoalLog[], d
     const pending = meals.filter(l => l.estimateState === 'pending').length;
     const target = targetOn(targets, date)?.targetCalories ?? null;
     const status: DayStatus = pending > 0 ? 'pending' : kcal <= 0 ? 'empty' : kcalStatus(kcal, target);
-    return { date, meals, kcal, protein: sum(l => l.protein), carbs: sum(l => l.carbs), pending, target, status };
+    return { date, meals, mealCount: meals.length, kcal, protein: sum(l => l.protein), carbs: sum(l => l.carbs), pending, target, status };
+  });
+}
+
+/**
+ * The same days from the server's day totals (stats docs): one doc per year
+ * instead of every meal of the week, where the meals themselves aren't shown.
+ */
+export function nutritionDaysFromTotals(totals: Map<string, DaySummary>, targets: CalorieGoalLog[], dates: string[]): NutritionDay[] {
+  return dates.map(date => {
+    const t = totals.get(date);
+    const kcal = t?.kcal ?? 0;
+    const pending = t?.pending ?? 0;
+    const target = targetOn(targets, date)?.targetCalories ?? null;
+    const status: DayStatus = pending > 0 ? 'pending' : kcal <= 0 ? 'empty' : kcalStatus(kcal, target);
+    return { date, meals: [], mealCount: t?.meals ?? 0, kcal, protein: t?.protein ?? 0, carbs: t?.carbs ?? 0, pending, target, status };
   });
 }
 
@@ -255,7 +274,10 @@ export interface WorkoutDay {
  * workout counts as done when a finished session in the range started from it
  * (`assignedId`), whichever day that was; it is missed when its day has passed.
  */
-export function workoutDays(sessions: Session[], assigned: AssignedWorkout[], dates: string[], todayStr: string): WorkoutDay[] {
+/** What workoutDays needs of a session: a full one, or a summary from the stats docs (finished by definition). */
+export type SessionDay = Pick<Session, 'date'> & { assignedId?: string | null; finishedAt?: number | null };
+
+export function workoutDays(sessions: SessionDay[], assigned: AssignedWorkout[], dates: string[], todayStr: string): WorkoutDay[] {
   const finished = sessions.filter(s => s.finishedAt && dates.includes(s.date));
   const doneIds = new Set(finished.map(s => s.assignedId).filter(Boolean));
   return dates.map(date => {
@@ -274,4 +296,24 @@ export function targetOn(targets: CalorieGoalLog[], date: string): CalorieGoalLo
     .filter(t => t.date <= date)
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
     .at(-1) ?? null;
+}
+
+// ─── Stats doc ids (functions/src/stats.ts) ─────────────────────────────────
+
+/** Every month from the one `from` is in to the one `to` is in, as training stats doc ids. */
+export function trainingDocIds(from: string, to: string): string[] {
+  const ids: string[] = [];
+  for (let m = from.slice(0, 7); m <= to.slice(0, 7);) {
+    ids.push(trainingDocId(`${m}-01`));
+    const [y, mo] = m.split('-').map(Number);
+    m = mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`;
+  }
+  return ids;
+}
+
+/** Every year from `from` to `to`, as nutrition stats doc ids. */
+export function nutritionDocIds(from: string, to: string): string[] {
+  const ids: string[] = [];
+  for (let y = Number(from.slice(0, 4)); y <= Number(to.slice(0, 4)); y++) ids.push(nutritionDocId(`${y}-01-01`));
+  return ids;
 }
