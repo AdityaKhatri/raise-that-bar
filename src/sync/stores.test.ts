@@ -118,7 +118,7 @@ describe('writeBlockReason', () => {
   it('always blocks local writes to trainer-planned workouts', () => {
     expect(spec('assignedWorkouts').readOnly).toBe(true);
     expect(writeBlockReason(spec('assignedWorkouts'), { canWrite: true, modules: ALL })).toMatch(/trainer/);
-    expect(STORE_SPECS.filter(s => s.readOnly).map(s => s.store)).toEqual(['assignedWorkouts', 'sessionComments', 'stats']);
+    expect(STORE_SPECS.filter(s => s.readOnly).map(s => s.store)).toEqual(['assignedWorkouts', 'sessionComments', 'nutritionComments', 'stats']);
   });
   it('always blocks local writes to trainer comments, with their own message', () => {
     expect(writeBlockReason(spec('sessionComments'), { canWrite: true, modules: ALL })).toMatch(/comments/);
@@ -142,7 +142,7 @@ describe('change-only sync helpers', () => {
 
   it('dated stores pull a window first; small ones are pulled whole', () => {
     const windowed = STORE_SPECS.filter(s => s.window).map(s => s.store).sort();
-    expect(windowed).toEqual(['assignedWorkouts', 'bodyweight', 'nutritionLog', 'plan', 'sessions']);
+    expect(windowed).toEqual(['assignedWorkouts', 'bodyweight', 'nutritionComments', 'nutritionLog', 'plan', 'sessions']);
     for (const s of STORE_SPECS.filter(x => x.window)) expect(s.fields).toContain('date');
   });
 

@@ -89,7 +89,7 @@ export function ExercisesView({ onOpenEditor }: { onOpenEditor?: () => void }) {
                       style={{ justifyContent: 'flex-start', flex: 'none', width: '100%' }}
                       onClick={() => { setShowArchived(s => !s); setMenuOpen(false); }}
                     >
-                      {showArchived ? 'Hide Archived' : 'Show Archived'}
+                      {showArchived ? 'Hide archived' : 'Show archived'}
                     </button>
                   </div>
                 )}

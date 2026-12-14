@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { formatDisplayDate, toISODate } from '../lib/date';
-import { clientName, useRecentSessions } from './data';
+import { clientName, useLastWorkout } from './data';
 import type { Client } from './data';
 import { accessSummary } from './model';
 
@@ -30,7 +30,7 @@ export function ClientList({
           <div className="cl-sub">{clients.length} of {seatLimit} seat{seatLimit === 1 ? '' : 's'} used</div>
         </div>
         <div className="cl-list__actions">
-          {clients.length > 0 && <button className="btn ghost btn-sm cl-ov-open" onClick={onOverview}>This week</button>}
+          {clients.length > 0 && <button className="btn ghost btn-sm" onClick={onOverview}>Dashboard</button>}
           <button className="btn outline btn-sm" onClick={onInvite}>Invite</button>
           {canPlan && clients.length > 0 && (
             <button className="btn btn-primary btn-sm" onClick={onPlan}>Plan workouts</button>
@@ -60,14 +60,11 @@ export function ClientList({
   );
 }
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
 function ClientRow({ client, now, selected, onSelect }: { client: Client; now: number; selected: boolean; onSelect: () => void }) {
-  const recent = useRecentSessions(client.uid)?.list ?? null;
+  const recent = useLastWorkout(client.uid, toISODate(new Date(now)));
   const access = accessSummary(client, now);
-  const weekAgo = toISODate(new Date(now - WEEK_MS));
-  const lastWeek = recent?.filter(s => s.date > weekAgo).length ?? 0;
-  const last = recent?.[0];
+  const lastWeek = recent?.lastWeek ?? 0;
+  const last = recent?.last ? { date: recent.last } : null;
 
   return (
     <button className={`cl-row${selected ? ' is-selected' : ''}`} onClick={onSelect}>

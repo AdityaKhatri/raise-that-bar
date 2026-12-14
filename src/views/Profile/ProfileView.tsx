@@ -134,7 +134,7 @@ export function ProfileView() {
                 />
               </ProfileField>
 
-              <ProfileField label="Date of Birth">
+              <ProfileField label="Date of birth">
                 <input
                   className="profile-input"
                   type="date"
@@ -179,7 +179,7 @@ export function ProfileView() {
                 </div>
               </ProfileField>
 
-              <ProfileField label="Weight Unit" last>
+              <ProfileField label="Weight unit" last>
                 <div className="profile-unit-toggle">
                   {(['kg', 'lb'] as const).map(u => (
                     <button
@@ -200,7 +200,7 @@ export function ProfileView() {
             <div className="profile-section-label">Bodyweight</div>
 
             <div className="profile-card">
-              <ProfileField label="Today's Weight" last>
+              <ProfileField label="Today's weight" last>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                   <input
                     className="profile-input"
@@ -231,7 +231,7 @@ export function ProfileView() {
 
           {/* ── Calorie Goal ── */}
           {modules.nutrition && <section className="profile-section">
-            <div className="profile-section-label">Calorie Goal</div>
+            <div className="profile-section-label">Calorie goal</div>
 
             {targetsByTrainer ? (
               <TrainerGoal goal={activeGoal} trainerName={accountProfile?.trainerName} />
@@ -247,7 +247,7 @@ export function ProfileView() {
               <>
                 {/* Activity level picker — always shown once biometrics are filled */}
                 <div className="profile-card cal-card">
-                  <div className="cal-card-label">Activity Level</div>
+                  <div className="cal-card-label">Activity level</div>
                   <div className="cal-activity-list">
                     {ACTIVITY_LEVELS.map(lvl => (
                       <button
@@ -318,7 +318,7 @@ export function ProfileView() {
                         disabled={!customKcal || isNaN(Number(customKcal))}
                         onClick={() => { applyGoal(Math.round(Number(customKcal))); setCustomKcal(''); }}
                       >
-                        Set Goal
+                        Set goal
                       </button>
                     </div>
 
@@ -445,7 +445,7 @@ function SettingsSection() {
     if (!wipePending) { setWipePending(true); return; }
     try {
       const stores = ['exercises', 'workouts', 'plan', 'sessions', 'bodyweight', 'meta',
-        'profile', 'nutritionLog', 'calorieGoalLog', 'assignedWorkouts', 'sessionComments', 'stats'];
+        'profile', 'nutritionLog', 'calorieGoalLog', 'assignedWorkouts', 'sessionComments', 'nutritionComments', 'stats'];
       const db = await getDb();
       await Promise.all(stores.map(store =>
         new Promise<void>((resolve, reject) => {
@@ -476,7 +476,7 @@ function SettingsSection() {
                 <div className="profile-field">
                   <span className="profile-field-label">Account</span>
                   <div className="profile-field-value" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
-                    <span style={{ fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--fg)' }}>{account.email}</span>
+                    <span style={{ fontFamily: 'var(--body)', fontSize: 12, color: 'var(--fg)' }}>{account.email}</span>
                     <span className="profile-field-hint">Last sync: {formatLastSync(lastSync)}</span>
                   </div>
                 </div>
@@ -488,7 +488,7 @@ function SettingsSection() {
                 )}
                 <div className="profile-field last" style={{ gap: 8, justifyContent: 'flex-end' }}>
                   <button className="btn outline btn-sm" onClick={syncNow} disabled={syncing}>
-                    {syncing ? 'Syncing…' : 'Sync Now'}
+                    {syncing ? 'Syncing…' : 'Sync now'}
                   </button>
                   <button className="btn ghost btn-sm" onClick={disconnect} style={{ color: 'var(--fg-mute)' }}>
                     Disconnect
@@ -498,7 +498,7 @@ function SettingsSection() {
             ) : (
               <div className="profile-field last">
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--fg)', marginBottom: 4 }}>Google Drive</div>
+                  <div style={{ fontFamily: 'var(--body)', fontSize: 12, color: 'var(--fg)', marginBottom: 4 }}>Google Drive</div>
                   <div className="profile-field-hint">Back up your data across devices</div>
                 </div>
                 <button className="btn primary btn-sm" onClick={connect} disabled={syncing}>
@@ -538,7 +538,7 @@ function SettingsSection() {
           </div>
         </div>
         <div className="profile-field last">
-          <span className="profile-field-label">Wipe All Data</span>
+          <span className="profile-field-label">Wipe all data</span>
           <div className="profile-field-value">
             <button
               className={`btn btn-sm${wipePending ? ' primary' : ' ghost'}`}
@@ -625,7 +625,7 @@ function AccountSettings({ email, unsynced, profile }: { email: string | null; u
         <div className="profile-field">
           <span className="profile-field-label">Signed in</span>
           <div className="profile-field-value" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
-            <span style={{ fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--fg)' }}>{email}</span>
+            <span style={{ fontFamily: 'var(--body)', fontSize: 12, color: 'var(--fg)' }}>{email}</span>
             <span className="profile-field-hint">
               {unsynced > 0 ? `${unsynced} change${unsynced === 1 ? '' : 's'} not synced` : 'Synced with your account'}
             </span>
@@ -722,7 +722,7 @@ function TrainerGoal({ goal, trainerName }: { goal: CalorieGoalLog | null; train
     <div className="profile-card">
       <div className="profile-field">
         <span className="profile-field-label">Daily target</span>
-        <span style={{ fontFamily: 'var(--mono)', fontSize: 14, color: 'var(--fg)' }}>
+        <span style={{ fontFamily: 'var(--body)', fontSize: 14, color: 'var(--fg)' }}>
           {goal ? `${goal.targetCalories.toLocaleString()} kcal` : 'Not set yet'}
         </span>
       </div>

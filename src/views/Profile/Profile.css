@@ -14,11 +14,9 @@
 }
 
 .profile-saved-badge {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--grp-cardio);
 }
 
@@ -34,11 +32,9 @@
 }
 
 .profile-section-label {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   color: var(--fg-mute);
   margin-bottom: 10px;
 }
@@ -66,9 +62,8 @@
 }
 
 .profile-field-label {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 13px;
-  letter-spacing: 0.06em;
   color: var(--fg-dim);
   flex-shrink: 0;
 }
@@ -85,7 +80,7 @@
   border: 1px solid var(--line);
   border-radius: 3px;
   color: var(--fg);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 15px;
   padding: 8px 10px;
   outline: none;
@@ -97,17 +92,15 @@
 .profile-input[style*="80px"] { width: 80px; }
 
 .profile-field-unit {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   color: var(--fg-mute);
-  letter-spacing: 0.08em;
 }
 
 .profile-field-hint {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   color: var(--fg-mute);
-  letter-spacing: 0.06em;
 }
 
 /* Weight unit toggle */
@@ -119,10 +112,9 @@
 }
 
 .profile-unit-btn {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.1em;
   padding: 5px 14px;
   background: transparent;
   border: none;
@@ -153,14 +145,13 @@
 .profile-bw-row.today { background: rgba(255,90,31,0.06); }
 
 .profile-bw-date {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
-  letter-spacing: 0.08em;
   color: var(--fg-mute);
 }
 
 .profile-bw-value {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 16px;
   font-weight: 600;
   color: var(--fg);
@@ -168,10 +159,8 @@
 
 /* ── Charts ── */
 .profile-chart-label {
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 11px;
   color: var(--fg-mute);
   margin-bottom: 8px;
 }
@@ -185,11 +174,9 @@
 
 /* ── Settings ── */
 .profile-settings-group-label {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: var(--fg-mute);
   margin-bottom: 8px;
   margin-top: 4px;
@@ -269,11 +256,9 @@
 }
 
 .cal-card-label {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--fg-mute);
   padding: 14px 16px 10px;
   border-bottom: 1px solid var(--line);
@@ -307,10 +292,9 @@
 }
 
 .cal-activity-label {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
   color: var(--fg);
   flex-shrink: 0;
   min-width: 120px;
@@ -339,11 +323,10 @@
 }
 
 .cal-tdee-val {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 22px;
   font-weight: 700;
   color: var(--fg-dim);
-  letter-spacing: -0.02em;
 }
 
 .cal-tdee-val--main {
@@ -352,10 +335,8 @@
 }
 
 .cal-tdee-lbl {
-  font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 11px;
   color: var(--fg-mute);
 }
 
@@ -387,10 +368,9 @@
 }
 
 .cal-qs-delta {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.02em;
 }
 
 .cal-qs-sub {
@@ -420,7 +400,7 @@
   align-items: center;
   gap: 6px;
   padding: 12px 16px;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   color: var(--fg-dim);
 }
@@ -432,10 +412,9 @@
   transform: translateX(-50%);
   background: var(--accent);
   color: #fff;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.06em;
   padding: 10px 20px;
   border-radius: 20px;
   white-space: nowrap;

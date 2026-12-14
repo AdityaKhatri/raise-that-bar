@@ -71,11 +71,9 @@
     border-radius: 8px;
     background: transparent;
     color: var(--fg-mute);
-    font-family: var(--mono);
-    font-size: 9.5px;
+    font-family: var(--body);
+    font-size: 10.5px;
     line-height: 1.3;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
     text-align: center;
     cursor: pointer;
   }
@@ -139,6 +137,7 @@
   }
   :root .plan-day-page__body,
   :root .workouts-search,
+  :root .workouts-tags,
   :root .exercises-search-row,
   :root .exercises-filters,
   :root .session-header,
@@ -225,6 +224,11 @@
   /* Toasts: no bottom nav to clear. */
   :root .toast-container { bottom: 24px; }
   :root .cl-notice { bottom: 24px; }
+  :root .workouts-notice { bottom: 24px; left: auto; right: 24px; min-width: 320px; }
+  :root .workouts-bulkbar {
+    padding-left: calc(20px + max(0px, (100% - var(--page-max, 100%)) / 2));
+    padding-right: calc(20px + max(0px, (100% - var(--page-max, 100%)) / 2));
+  }
   :root .app-toast {
     left: 50% !important;
     right: auto !important;
@@ -243,8 +247,7 @@
     flex-direction: row;
     gap: 12px;
     padding: 10px 12px;
-    font-size: 11px;
-    letter-spacing: 0.12em;
+    font-size: 13px;
     text-align: left;
   }
   :root .sidenav__item.active::before { left: -12px; }

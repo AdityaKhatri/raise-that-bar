@@ -7,7 +7,7 @@ import type { Modules } from '../access/types';
 
 export type SyncedStore =
   | 'sessions' | 'workouts' | 'plan' | 'exercises'
-  | 'bodyweight' | 'profile' | 'nutritionLog' | 'calorieGoalLog' | 'assignedWorkouts' | 'sessionComments' | 'stats';
+  | 'bodyweight' | 'profile' | 'nutritionLog' | 'calorieGoalLog' | 'assignedWorkouts' | 'sessionComments' | 'nutritionComments' | 'stats';
 
 type Rec = Record<string, unknown>;
 
@@ -58,7 +58,7 @@ export const STORE_SPECS: readonly StoreSpec[] = [
   },
   {
     store: 'workouts', collection: 'workouts', keyPath: 'id', module: 'workout',
-    fields: ['id', 'name', 'notes', 'groups', 'archived', 'updatedAt'],
+    fields: ['id', 'name', 'notes', 'groups', 'archived', 'tags', 'updatedAt'],
   },
   {
     store: 'plan', collection: 'plan', keyPath: 'date', module: 'workout',
@@ -124,6 +124,15 @@ export const STORE_SPECS: readonly StoreSpec[] = [
     fields: ['id', 'sessionId', 'text', 'authorId', 'authorName', 'createdAt', 'updatedAt'],
     readOnly: true,
     readOnlyReason: 'Only your trainer writes comments on your sessions.',
+  },
+  {
+    // The trainer's comments on days of this user's eating; the trainer writes them.
+    // Dated: a new device pulls the recent window, older days come with their meals.
+    store: 'nutritionComments', collection: 'nutritionComments', keyPath: 'id', module: 'nutrition',
+    fields: ['id', 'date', 'text', 'authorId', 'authorName', 'createdAt', 'updatedAt'],
+    window: {},
+    readOnly: true,
+    readOnlyReason: 'Only your trainer writes comments on your food.',
   },
   {
     // Stats the server keeps from sessions, food logs and bodyweight

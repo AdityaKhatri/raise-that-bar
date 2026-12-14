@@ -1,26 +1,35 @@
 import { useState } from 'react';
 import { formatDisplayDate, today } from '../lib/date';
 import type { Modules } from '../access/types';
-import type { AssignedWorkout, CalorieGoalLog, NutritionLog } from '../types';
-import { clientName, useClientDocs, useClientDocsBetween, useClientDocsSince, useRecentSessions } from './data';
+import type { AssignedWorkout } from '../types';
+import { clientName, useClientDocsBetween, useClientStats, useClientTargets, useLastWorkout } from './data';
+import { daysFromDocs, summariesFromDocs } from '../stats/derive';
 import type { Client } from './data';
-import { accessSummary, addDays, adherence, effectiveModules, weekDates, weekLabel, weekStart } from './model';
+import {
+  accessSummary, addDays, adherenceOf, effectiveModules, nutritionDaysFromTotals, nutritionDocIds, trainingDocIds, weekDates, weekLabel, weekStart, workoutDays,
+} from './model';
+import { NutritionBars, WeekNav, WorkoutStrip } from './WeekCharts';
+import type { ClientFocus } from './ClientDetail';
 
 interface Props {
   clients: Client[];
   planModules: Modules;
-  onSelect: (uid: string) => void;
+  onOpen: (uid: string, focus?: ClientFocus) => void;
   /** Phones only: back to the list. */
   onBack: () => void;
 }
 
 /**
- * All clients at a glance for this week (Sunday to Saturday): who trained,
- * how much of the trainer's plan is done, days on calorie target, access end.
+ * The trainer's dashboard (spec §6a): every client's week (Sunday to
+ * Saturday) at a glance: workouts per day against the trainer's plan, calories
+ * per day against the target, last workout and access end. Each row reads
+ * only the week shown.
  */
-export function ClientsOverview({ clients, planModules, onSelect, onBack }: Props) {
+export function ClientsOverview({ clients, planModules, onOpen, onBack }: Props) {
   const [now] = useState(() => Date.now());
-  const start = weekStart(today());
+  const todayStr = today();
+  const thisWeek = weekStart(todayStr);
+  const [start, setStart] = useState(thisWeek);
   const nutrition = planModules.nutrition;
 
   return (
@@ -32,101 +41,144 @@ export function ClientsOverview({ clients, planModules, onSelect, onBack }: Prop
           </svg>
         </button>
         <div className="cl-client__who">
-          <span className="cl-client__name">This week</span>
-          <span className="cl-client__email">{weekLabel(start)}</span>
+          <span className="cl-client__name">Dashboard</span>
+          <span className="cl-client__email">{start === thisWeek ? 'This week' : 'Week'} · {weekLabel(start)}</span>
         </div>
+        <WeekNav start={start} thisWeek={thisWeek} onChange={setStart} />
       </div>
 
       {clients.length === 0 ? (
-        <div className="cl-placeholder">Your clients' week shows here once someone accepts an invite.</div>
+        <div className="cl-placeholder">Your clients' weeks show here once someone accepts an invite.</div>
       ) : (
-        <div className="cl-ov__table" role="table" aria-label="Clients this week">
+        <div className={`cl-ov__table${nutrition ? '' : ' cl-ov__table--no-nutrition'}`} role="table" aria-label={`Clients, week of ${weekLabel(start)}`}>
           <div className="cl-ov__row cl-ov__row--head" role="row">
             <span role="columnheader">Client</span>
             <span role="columnheader">Workouts</span>
-            <span role="columnheader">Your plan</span>
-            {nutrition && <span role="columnheader">On target</span>}
+            {nutrition && <span role="columnheader">Calories</span>}
             <span role="columnheader">Access</span>
           </div>
           {clients.map(c => (
-            <OverviewRow key={c.uid} client={c} planModules={planModules} start={start} now={now} showNutrition={nutrition} onSelect={() => onSelect(c.uid)} />
+            <OverviewRow
+              key={c.uid}
+              client={c}
+              planModules={planModules}
+              start={start}
+              todayStr={todayStr}
+              now={now}
+              showNutrition={nutrition}
+              onOpen={focus => onOpen(c.uid, focus)}
+            />
           ))}
         </div>
       )}
       <p className="cl-item__meta cl-ov__foot">
-        On target: days logged within 15% of the calorie target, out of the days logged in full (days with meals
-        waiting for an estimate are left out).
+        Workouts: a filled day was trained; a ring is a workout you planned that is still to come, × one that was missed.
+        {nutrition && ' Calories: each bar is a day’s intake, the tick its target; on target is within 15%. The counts and average cover finished days logged in full: today, and days with meals waiting for an AI estimate (striped), are left out.'}
       </p>
     </div>
   );
 }
 
-function OverviewRow({ client, planModules, start, now, showNutrition, onSelect }: {
+function OverviewRow({ client, planModules, start, todayStr, now, showNutrition, onOpen }: {
   client: Client;
   planModules: Modules;
   start: string;
+  todayStr: string;
   now: number;
   showNutrition: boolean;
-  onSelect: () => void;
+  onOpen: (focus?: ClientFocus) => void;
 }) {
   const modules = effectiveModules(client, planModules);
-  const end = addDays(start, 6);
-  const todayStr = today();
-  const recent = useRecentSessions(client.uid)?.list ?? null;
-  // Only this week's: later weeks may hold many planned workouts.
-  const assigned = useClientDocsBetween<AssignedWorkout>(client.uid, 'assignedWorkouts', start, end);
+  const recent = useLastWorkout(client.uid, todayStr);
   const access = accessSummary(client, now);
-
-  const week = recent?.filter(s => s.date >= start && s.date <= end) ?? null;
-  const last = recent?.[0];
-  const planned = assigned.loaded ? assigned.docs : null;
-  const doneIds = new Set((week ?? []).map(s => s.assignedId).filter(Boolean));
-  const due = planned?.filter(a => a.date <= todayStr) ?? [];
-  const missed = due.filter(a => !doneIds.has(a.id) && a.date < todayStr).length;
+  const last = recent?.last ? { date: recent.last } : null;
 
   return (
-    <button className="cl-ov__row" role="row" onClick={onSelect}>
-      <span className="cl-ov__name" role="cell">
+    <div className="cl-ov__row" role="row">
+      <button className="cl-ov__name" role="cell" onClick={() => onOpen()}>
         <span className="cl-row__name">{clientName(client)}</span>
         <span className="cl-row__meta">{recent === null ? '…' : last ? `Last workout ${formatDisplayDate(last.date)}` : 'No workouts yet'}</span>
-      </span>
-      <span role="cell" data-label="Workouts">
-        {!modules.workout ? <span className="cl-row__meta">Off</span> : week === null ? '…' : (
-          <span className={week.length === 0 ? 'cl-ov__warn' : ''}>{week.length}</span>
-        )}
-      </span>
-      <span role="cell" data-label="Your plan">
-        {!modules.workout ? <span className="cl-row__meta">Off</span> : planned === null ? '…' : planned.length === 0 ? (
-          <span className="cl-row__meta">Nothing planned</span>
-        ) : (
-          <>
-            {planned.filter(a => doneIds.has(a.id)).length} of {planned.length} done
-            {missed > 0 && <span className="cl-ov__warn"> · {missed} missed</span>}
-          </>
-        )}
-      </span>
-      {showNutrition && (
-        <span role="cell" data-label="On target">
-          {modules.nutrition ? <NutritionCell uid={client.uid} start={start} /> : <span className="cl-row__meta">Off</span>}
-        </span>
+      </button>
+      {modules.workout ? (
+        <WorkoutCell uid={client.uid} start={start} todayStr={todayStr} onOpen={() => onOpen({ tab: 'workouts' })} />
+      ) : (
+        <span className="cl-ov__cell" role="cell" data-label="Workouts"><span className="cl-row__meta">Off</span></span>
       )}
-      <span role="cell" data-label="Access">
-        <span className={`cl-badge cl-badge--${access.tone}`}>{access.short}</span>
+      {showNutrition && (modules.nutrition ? (
+        <NutritionCell uid={client.uid} start={start} todayStr={todayStr} onOpen={() => onOpen({ tab: 'nutrition', week: start })} />
+      ) : (
+        <span className="cl-ov__cell" role="cell" data-label="Calories"><span className="cl-row__meta">Off</span></span>
+      ))}
+      <span className="cl-ov__cell cl-ov__access" role="cell" data-label="Access">
+        <span className={`cl-badge cl-badge--${access.tone}`} title={access.long}>{access.short}</span>
       </span>
+    </div>
+  );
+}
+
+function WorkoutCell({ uid, start, todayStr, onOpen }: { uid: string; start: string; todayStr: string; onOpen: () => void }) {
+  const end = addDays(start, 6);
+  // Done workouts from the month's stats doc (shared with the row's last workout), not the sessions themselves.
+  const stats = useClientStats(uid, trainingDocIds(start, end));
+  const assigned = useClientDocsBetween<AssignedWorkout>(uid, 'assignedWorkouts', start, end);
+  const loaded = stats.loaded && assigned.loaded;
+  // Stats hold finished sessions only.
+  const finished = summariesFromDocs(stats.docs).map(x => ({ date: x.date, assignedId: x.assignedId, finishedAt: x.startedAt + x.durationMs || 1 }));
+  const days = workoutDays(finished, assigned.docs, weekDates(start), todayStr);
+  const done = days.reduce((n, d) => n + d.sessions, 0);
+  const planned = days.reduce((n, d) => n + d.planned, 0);
+  const planDone = days.reduce((n, d) => n + d.done, 0);
+  const missed = days.reduce((n, d) => n + d.missed, 0);
+  const over = addDays(start, 6) < todayStr;
+
+  return (
+    <button className="cl-ov__cell" role="cell" data-label="Workouts" onClick={onOpen} title="Open workouts">
+      {!loaded ? <span className="cl-row__meta">…</span> : (
+        <>
+          <WorkoutStrip days={days} todayStr={todayStr} />
+          <span className="cl-ov__sum">
+            <span className={done === 0 && over ? 'cl-ov__warn' : ''}>{done} workout{done === 1 ? '' : 's'}</span>
+            {planned > 0 && <> · {planDone} of {planned} planned</>}
+            {missed > 0 && <span className="cl-ov__warn"> · {missed} missed</span>}
+          </span>
+        </>
+      )}
     </button>
   );
 }
 
-function NutritionCell({ uid, start }: { uid: string; start: string }) {
-  const logs = useClientDocsSince<NutritionLog>(uid, 'foodLogs', start);
-  const targets = useClientDocs<CalorieGoalLog>(uid, 'targets');
-  if (logs === null || !targets.loaded) return <>…</>;
-  const a = adherence(logs, targets.docs, weekDates(start).filter(d => d <= today()));
-  if (a.noTarget) return <span className="cl-ov__warn">No target</span>;
-  if (a.logged === 0) return <span className="cl-row__meta">Nothing logged</span>;
+function NutritionCell({ uid, start, todayStr, onOpen }: { uid: string; start: string; todayStr: string; onOpen: () => void }) {
+  // Day totals from the year's stats doc (one read, not every meal), and only the targets in force.
+  const end = addDays(start, 6);
+  const stats = useClientStats(uid, nutritionDocIds(start, end));
+  const targets = useClientTargets(uid, start, end);
+  const days = nutritionDaysFromTotals(daysFromDocs(stats.docs), targets.docs, weekDates(start));
+  // Counts cover finished days: today is still going.
+  const a = adherenceOf(days.filter(d => d.date < todayStr));
+  const waiting = days.filter(d => d.status === 'pending').length;
+  const todayLogged = days.some(d => d.date === todayStr && d.mealCount > 0);
+
   return (
-    <span className={a.hit < a.logged / 2 ? 'cl-ov__warn' : ''}>
-      {a.hit} of {a.logged} days{a.over > 0 ? ` · ${a.over} over` : ''}
-    </span>
+    <button className="cl-ov__cell" role="cell" data-label="Calories" onClick={onOpen} title="Open the food log">
+      {!stats.loaded || !targets.loaded ? <span className="cl-row__meta">…</span> : (
+        <>
+          <NutritionBars days={days} todayStr={todayStr} />
+          <span className="cl-ov__sum">
+            {a.noTarget ? <span className="cl-ov__warn">No target</span>
+              : a.logged > 0 && (
+                <span className={a.hit < a.logged / 2 ? 'cl-ov__warn' : ''}>{a.hit} of {a.logged} day{a.logged === 1 ? '' : 's'} on target</span>
+              )}
+            {a.avgKcal != null && <> · avg {a.avgKcal.toLocaleString()} kcal</>}
+            {a.logged === 0 && (
+              <span className={a.noTarget ? '' : waiting || todayLogged || start >= todayStr ? 'cl-row__meta' : 'cl-ov__warn'}>
+                {a.noTarget ? ' · ' : ''}
+                {waiting > 0 ? `${waiting} day${waiting === 1 ? '' : 's'} waiting for estimates` : todayLogged ? 'Logging today' : 'Nothing logged'}
+              </span>
+            )}
+            {a.logged > 0 && waiting > 0 && <span className="cl-row__meta"> · {waiting} waiting</span>}
+          </span>
+        </>
+      )}
+    </button>
   );
 }

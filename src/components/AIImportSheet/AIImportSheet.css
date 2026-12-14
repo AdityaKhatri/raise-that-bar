@@ -28,11 +28,9 @@
 }
 
 .ai-sheet__label {
-  font-family: var(--mono);
-  font-size: 9px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   color: var(--accent);
   margin-bottom: 8px;
 }
@@ -44,9 +42,8 @@
 }
 
 .ai-step {
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.06em;
+  font-family: var(--body);
+  font-size: 11px;
   color: var(--fg-mute);
   transition: color 150ms ease;
 }
@@ -90,7 +87,7 @@
 }
 
 .ai-prompt-text {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10px;
   line-height: 1.6;
   color: var(--fg-dim);
@@ -107,7 +104,7 @@
   border: 1px solid var(--line);
   border-radius: 6px;
   color: var(--fg);
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 12px;
   line-height: 1.6;
   padding: 10px 12px;
@@ -126,7 +123,7 @@
   border: 1px solid rgba(229, 62, 62, 0.3);
   border-radius: 4px;
   padding: 10px 12px;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   color: #fc8181;
 }
@@ -184,10 +181,9 @@
 }
 
 .ai-days-label {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.08em;
   color: var(--fg-mute);
   flex-shrink: 0;
 }
@@ -204,7 +200,7 @@
   border: 1px solid var(--line);
   background: var(--surface-2);
   color: var(--fg-dim);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -225,11 +221,9 @@
 }
 
 .ai-plan-badge {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   background: var(--accent);
   color: #0a0a0c;
   border-radius: 3px;
@@ -237,8 +231,8 @@
 }
 
 .ai-plan-missing {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   color: var(--fg-mute);
 }
 
@@ -267,10 +261,9 @@
 }
 
 .ai-preview-workout__meta {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   color: var(--fg-mute);
-  letter-spacing: 0.04em;
   margin-left: auto;
   flex-shrink: 0;
 }
@@ -314,11 +307,9 @@
 }
 
 .ai-preview-group__name {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: var(--fg-mute);
   margin-bottom: 6px;
 }
@@ -340,18 +331,15 @@
 .ai-preview-ex__name { flex: 1; font-size: 13px; font-weight: 500; }
 
 .ai-preview-ex__meta {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   color: var(--fg-mute);
-  letter-spacing: 0.04em;
 }
 
 .ai-preview-ex__tag {
-  font-family: var(--mono);
-  font-size: 9px;
+  font-family: var(--body);
+  font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--fg-mute);
   background: var(--surface-2);
   border: 1px solid var(--line);

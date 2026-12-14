@@ -191,7 +191,7 @@ function SyncStep({ onStartFresh, onDone }: { onStartFresh: () => void; onDone: 
               <DriveIcon />
             </div>
             <div className="onboarding-card-text">
-              <span className="onboarding-card-title">Restore Backup</span>
+              <span className="onboarding-card-title">Restore backup</span>
               <span className="onboarding-card-subtitle">
                 Continue from where you left off on any device
               </span>
@@ -212,7 +212,7 @@ function SyncStep({ onStartFresh, onDone }: { onStartFresh: () => void; onDone: 
             <PlusIcon />
           </div>
           <div className="onboarding-card-text">
-            <span className="onboarding-card-title">Start Fresh</span>
+            <span className="onboarding-card-title">Start fresh</span>
             <span className="onboarding-card-subtitle">
               Set up a new logbook on this device
             </span>

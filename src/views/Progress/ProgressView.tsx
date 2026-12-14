@@ -334,7 +334,7 @@ function TrainingTab({ summaries, exercises }: { summaries: SessionSummary[]; ex
       {points.length > 0 && (
         <>
           <div className="prog-section">
-            <div className="prog-chart-label">Top Set Weight (kg)</div>
+            <div className="prog-chart-label">Top set weight (kg)</div>
             <LineChart points={points.map(p => ({ label: p.label, value: p.topWeight }))} color="var(--accent)" />
           </div>
           <div className="prog-section">

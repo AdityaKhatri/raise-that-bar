@@ -35,11 +35,9 @@
 }
 
 .exercise-count {
-  font-size: 10px;
-  font-family: var(--mono);
+  font-size: 11px;
+  font-family: var(--body);
   color: var(--fg-mute);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
   padding: 10px 16px 6px;
 }
 
@@ -137,9 +135,8 @@
   border-radius: 3px;
   padding: 10px 12px;
   color: #fc8181;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.04em;
 }
 
 .ex-form__field {
@@ -149,11 +146,9 @@
 }
 
 .ex-form__label {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--fg-mute);
 }
 
@@ -192,11 +187,9 @@
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--fg-mute);
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   cursor: pointer;
   transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
 }

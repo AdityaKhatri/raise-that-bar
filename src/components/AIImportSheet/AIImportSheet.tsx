@@ -115,7 +115,7 @@ export function AIImportSheet({ onDone, onCancel }: Props) {
                   <rect x="3" y="4" width="18" height="16" rx="2"/>
                   <line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/>
                 </svg>
-                <span className="ai-mode-card__title">Single Workout</span>
+                <span className="ai-mode-card__title">Single workout</span>
                 <span className="ai-mode-card__desc">One session designed around a specific goal or muscle group</span>
               </button>
 
@@ -128,7 +128,7 @@ export function AIImportSheet({ onDone, onCancel }: Props) {
                   <line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="17" y2="13"/>
                   <line x1="7" y1="17" x2="12" y2="17"/>
                 </svg>
-                <span className="ai-mode-card__title">Week Plan</span>
+                <span className="ai-mode-card__title">Week plan</span>
                 <span className="ai-mode-card__desc">A full weekly split with multiple balanced sessions</span>
               </button>
             </div>
@@ -173,7 +173,7 @@ export function AIImportSheet({ onDone, onCancel }: Props) {
             <div className="ai-sheet__actions">
               <button className="btn" onClick={() => setStep('setup')}>← Back</button>
               <button className="btn primary" onClick={copyPrompt} disabled={exercises.length === 0}>
-                {copied ? '✓ Copied!' : 'Copy Prompt'}
+                {copied ? '✓ Copied!' : 'Copy prompt'}
               </button>
               <button className="btn" style={{ marginLeft: 'auto' }} onClick={() => setStep('paste')}>Next →</button>
             </div>
@@ -280,7 +280,7 @@ export function AIImportSheet({ onDone, onCancel }: Props) {
                   ? 'Importing…'
                   : previews.length > 1
                     ? `Import ${previews.length} Workouts`
-                    : 'Import Workout'}
+                    : 'Import workout'}
               </button>
             </div>
           </div>

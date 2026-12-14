@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, where, writeBatch,
+  collection, doc, documentId, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { firebase } from '../lib/firebase';
@@ -8,7 +8,13 @@ import { uid as newId } from '../lib/ids';
 import { toProfile } from '../access/profile';
 import { inviteErrorMessage } from '../access/invites';
 import type { AccessProfile, Modules } from '../access/types';
-import type { AssignedWorkout, Exercise, Session, SessionComment, Workout } from '../types';
+import type { AssignedWorkout, CalorieGoalLog, Exercise, NutritionComment, Session, SessionComment, Workout } from '../types';
+import { usePagedQuery } from '../lib/pagedQuery';
+import type { Paged } from '../lib/pagedQuery';
+import { addDays } from '../lib/date';
+import { summariesFromDocs } from '../stats/derive';
+import type { StatsDoc } from '../stats/derive';
+import { trainingDocIds } from './model';
 
 // Trainer side of the Clients tab (spec §6a, Phases 6, 7a and 7b). Reads
 // clients' data straight from Firestore (rules: canRead lets the current
@@ -86,24 +92,126 @@ export function useClientDocsBetween<T>(clientUid: string, coll: string, from: s
   return { docs: current?.docs ?? [], loaded: !!current, error: current?.error ?? null };
 }
 
-/**
- * A client's most recent finished sessions, newest first: the last `count`
- * sessions by date (unfinished ones are dropped, so a few less may come back).
- * `more`: whether older sessions may exist.
- */
-export function useRecentSessions(clientUid: string, count = 15): { list: Session[]; more: boolean } | null {
-  const key = `${clientUid}/${count}`;
-  const [state, setState] = useState<{ key: string; list: Session[]; more: boolean } | null>(null);
+/** One of a client's docs, live; null while loading, or when missing or tombstoned. */
+export function useClientDoc<T>(clientUid: string, coll: string, id: string): { doc: T | null; loaded: boolean } {
+  const key = `${clientUid}/${coll}/${id}`;
+  const [state, setState] = useState<{ key: string; doc: T | null } | null>(null);
   useEffect(() => onSnapshot(
-    query(collection(db(), 'users', clientUid, 'sessions'), orderBy('date', 'desc'), limit(count)),
-    snap => setState({
-      key,
-      list: snap.docs.map(d => d.data() as Session).filter(s => s.finishedAt),
-      more: snap.size >= count,
-    }),
-    () => setState({ key, list: [], more: false }),
-  ), [clientUid, count, key]);
-  return state?.key === key ? { list: state.list, more: state.more } : null;
+    doc(db(), 'users', clientUid, coll, id),
+    snap => {
+      const d = snap.data() as Rec | undefined;
+      setState({ key, doc: d && d.deleted !== true ? d as T : null });
+    },
+    () => setState({ key, doc: null }),
+  ), [clientUid, coll, id, key]);
+  const current = state?.key === key ? state : null;
+  return { doc: current?.doc ?? null, loaded: !!current };
+}
+
+/** Up to 30 values per `in` query (Firestore's limit); more are split across queries. */
+const IN_LIMIT = 30;
+
+/**
+ * A client's docs whose `field` (or doc id, for 'id') is one of `values`,
+ * live; tombstones dropped. Reads only those docs: for the comments on the
+ * sessions on screen, or the templates a month of the plan names.
+ */
+export function useClientDocsIn<T>(clientUid: string, coll: string, field: string, values: string[]): { docs: T[]; loaded: boolean } {
+  // Ids and dates never contain commas: the key carries the values into the effect.
+  const valuesKey = [...new Set(values)].sort().join(',');
+  const key = `${clientUid}/${coll}/${field}/${valuesKey}`;
+  const [state, setState] = useState<{ key: string; parts: (T[] | undefined)[] } | null>(null);
+  useEffect(() => {
+    const list = valuesKey ? valuesKey.split(',') : [];
+    const chunks: string[][] = [];
+    for (let i = 0; i < list.length; i += IN_LIMIT) chunks.push(list.slice(i, i + IN_LIMIT));
+    const parts: (T[] | undefined)[] = chunks.map(() => undefined);
+    const unsubs = chunks.map((chunk, i) => onSnapshot(
+      query(collection(db(), 'users', clientUid, coll), where(field === 'id' ? documentId() : field, 'in', chunk)),
+      snap => {
+        parts[i] = snap.docs.map(d => d.data() as Rec).filter(d => d.deleted !== true) as T[];
+        setState({ key, parts: [...parts] });
+      },
+      () => { parts[i] = []; setState({ key, parts: [...parts] }); },
+    ));
+    return () => unsubs.forEach(u => u());
+  }, [clientUid, coll, field, valuesKey, key]);
+  if (!valuesKey) return { docs: [], loaded: true };
+  const current = state?.key === key ? state : null;
+  const loaded = !!current && current.parts.length > 0 && current.parts.every(p => p !== undefined);
+  return { docs: current?.parts.flatMap(p => p ?? []) ?? [], loaded };
+}
+
+/**
+ * The calorie targets that apply from `from` to `to` (inclusive): those dated
+ * in the range, plus the latest one before it (still in force on `from`).
+ * Two small queries instead of every target the client ever had.
+ */
+export function useClientTargets(clientUid: string, from: string, to: string): { docs: CalorieGoalLog[]; loaded: boolean } {
+  const inRange = useClientDocsBetween<CalorieGoalLog>(clientUid, 'targets', from, to);
+  const key = `${clientUid}/${from}`;
+  const [before, setBefore] = useState<{ key: string; docs: CalorieGoalLog[] } | null>(null);
+  useEffect(() => onSnapshot(
+    // Same date: the highest id is the newest (ids carry the time), as targetOn picks.
+    query(collection(db(), 'users', clientUid, 'targets'), where('date', '<', from), orderBy('date', 'desc'), limit(1)),
+    snap => setBefore({ key, docs: snap.docs.map(d => d.data() as CalorieGoalLog) }),
+    () => setBefore({ key, docs: [] }),
+  ), [clientUid, from, key]);
+  const prior = before?.key === key ? before.docs : null;
+  return { docs: [...(prior ?? []), ...inRange.docs], loaded: inRange.loaded && prior !== null };
+}
+
+/** The server-kept stats docs (functions/src/stats.ts) of a client's months or years. */
+export function useClientStats(clientUid: string, ids: string[]): { docs: StatsDoc[]; loaded: boolean } {
+  return useClientDocsIn<StatsDoc>(clientUid, 'stats', 'id', ids);
+}
+
+/**
+ * A client's last finished workout and how many they did in the last 7 days,
+ * from the stats of this month and the one before (2 small docs, not every
+ * session). Only when neither month has one: one query for the latest session.
+ */
+export function useLastWorkout(clientUid: string, todayStr: string): { last: string | null; lastWeek: number } | null {
+  // The 1st of last month: the 7-day count and a recent last workout always fall in these two.
+  const from = addDays(`${todayStr.slice(0, 7)}-01`, -1).slice(0, 7) + '-01';
+  const stats = useClientStats(clientUid, trainingDocIds(from, todayStr));
+  const recent = summariesFromDocs(stats.docs).filter(s => s.date <= todayStr);
+  const none = stats.loaded && recent.length === 0;
+  const older = useLatestSessionDate(clientUid, none);
+  if (!stats.loaded) return null;
+  const weekAgo = addDays(todayStr, -7);
+  if (recent.length > 0) {
+    return { last: recent.reduce((m, s) => (s.date > m ? s.date : m), ''), lastWeek: recent.filter(s => s.date > weekAgo).length };
+  }
+  return older === undefined ? null : { last: older, lastWeek: 0 };
+}
+
+/** The date of the client's latest finished session (a few docs read), or null; undefined while loading or not asked. */
+function useLatestSessionDate(clientUid: string, enabled: boolean): string | null | undefined {
+  const key = `${clientUid}/${enabled}`;
+  const [state, setState] = useState<{ key: string; date: string | null } | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    return onSnapshot(
+      query(collection(db(), 'users', clientUid, 'sessions'), orderBy('date', 'desc'), limit(3)),
+      snap => setState({ key, date: (snap.docs.map(d => d.data() as Session).find(s => s.finishedAt)?.date) ?? null }),
+      () => setState({ key, date: null }),
+    );
+  }, [clientUid, enabled, key]);
+  return enabled && state?.key === key ? state.date : undefined;
+}
+
+/**
+ * A client's sessions, newest first, a page at a time (live). Unfinished
+ * sessions are left out, so a page may show a few less.
+ */
+export function useSessionPages(clientUid: string, pageSize: number): Paged<Session> {
+  return usePagedQuery<Session>(
+    clientUid,
+    () => query(collection(db(), 'users', clientUid, 'sessions'), orderBy('date', 'desc')),
+    pageSize,
+    d => (d.deleted !== true && d.finishedAt ? d as Session : null),
+  );
 }
 
 // ─── Planning (assignedWorkouts) ─────────────────────────────────────────────
@@ -176,6 +284,36 @@ export function moveAssigned(clientUid: string, a: AssignedWorkout, date: string
   return setDoc(doc(db(), 'users', clientUid, 'assignedWorkouts', a.id), stamped({ ...a, date, updatedAt: Date.now() }));
 }
 
+/**
+ * A planned workout with its content replaced by the edited workout: same id,
+ * day, note and template reference. Blocks carry exercise names (from the
+ * trainer's library, else the name the block had) and the custom exercises
+ * used are snapshotted, as when planning.
+ */
+export function editedAssigned(a: AssignedWorkout, w: Pick<Workout, 'name' | 'notes' | 'groups'>, library: Map<string, Exercise>, now: number): AssignedWorkout {
+  const before = new Map(a.workout.groups.flatMap(g => g.blocks).map(b => [b.exerciseId, b.exerciseName]));
+  const custom = new Map<string, Exercise>(a.exercises.map(e => [e.id, e]));
+  const groups = w.groups.map(g => ({
+    ...g,
+    blocks: g.blocks.map(b => {
+      const ex = library.get(b.exerciseId);
+      if (ex?.source === 'custom') custom.set(ex.id, ex);
+      return { ...b, exerciseName: ex?.name ?? before.get(b.exerciseId) ?? b.exerciseId };
+    }),
+  }));
+  const used = new Set(groups.flatMap(g => g.blocks.map(b => b.exerciseId)));
+  return {
+    ...a,
+    workout: { name: w.name.trim() || a.workout.name, notes: w.notes ?? '', groups },
+    exercises: [...custom.values()].filter(e => used.has(e.id)),
+    updatedAt: now,
+  };
+}
+
+export function saveAssigned(clientUid: string, a: AssignedWorkout): Promise<void> {
+  return setDoc(doc(db(), 'users', clientUid, 'assignedWorkouts', a.id), stamped(a));
+}
+
 export function removeAssigned(clientUid: string, id: string): Promise<void> {
   return setDoc(doc(db(), 'users', clientUid, 'assignedWorkouts', id), stamped({ deleted: true, updatedAt: Date.now() }));
 }
@@ -193,6 +331,21 @@ export function saveComment(clientUid: string, c: SessionComment): Promise<void>
 
 export function removeComment(clientUid: string, id: string): Promise<void> {
   return setDoc(doc(db(), 'users', clientUid, 'sessionComments', id), stamped({ deleted: true, updatedAt: Date.now() }));
+}
+
+// ─── Comments on days of eating (nutritionComments) ──────────────────────────
+
+export function newDayComment(date: string, text: string, author: { uid: string; name: string }): NutritionComment {
+  const now = Date.now();
+  return { id: newId('nc'), date, text, authorId: author.uid, authorName: author.name, createdAt: now, updatedAt: now };
+}
+
+export function saveDayComment(clientUid: string, c: NutritionComment): Promise<void> {
+  return setDoc(doc(db(), 'users', clientUid, 'nutritionComments', c.id), stamped(c));
+}
+
+export function removeDayComment(clientUid: string, id: string): Promise<void> {
+  return setDoc(doc(db(), 'users', clientUid, 'nutritionComments', id), stamped({ deleted: true, updatedAt: Date.now() }));
 }
 
 // ─── Managing clients (callables) ────────────────────────────────────────────

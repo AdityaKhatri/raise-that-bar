@@ -35,12 +35,12 @@ export function LibrarySyncButton({ onSynced }: Props) {
           <polyline points="1 4 1 10 7 10" />
           <path d="M3.51 15a9 9 0 1 0 .49-4.95" />
         </svg>
-        {status === 'loading' ? 'Syncing…' : 'Sync Library from GitHub'}
+        {status === 'loading' ? 'Syncing…' : 'Sync library from GitHub'}
       </button>
       {msg && (
         <div style={{
           fontSize: 11,
-          fontFamily: 'var(--mono)',
+          fontFamily: 'var(--body)',
           padding: '3px 8px',
           color: status === 'err' ? '#fc8181' : 'var(--grp-cardio)',
         }}>

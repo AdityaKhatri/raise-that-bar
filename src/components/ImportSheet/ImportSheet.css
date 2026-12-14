@@ -27,11 +27,9 @@
 }
 
 .import-sheet__label {
-  font-family: var(--mono);
-  font-size: 9px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   color: var(--accent);
   margin-bottom: 6px;
 }
@@ -45,10 +43,9 @@
 }
 
 .import-sheet__meta {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   color: var(--fg-mute);
-  letter-spacing: 0.06em;
 }
 
 .import-sheet__body {
@@ -62,11 +59,9 @@
 }
 
 .import-group__name {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: var(--fg-mute);
   margin-bottom: 6px;
 }
@@ -106,11 +101,9 @@
 }
 
 .import-exercise__tag {
-  font-family: var(--mono);
-  font-size: 9px;
+  font-family: var(--body);
+  font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--fg-mute);
   background: var(--surface-2);
   border: 1px solid var(--line);

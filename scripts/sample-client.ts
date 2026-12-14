@@ -17,10 +17,13 @@ export interface SampleOptions {
   bodyweight: number;
   /** Multiplies every starting load (1 = the defaults below). */
   strength: number;
+  /** The client's trainer: plans this week's workouts for them (assignedWorkouts). */
+  trainer?: { uid: string; name: string };
 }
 
 export const SUBCOLLECTIONS = [
   'sessions', 'workouts', 'plan', 'exercises', 'bodyweight', 'bodyProfile', 'foodLogs', 'targets', 'assignedWorkouts', 'sessionComments',
+  'nutritionComments',
 ];
 
 /** A trainee profile linked to the trainer, as acceptInvite writes it (functions/src/invites.ts). */
@@ -100,12 +103,45 @@ const TEMPLATES = [
   { id: 'w_sample_upper', name: 'Upper Body A', blocks: UPPER },
   { id: 'w_sample_lower', name: 'Lower Body A', blocks: LOWER },
 ];
+// [name, kcal, protein, carbs, what the client typed when the AI estimated it]
 const MEALS = [
-  { category: 'breakfast', time: '08:00', options: [['Oats with banana and peanut butter', 480, 16, 70], ['Eggs and toast', 420, 24, 35], ['Greek yogurt with granola', 380, 22, 48]] },
-  { category: 'lunch', time: '13:00', options: [['Dal bhat with chicken curry', 720, 38, 95], ['Chicken rice bowl', 650, 42, 80], ['Veg momo (10)', 560, 18, 82]] },
-  { category: 'snack', time: '16:30', options: [['Protein shake', 180, 30, 6], ['Apple and almonds', 240, 6, 25], ['Roasted chana', 210, 11, 30]] },
-  { category: 'dinner', time: '20:00', options: [['Grilled fish with vegetables', 520, 40, 30], ['Chicken thukpa', 560, 34, 60], ['Paneer with roti', 610, 28, 55]] },
+  { category: 'breakfast', time: '08:00', options: [
+    ['Oats with banana and peanut butter', 480, 16, 70, 'bowl of oats with a banana and a spoon of peanut butter'],
+    ['Eggs and toast', 420, 24, 35, '2 scrambled eggs, 2 slices brown toast with butter'],
+    ['Greek yogurt with granola', 380, 22, 48, 'greek yogurt 200g with granola and honey'],
+  ] },
+  { category: 'lunch', time: '13:00', options: [
+    ['Dal bhat with chicken curry', 720, 38, 95, 'dal bhat with chicken curry and saag, one refill of rice'],
+    ['Chicken rice bowl', 650, 42, 80, 'chicken rice bowl from the canteen'],
+    ['Veg momo (10)', 560, 18, 82, '10 veg momos with achar'],
+  ] },
+  { category: 'snack', time: '16:30', options: [
+    ['Protein shake', 180, 30, 6, 'one scoop whey in water'],
+    ['Apple and almonds', 240, 6, 25, 'an apple and a handful of almonds'],
+    ['Roasted chana', 210, 11, 30, 'small bowl of roasted chana'],
+  ] },
+  { category: 'dinner', time: '20:00', options: [
+    ['Grilled fish with vegetables', 520, 40, 30, 'grilled fish fillet with mixed vegetables'],
+    ['Chicken thukpa', 560, 34, 60, 'big bowl of chicken thukpa'],
+    ['Paneer with roti', 610, 28, 55, 'paneer curry with 2 roti'],
+  ] },
 ] as const;
+
+/** A trainer's own workout templates, tagged, to plan from and to try the Workouts tab with. */
+export function trainerTemplateDocs(now = Date.now()): ClientDoc[] {
+  const tags: Record<string, string[]> = { w_sample_upper: ['upper', 'strength'], w_sample_lower: ['lower', 'strength'] };
+  return TEMPLATES.map(t => ({
+    coll: 'workouts',
+    id: t.id,
+    data: {
+      id: t.id, name: t.name, notes: '', archived: false, tags: tags[t.id] ?? [], updatedAt: now,
+      groups: [{ id: 'g1', name: 'Main', groupType: 'main', blocks: t.blocks.map(b => ({
+        id: b.id, exerciseId: b.exerciseId, targetSets: b.sets, targetReps: b.reps === null ? null : String(b.reps),
+        targetWeight: null, targetTime: b.time, targetDistance: null, restSec: 90, notes: '',
+      })) }],
+    },
+  }));
+}
 
 export function sampleClientDocs(o: SampleOptions): ClientDoc[] {
   const now = Date.now();
@@ -132,6 +168,30 @@ export function sampleClientDocs(o: SampleOptions): ClientDoc[] {
     const date = iso(dayAt(offset));
     const weight = Math.round((o.bodyweight + offset * 0.04 + Math.sin(offset) * 0.3) * 10) / 10;
     put('bodyweight', date, { date, weight, unit: 'kg', notes: '', updatedAt: dayAt(offset, 7).getTime() });
+  }
+
+  // This week's (Sunday first) workouts planned by the trainer: Mon, Tue, Wed, Fri.
+  // Sessions on those days start from them; Tuesday is never done (missed once past).
+  const planned = new Map<string, string>();
+  if (o.modules.workout && o.trainer) {
+    const sunday = -today.getDay();
+    [1, 2, 3, 5].forEach((wd, k) => {
+      const date = iso(dayAt(sunday + wd));
+      const t = TEMPLATES[k % 2];
+      const id = `aw_sample_${date}`;
+      planned.set(date, id);
+      put('assignedWorkouts', id, {
+        id, date, sourceWorkoutId: null, exercises: [], note: k === 0 ? 'Keep the last set at RPE 8.' : '',
+        assignedBy: o.trainer!.uid, assignedByName: o.trainer!.name, updatedAt: now - 7 * DAY,
+        workout: {
+          name: t.name, notes: '',
+          groups: [{ id: 'g1', name: 'Main', groupType: 'main', blocks: t.blocks.map(b => ({
+            id: b.id, exerciseId: b.exerciseId, exerciseName: b.name, targetSets: b.sets, targetReps: b.reps === null ? null : String(b.reps),
+            targetWeight: null, targetTime: b.time, targetDistance: null, restSec: 90, notes: '',
+          })) }],
+        },
+      });
+    });
   }
 
   if (o.modules.workout) {
@@ -164,6 +224,7 @@ export function sampleClientDocs(o: SampleOptions): ClientDoc[] {
       put('sessions', `s_sample_${date}`, {
         id: `s_sample_${date}`, date, startedAt: start.getTime(), finishedAt: start.getTime() + durationMs, durationMs,
         workoutId: t.id, workoutName: t.name, unplanned: false, notes: n % 5 === 2 ? 'Felt strong today.' : '',
+        assignedId: planned.get(date) ?? null,
         updatedAt: start.getTime() + durationMs,
         groups: [
           { id: 'g1', name: 'Warm-up', groupType: 'warmup', blocks: [
@@ -208,13 +269,36 @@ export function sampleClientDocs(o: SampleOptions): ClientDoc[] {
       MEALS.forEach((m, i) => {
         if (m.category === 'snack' && offset % 3 === 0) return;
         if (offset === 0 && i >= 2) return; // today is still going
-        const [name, kcal, protein, carbs] = m.options[(offset + 21 + i) % m.options.length];
+        const [name, kcal, protein, carbs, typed] = m.options[(offset + 21 + i) % m.options.length];
         const [h, min] = m.time.split(':').map(Number);
         const at = dayAt(offset, h, min);
-        put('foodLogs', `nl_sample_${date}_${i}`, {
-          id: `nl_sample_${date}_${i}`, date, name, category: m.category, kcal, protein, carbs, time: m.time,
-          notes: '', estimateState: 'user-updated', createdAt: at.toISOString(), updatedAt: at.getTime(),
+        const id = `nl_sample_${date}_${i}`;
+        if (offset === -1 && m.category === 'snack') {
+          // Logged offline: still waiting for an AI estimate.
+          put('foodLogs', id, {
+            id, date, name: '', category: m.category, kcal: 0, time: m.time, notes: '',
+            aiDescription: 'handful of cashews and a masala chai', estimateState: 'pending',
+            estimateError: 'AI unavailable — try again or enter manually', createdAt: at.toISOString(), updatedAt: at.getTime(),
+          });
+          return;
+        }
+        // Every third meal was estimated by the AI from what the client typed.
+        const ai = (offset + i) % 3 === 0;
+        put('foodLogs', id, {
+          id, date, name, category: m.category, kcal, protein, carbs, time: m.time,
+          notes: m.category === 'lunch' && offset % 4 === 0 ? 'Ate out with friends, portion was big.' : '',
+          ...(ai ? { aiDescription: typed } : {}),
+          estimateState: ai ? 'ai-triggered' : 'user-updated', createdAt: at.toISOString(), updatedAt: at.getTime(),
         });
+      });
+    }
+    if (o.trainer) {
+      // The trainer's comment on a day of eating, shown to the client on Today.
+      const date = iso(dayAt(-2));
+      const at = dayAt(-1, 9, 30).getTime();
+      put('nutritionComments', `nc_sample_${date}`, {
+        id: `nc_sample_${date}`, date, text: 'Good protein spread today. Try adding some vegetables at dinner.',
+        authorId: o.trainer.uid, authorName: o.trainer.name, createdAt: at, updatedAt: at,
       });
     }
   }

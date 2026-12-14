@@ -4,7 +4,8 @@ import { usePlanDay } from '../../hooks/usePlanDay';
 import { useAssignedForDate } from '../../hooks/useAssignedWorkouts';
 import { LogoMark } from '../../components/Logo/Logo';
 import { deleteSession, putSession } from '../../db/sessions';
-import { getWorkout, getAllWorkouts, putWorkout } from '../../db/workouts';
+import { deleteWorkout, getWorkout, getAllWorkouts, putWorkout } from '../../db/workouts';
+import { blankWorkout } from '../Workouts/workoutTools';
 import { WorkoutEditor } from '../Workouts/WorkoutsView';
 import { AIImportSheet } from '../../components/AIImportSheet/AIImportSheet';
 import { getSessionsByDate } from '../../db/sessions';
@@ -15,6 +16,7 @@ import { getAllBodyweight } from '../../db/bodyweight';
 import { getActiveGoalForDate, getAllCalorieGoals } from '../../db/calorieGoalLog';
 import { kcalStatus } from '../../lib/calories';
 import { useSessionComments } from '../../hooks/useSessionComments';
+import { useNutritionComments } from '../../hooks/useNutritionComments';
 import { Modal } from '../../components/Modal/Modal';
 import { BottomSheet } from '../../components/BottomSheet/BottomSheet';
 import { SearchBar } from '../../components/SearchBar/SearchBar';
@@ -31,7 +33,7 @@ import { normaliseScores, type MuscleStats } from '../Analyze/analyzeEngine';
 import { BodySvg } from '../Analyze/BodySvg';
 import { useSyncContext } from '../../context/SyncContext';
 import { useOnline } from '../../hooks/useOnline';
-import type { Session, SessionBlock, SessionSet, Workout, Exercise, NutritionLog, CalorieGoalLog, MealCategory, EstimateState, AssignedWorkout, AssignedBlock, SessionComment } from '../../types';
+import type { Session, SessionBlock, SessionSet, Workout, Exercise, NutritionLog, CalorieGoalLog, MealCategory, EstimateState, AssignedWorkout, AssignedBlock, SessionComment, NutritionComment } from '../../types';
 import { useCanWrite, useModules } from '../../access/accountContext';
 import { useDataChanged } from '../../hooks/useDataChanged';
 import { useHistory } from '../../hooks/useHistory';
@@ -96,6 +98,7 @@ export function TodayView() {
   const [viewingWorkout, setViewingWorkout] = useState<Workout | null>(null);
   const [viewingSession, setViewingSession] = useState<Session | null>(null);
   const commentsBySession = useSessionComments();
+  const commentsByDay = useNutritionComments();
   const [profileName, setProfileName] = useState('');
   const [nutritionLogs, setNutritionLogs] = useState<NutritionLog[]>([]);
   // Bumped after every nutrition write so all-days derived data (week ring totals, pending list) reloads
@@ -126,7 +129,7 @@ export function TodayView() {
 
   // A past day this device doesn't hold yet (account mode pulls recent history
   // first): fetch its records. They show through the reloads below.
-  useHistory(['sessions', 'nutritionLog', 'plan', 'assignedWorkouts'], selectedNutritionDate);
+  useHistory(['sessions', 'nutritionLog', 'nutritionComments', 'plan', 'assignedWorkouts'], selectedNutritionDate);
 
   // Load finished sessions for the selected date
   const loadDoneSessions = useCallback(() => {
@@ -490,6 +493,7 @@ export function TodayView() {
           {/* Nutrition */}
           {modules.nutrition && <NutritionSection
             logs={nutritionLogs}
+            comments={commentsByDay.get(selectedNutritionDate) ?? []}
             goal={calorieGoal}
             proteinGoalG={proteinGoalG}
             pendingTotal={pendingLogs.length}
@@ -604,7 +608,7 @@ function WeekRing({ sessionDates, kcalTotals, goalForDate, selectedDate, onSelec
   });
 
   const isCurrentWeek = days.some(d => d.isToday);
-  const weekLabel = isCurrentWeek ? 'This Week' : formatWeekRange(days[0].iso, days[6].iso);
+  const weekLabel = isCurrentWeek ? 'This week' : formatWeekRange(days[0].iso, days[6].iso);
 
   return (
     <div className="week-ring">
@@ -735,8 +739,10 @@ const CATEGORY_DISPLAY: Record<MealCategory, string> = {
   misc: 'Misc',
 };
 
-function NutritionSection({ logs, goal, proteinGoalG, pendingTotal, estimatingAll, estimateSummary, online, onEstimateAll, onAdd, onEdit, onDelete }: {
+function NutritionSection({ logs, comments, goal, proteinGoalG, pendingTotal, estimatingAll, estimateSummary, online, onEstimateAll, onAdd, onEdit, onDelete }: {
   logs: NutritionLog[];
+  /** The trainer's comments on this day of eating. */
+  comments: NutritionComment[];
   goal: CalorieGoalLog | null;
   proteinGoalG: number | null;
   pendingTotal: number;            // pending meals across ALL dates
@@ -779,7 +785,7 @@ function NutritionSection({ logs, goal, proteinGoalG, pendingTotal, estimatingAl
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
             <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
           </svg>
-          Add Meal
+          Add meal
         </button>
       </div>
 
@@ -921,6 +927,20 @@ function NutritionSection({ logs, goal, proteinGoalG, pendingTotal, estimatingAl
           </div>
         </div>
       ))}
+
+      {comments.length > 0 && (
+        <section className="sess-comments nutrition-comments" aria-label="Trainer comments on this day">
+          <span className="nutrition-category-label">From your trainer</span>
+          {comments.map(c => (
+            <div key={c.id} className="sess-comment">
+              <span className="sess-comment__meta">
+                {c.authorName} · {new Date(c.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+              </span>
+              <p className="sess-comment__text">{c.text}</p>
+            </div>
+          ))}
+        </section>
+      )}
     </div>
   );
 }
@@ -1024,7 +1044,7 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
     <div className="meal-sheet-overlay" onClick={onClose}>
       <div className="meal-sheet" onClick={e => e.stopPropagation()}>
         <div className="meal-sheet__header">
-          <span className="meal-sheet__title">{initialLog ? 'Edit Meal' : 'Add Meal'}</span>
+          <span className="meal-sheet__title">{initialLog ? 'Edit meal' : 'Add meal'}</span>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
@@ -1160,7 +1180,7 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
             disabled={!canSave}
             onClick={() => onSave(buildEntry())}
           >
-            {!hasNumbers && canSave ? 'Save · estimate later' : initialLog ? 'Save Changes' : 'Add Meal'}
+            {!hasNumbers && canSave ? 'Save · estimate later' : initialLog ? 'Save changes' : 'Add meal'}
           </button>
         </div>
       </div>
@@ -1502,7 +1522,7 @@ function ActiveSessionView({ onFinish }: { onFinish: (session: Session) => void 
 
   return (
     <div className="today-view">
-      <Topbar title={isEditing ? 'Session / Editing' : 'Session / In Progress'} />
+      <Topbar title={isEditing ? 'Session / Editing' : 'Session / In progress'} />
 
       {/* Editing banner */}
       {isEditing && (
@@ -1562,7 +1582,7 @@ function ActiveSessionView({ onFinish }: { onFinish: (session: Session) => void 
                     className="icon-btn"
                     style={{ width: 22, height: 22, borderRadius: 3 }}
                     onClick={() => setPickerGroupId(group.id)}
-                    title="Add Exercise"
+                    title="Add exercise"
                   >
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                       <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
@@ -1788,7 +1808,7 @@ function ActiveSessionView({ onFinish }: { onFinish: (session: Session) => void 
                                             <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
                                               <polygon points="5,3 19,12 5,21" />
                                             </svg>
-                                            Start Timer
+                                            Start timer
                                           </button>
                                         </>
                                       )}
@@ -1870,7 +1890,7 @@ function ActiveSessionView({ onFinish }: { onFinish: (session: Session) => void 
             const finished = await finishSession();
             if (finished && !isEditing) onFinish(finished);
           }}>
-            {isEditing ? 'Save Changes' : 'Finish Session'}
+            {isEditing ? 'Save changes' : 'Finish session'}
           </button>
           <button className="btn ghost btn-full" onClick={() => setConfirmExit(true)}>
             {isEditing ? 'Cancel' : 'Exit'}
@@ -1922,7 +1942,7 @@ function ActiveSessionView({ onFinish }: { onFinish: (session: Session) => void 
                     className="btn btn-full"
                     style={{ background: '#E53E3E', borderColor: '#E53E3E', color: '#fff' }}
                     onClick={() => discardSession()}
-                  >Cancel Changes</button>
+                  >Cancel changes</button>
                 </div>
               </>
             ) : (
@@ -1938,7 +1958,7 @@ function ActiveSessionView({ onFinish }: { onFinish: (session: Session) => void 
                     className="btn btn-full"
                     style={{ background: '#E53E3E', borderColor: '#E53E3E', color: '#fff' }}
                     onClick={() => discardSession()}
-                  >Discard Session</button>
+                  >Discard session</button>
                 </div>
               </>
             )}
@@ -2000,7 +2020,7 @@ function SessionExercisePicker({ open, onClose, onPick }: {
     .sort((a, b) => a.name.localeCompare(b.name));
 
   return (
-    <Modal open={open} onClose={onClose} title="Add Exercise" size="full">
+    <Modal open={open} onClose={onClose} title="Add exercise" size="full">
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <SearchBar value={search} onChange={setSearch} placeholder="Search…" />
         <FilterChips options={PICKER_CATEGORY_OPTIONS} value={category} onChange={setCategory} />
@@ -2055,6 +2075,7 @@ function WorkoutPickerModal({ open, onClose, onPick }: {
   const [createChoiceOpen, setCreateChoiceOpen] = useState(false);
   const [aiImporting, setAiImporting] = useState(false);
   const [editingWorkout, setEditingWorkout] = useState<Workout | null>(null);
+  const [editingNew, setEditingNew] = useState(false);
 
   useEffect(() => {
     if (open) getAllWorkouts().then(all => setWorkouts(all.filter(w => !w.archived)));
@@ -2064,30 +2085,28 @@ function WorkoutPickerModal({ open, onClose, onPick }: {
     .filter(w => !search || w.name.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => b.updatedAt - a.updatedAt);
 
-  async function createNewWorkout() {
-    const w: Workout = {
-      id: uid('w'),
-      name: 'New Workout',
-      notes: '',
-      groups: [{
-        id: uid('g'),
-        name: 'Main',
-        groupType: 'main',
-        blocks: [],
-      }],
-      archived: false,
-      updatedAt: Date.now(),
-    };
-    await putWorkout(w);
-    setWorkouts(prev => [...prev, w]);
+  function createNewWorkout() {
+    // Not saved until the first Save (see discardNewWorkout).
+    const w = blankWorkout(uid, Date.now());
+    setEditingNew(true);
     setEditingWorkout(w);
   }
 
   async function saveEditingWorkout(w: Workout) {
     const updated = { ...w, updatedAt: Date.now() };
     await putWorkout(updated);
-    setWorkouts(prev => prev.map(x => x.id === updated.id ? updated : x));
+    setWorkouts(prev => prev.some(x => x.id === updated.id) ? prev.map(x => x.id === updated.id ? updated : x) : [...prev, updated]);
     setEditingWorkout(updated);
+  }
+
+  // A workout made with "Build manually" left without exercises: thrown away (deleted if it was saved).
+  async function discardNewWorkout() {
+    if (editingWorkout && workouts.some(x => x.id === editingWorkout.id)) {
+      await deleteWorkout(editingWorkout.id);
+      setWorkouts(prev => prev.filter(x => x.id !== editingWorkout.id));
+    }
+    setEditingWorkout(null);
+    setEditingNew(false);
   }
 
   if (editingWorkout) {
@@ -2095,8 +2114,10 @@ function WorkoutPickerModal({ open, onClose, onPick }: {
       <WorkoutEditor
         workout={editingWorkout}
         onSave={saveEditingWorkout}
-        onBack={() => setEditingWorkout(null)}
-        onDiscard={() => setEditingWorkout(null)}
+        onBack={() => { setEditingWorkout(null); setEditingNew(false); }}
+        onDiscard={() => { setEditingWorkout(null); setEditingNew(false); }}
+        isNew={editingNew}
+        onDiscardNew={discardNewWorkout}
       />
     );
   }
@@ -2106,7 +2127,7 @@ function WorkoutPickerModal({ open, onClose, onPick }: {
       <Modal
         open={open && !createChoiceOpen && !aiImporting}
         onClose={() => { onClose(); setSearch(''); }}
-        title="Start Workout"
+        title="Start workout"
         size="full"
         headerRight={
           <button className="btn outline btn-sm" onClick={() => setCreateChoiceOpen(true)}>
@@ -2130,7 +2151,7 @@ function WorkoutPickerModal({ open, onClose, onPick }: {
                 >
                   <div>
                     <div style={{ fontWeight: 600, fontSize: 14, textAlign: 'left' }}>{w.name}</div>
-                    <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--fg-mute)', marginTop: 3, textAlign: 'left', letterSpacing: '0.08em' }}>
+                    <div style={{ fontFamily: 'var(--body)', fontSize: 10, color: 'var(--fg-mute)', marginTop: 3, textAlign: 'left' }}>
                       {w.groups.length} group{w.groups.length !== 1 ? 's' : ''} · {w.groups.reduce((a, g) => a + g.blocks.length, 0)} exercises
                     </div>
                   </div>
@@ -2222,11 +2243,11 @@ function computeSessionMuscles(session: Session, exercises: Map<string, Exercise
 }
 
 const REGION_DISPLAY: Record<string, string> = {
-  'chest': 'Chest', 'upper-back': 'Upper Back', 'lower-back': 'Lower Back',
+  'chest': 'Chest', 'upper-back': 'Upper back', 'lower-back': 'Lower back',
   'shoulders': 'Shoulders', 'biceps': 'Biceps', 'triceps': 'Triceps',
   'forearms': 'Forearms', 'core': 'Core', 'glutes': 'Glutes',
   'quads': 'Quads', 'hamstrings': 'Hamstrings', 'calves': 'Calves',
-  'neck': 'Neck', 'hip-flexors': 'Hip Flexors',
+  'neck': 'Neck', 'hip-flexors': 'Hip flexors',
 };
 
 function SessionSummaryScreen({ session, onDismiss }: { session: Session; onDismiss: () => void }) {
@@ -2256,7 +2277,7 @@ function SessionSummaryScreen({ session, onDismiss }: { session: Session; onDism
             <polyline points="20 6 9 17 4 12" />
           </svg>
           <h2 className="summary-title">{session.workoutName}</h2>
-          <span className="summary-subtitle">Workout Complete</span>
+          <span className="summary-subtitle">Workout complete</span>
         </div>
 
         <div className="summary-stats">
@@ -2269,7 +2290,7 @@ function SessionSummaryScreen({ session, onDismiss }: { session: Session; onDism
           {session.estimatedKcal != null && (
             <div className="summary-stat">
               <span className="summary-stat__val">~{session.estimatedKcal}</span>
-              <span className="summary-stat__label">kcal Burned</span>
+              <span className="summary-stat__label">kcal burned</span>
             </div>
           )}
           <div className="summary-stat">
@@ -2284,7 +2305,7 @@ function SessionSummaryScreen({ session, onDismiss }: { session: Session; onDism
 
         {muscles.length > 0 && (
           <div className="summary-body-section">
-            <span className="summary-section-label">Muscles Targeted</span>
+            <span className="summary-section-label">Muscles targeted</span>
             <BodySvg scores={heatmapScores} onTapMuscle={() => {}} />
             <div className="summary-muscle-chips">
               {topMuscles.map(m => (
@@ -2391,7 +2412,7 @@ function SessionDetailPage({ session, comments, onBack, onEdit, onDelete, onUpda
                 <path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
               </svg>
             </span>
-            <span className="summary-stat__label">kcal Burned</span>
+            <span className="summary-stat__label">kcal burned</span>
           </div>
           <div className="summary-stat">
             <span className="summary-stat__val">{totalExercises}</span>
@@ -2406,7 +2427,7 @@ function SessionDetailPage({ session, comments, onBack, onEdit, onDelete, onUpda
         {/* Muscle heatmap */}
         {muscles.length > 0 && (
           <div className="summary-body-section">
-            <span className="summary-section-label">Muscles Targeted</span>
+            <span className="summary-section-label">Muscles targeted</span>
             <BodySvg scores={heatmapScores} onTapMuscle={() => {}} />
             <div className="summary-muscle-chips">
               {topMuscles.map(m => (
@@ -2500,7 +2521,7 @@ function SessionDetailPage({ session, comments, onBack, onEdit, onDelete, onUpda
         })}
       </div>
 
-      <BottomSheet open={kcalModalOpen} onClose={() => setKcalModalOpen(false)} title="Calories Burned">
+      <BottomSheet open={kcalModalOpen} onClose={() => setKcalModalOpen(false)} title="Calories burned">
         <div className="bottom-sheet-body">
             <div className="kcal-edit-sheet__manual">
               <input
@@ -2519,7 +2540,7 @@ function SessionDetailPage({ session, comments, onBack, onEdit, onDelete, onUpda
               <span>or</span>
             </div>
             <button className="btn outline btn-full" onClick={regenerateKcal} disabled={regenerating}>
-              {regenerating ? 'Calculating…' : 'Recalculate from Workout'}
+              {regenerating ? 'Calculating…' : 'Recalculate from workout'}
             </button>
         </div>
       </BottomSheet>
@@ -2572,7 +2593,7 @@ function WorkoutDetailPage({ workout, subtitle, onBack, onStart }: {
                 </span>
               </div>
               {group.blocks.length === 0 && (
-                <div style={{ color: 'var(--fg-mute)', fontFamily: 'var(--mono)', fontSize: 11, padding: '6px 0 8px', letterSpacing: '0.08em' }}>
+                <div style={{ color: 'var(--fg-mute)', fontFamily: 'var(--body)', fontSize: 11, padding: '6px 0 8px' }}>
                   No exercises
                 </div>
               )}
@@ -2613,7 +2634,7 @@ function WorkoutDetailPage({ workout, subtitle, onBack, onStart }: {
       {onStart && (
         <div className="workout-editor__footer">
           <button className="btn primary btn-full" onClick={onStart}>
-            Start Workout
+            Start workout
           </button>
         </div>
       )}

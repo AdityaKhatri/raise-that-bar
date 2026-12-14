@@ -33,7 +33,7 @@ export function ImportSheet({ payload, preview, onDone, onCancel }: Props) {
     <div className="import-overlay">
       <div className="import-sheet">
         <div className="import-sheet__header">
-          <div className="import-sheet__label">Import Workout</div>
+          <div className="import-sheet__label">Import workout</div>
           <div className="import-sheet__name">{preview.workoutName}</div>
           <div className="import-sheet__meta">
             {preview.groups.length} group{preview.groups.length !== 1 ? 's' : ''} · {totalExercises} exercise{totalExercises !== 1 ? 's' : ''}

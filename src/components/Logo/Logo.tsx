@@ -50,7 +50,7 @@ export function LogoFull({ markSize = 40, accent = 'var(--accent)', fg = 'var(--
       <LogoMark size={markSize} accent={accent} fg={fg} />
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: markSize * 0.05 }}>
         <span style={{
-          fontFamily: "'JetBrains Mono', var(--mono)",
+          fontFamily: 'var(--body)',
           fontSize: markSize * 0.2,
           fontWeight: 600,
           letterSpacing: '0.4em',
@@ -61,7 +61,7 @@ export function LogoFull({ markSize = 40, accent = 'var(--accent)', fg = 'var(--
           RAISE THAT
         </span>
         <span style={{
-          fontFamily: "'Space Grotesk', var(--mono)",
+          fontFamily: 'var(--display)',
           fontSize: markSize * 0.65,
           fontWeight: 700,
           letterSpacing: '-0.04em',

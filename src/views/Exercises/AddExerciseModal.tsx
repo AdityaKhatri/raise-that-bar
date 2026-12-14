@@ -98,7 +98,7 @@ export function AddExerciseModal({ open, onClose, onSave, initial }: AddExercise
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={initial ? 'Edit Exercise' : 'New Exercise'} size="md">
+    <Modal open={open} onClose={onClose} title={initial ? 'Edit exercise' : 'New Exercise'} size="md">
       <div className="ex-form">
 
         {/* Error banner */}
@@ -143,7 +143,7 @@ export function AddExerciseModal({ open, onClose, onSave, initial }: AddExercise
 
         {/* Muscle group */}
         <div className="ex-form__field">
-          <label className="ex-form__label">Muscle Group *</label>
+          <label className="ex-form__label">Muscle group *</label>
           <input
             className="ex-form__input"
             value={muscleGroup}
@@ -154,7 +154,7 @@ export function AddExerciseModal({ open, onClose, onSave, initial }: AddExercise
 
         {/* Secondary muscles */}
         <div className="ex-form__field">
-          <label className="ex-form__label">Secondary Muscles</label>
+          <label className="ex-form__label">Secondary muscles</label>
           <input
             className="ex-form__input"
             value={secondaryMuscles}
@@ -172,7 +172,7 @@ export function AddExerciseModal({ open, onClose, onSave, initial }: AddExercise
             </select>
           </div>
           <div className="ex-form__field" style={{ flex: 1 }}>
-            <label className="ex-form__label">Default Unit</label>
+            <label className="ex-form__label">Default unit</label>
             <select className="ex-form__select" value={defaultUnit ?? ''} onChange={e => setDefaultUnit((e.target.value as DefaultUnit) || null)}>
               {UNITS.map(u => <option key={u.label} value={u.value ?? ''}>{u.label}</option>)}
             </select>
@@ -196,7 +196,7 @@ export function AddExerciseModal({ open, onClose, onSave, initial }: AddExercise
         <div className="ex-form__actions">
           <button className="btn outline" onClick={onClose} type="button">Cancel</button>
           <button className="btn primary" onClick={handleSave} disabled={saving} type="button">
-            {saving ? 'Saving…' : initial ? 'Save Changes' : 'Add Exercise'}
+            {saving ? 'Saving…' : initial ? 'Save changes' : 'Add exercise'}
           </button>
         </div>
 

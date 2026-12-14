@@ -382,7 +382,7 @@ export function AnalyzeView({ onBack }: { onBack: () => void }) {
             {/* Body viewer */}
             <section className="analyze-section">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                <h2 className="analyze-section__title" style={{ margin: 0 }}>Muscle Activation</h2>
+                <h2 className="analyze-section__title" style={{ margin: 0 }}>Muscle activation</h2>
                 <div className="body-toggle">
                   <button
                     className={`body-toggle__btn${bodyView === 'svg' ? ' active' : ''}`}
@@ -412,7 +412,7 @@ export function AnalyzeView({ onBack }: { onBack: () => void }) {
 
             {/* Muscle ranking table */}
             <section className="analyze-section">
-              <h2 className="analyze-section__title">Muscle Ranking</h2>
+              <h2 className="analyze-section__title">Muscle ranking</h2>
               <div className="muscle-table">
                 <div className="muscle-table__head">
                   <span>Muscle</span>
@@ -443,7 +443,7 @@ export function AnalyzeView({ onBack }: { onBack: () => void }) {
             {/* Neglected muscles */}
             {analysis.neglected.length > 0 && (
               <section className="analyze-section">
-                <h2 className="analyze-section__title">Not Targeted</h2>
+                <h2 className="analyze-section__title">Not targeted</h2>
                 <div className="neglected-list">
                   {analysis.neglected.map(r => (
                     <span key={r} className="neglected-tag">{getRegionLabel(r)}</span>
@@ -473,7 +473,7 @@ export function AnalyzeView({ onBack }: { onBack: () => void }) {
 
             {/* Training summary */}
             <section className="analyze-section">
-              <h2 className="analyze-section__title">Training Summary</h2>
+              <h2 className="analyze-section__title">Training summary</h2>
               <div className="cardio-grid">
                 <div className="cardio-stat">
                   <span className="cardio-stat__value">{analysis.totalDaysTrained}</span>

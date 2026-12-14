@@ -148,7 +148,10 @@ if (!emulator && !yes) {
 // ─── Write ───────────────────────────────────────────────────────────────────
 
 const modules = { ...planModules };
-const docs = sampleClientDocs({ uid, name: clientName, modules, sex: 'female', bodyweight: 72, strength: 1 });
+const docs = sampleClientDocs({
+  uid, name: clientName, modules, sex: 'female', bodyweight: 72, strength: 1,
+  trainer: { uid: trainerUid, name: String(trainer.displayName || trainer.email) },
+});
 const existed = (await userRef.get()).exists;
 await writeClient(db, userRef, traineeProfile(
   { email: `dummy+${uid}@example.com`, name: clientName, modules, expiresAt: trainerExpiresAt ?? null },

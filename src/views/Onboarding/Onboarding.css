@@ -130,12 +130,10 @@
 }
 
 .onboarding-card-title {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 14px;
   font-weight: 600;
   color: var(--fg);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .onboarding-card-subtitle {
@@ -179,7 +177,7 @@
 
 /* ─── Note ───────────────────────────────────────────────────────────────── */
 .onboarding-note {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   color: var(--fg-mute);
   text-align: center;
@@ -201,11 +199,9 @@
 }
 
 .onboarding-label {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--fg-mute);
 }
 
@@ -224,12 +220,11 @@
   background: transparent;
   border: none;
   cursor: pointer;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 13px;
   font-weight: 600;
   color: var(--fg-dim);
   transition: background 120ms ease, color 120ms ease;
-  letter-spacing: 0.05em;
 }
 
 .onboarding-unit-btn:first-child {
@@ -259,11 +254,9 @@
 }
 
 .ob-install__label {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--fg-mute);
 }
 
@@ -347,11 +340,9 @@
 }
 
 .ob-wizard-count {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--fg-mute);
 }
 
@@ -379,11 +370,9 @@
 }
 
 .ob-wizard-seg__label {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--fg-mute);
 }
 
@@ -440,7 +429,7 @@
 .ob-input-unit span {
   position: absolute;
   right: 12px;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   color: var(--fg-mute);
   pointer-events: none;
@@ -531,7 +520,7 @@
 }
 
 .ob-tdee__val {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 18px;
   font-weight: 700;
   color: var(--fg-dim);
@@ -543,10 +532,8 @@
 }
 
 .ob-tdee__lbl {
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 11px;
   color: var(--fg-mute);
 }
 
@@ -582,7 +569,7 @@
 }
 
 .ob-goal-btn__kcal {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 16px;
   font-weight: 700;
   color: var(--fg);

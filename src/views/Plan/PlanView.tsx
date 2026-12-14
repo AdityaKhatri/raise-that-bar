@@ -5,7 +5,8 @@ import { useDataChanged } from '../../hooks/useDataChanged';
 import { useHistory } from '../../hooks/useHistory';
 import { getPlanDay, putPlanDay, deletePlanDay } from '../../db/plan';
 import { ensureHistory } from '../../sync/history';
-import { getAllWorkouts, putWorkout } from '../../db/workouts';
+import { deleteWorkout, getAllWorkouts, putWorkout } from '../../db/workouts';
+import { blankWorkout } from '../Workouts/workoutTools';
 import { getAllSessions } from '../../db/sessions';
 import { getAllExercises } from '../../db/exercises';
 import { Modal } from '../../components/Modal/Modal';
@@ -34,6 +35,7 @@ export function PlanView() {
   const [tab, setTab] = useState<PlanTab>('calendar');
   const [viewingWorkout, setViewingWorkout] = useState<Workout | null>(null);
   const [editingWorkout, setEditingWorkout] = useState<Workout | null>(null);
+  const [editingNew, setEditingNew] = useState(false);
   const [createChoiceOpen, setCreateChoiceOpen] = useState(false);
   const [aiImporting, setAiImporting] = useState(false);
   const [workouts, setWorkouts] = useState<Workout[]>([]);
@@ -128,22 +130,10 @@ export function PlanView() {
     });
   }
 
-  async function createNewWorkout() {
-    const w: Workout = {
-      id: uid('w'),
-      name: 'New Workout',
-      notes: '',
-      groups: [{
-        id: uid('g'),
-        name: 'Main',
-        groupType: 'main',
-        blocks: [],
-      }],
-      archived: false,
-      updatedAt: Date.now(),
-    };
-    await putWorkout(w);
-    setWorkouts(prev => [...prev, w]);
+  function createNewWorkout() {
+    // Not saved until the first Save (see discardNewWorkout).
+    const w = blankWorkout(uid, Date.now());
+    setEditingNew(true);
     setPickerOpen(false);
     setEditingWorkout(w);
   }
@@ -151,8 +141,18 @@ export function PlanView() {
   async function saveEditingWorkout(w: Workout) {
     const updated = { ...w, updatedAt: Date.now() };
     await putWorkout(updated);
-    setWorkouts(prev => prev.map(x => x.id === updated.id ? updated : x));
+    setWorkouts(prev => prev.some(x => x.id === updated.id) ? prev.map(x => x.id === updated.id ? updated : x) : [...prev, updated]);
     setEditingWorkout(updated);
+  }
+
+  // A workout made with "Build manually" left without exercises: thrown away (deleted if it was saved).
+  async function discardNewWorkout() {
+    if (editingWorkout && workouts.some(x => x.id === editingWorkout.id)) {
+      await deleteWorkout(editingWorkout.id);
+      setWorkouts(prev => prev.filter(x => x.id !== editingWorkout.id));
+    }
+    setEditingWorkout(null);
+    setEditingNew(false);
   }
 
   function removeWorkoutFromDay(date: string, workoutId: string) {
@@ -216,8 +216,10 @@ export function PlanView() {
       <WorkoutEditor
         workout={editingWorkout}
         onSave={saveEditingWorkout}
-        onBack={() => { setEditingWorkout(null); setPickerOpen(true); }}
-        onDiscard={() => setEditingWorkout(null)}
+        onBack={() => { setEditingWorkout(null); setEditingNew(false); setPickerOpen(true); }}
+        onDiscard={() => { setEditingWorkout(null); setEditingNew(false); }}
+        isNew={editingNew}
+        onDiscardNew={discardNewWorkout}
       />
     );
   }
@@ -324,7 +326,7 @@ export function PlanView() {
         <Modal
           open={pickerOpen}
           onClose={() => { setPickerOpen(false); setPickerSearch(''); }}
-          title="Add Workout"
+          title="Add workout"
           size="md"
           headerRight={
             <button className="btn outline btn-sm" onClick={() => { setPickerOpen(false); setPickerSearch(''); setCreateChoiceOpen(true); }}>
@@ -349,7 +351,7 @@ export function PlanView() {
                   <button key={w.id} className="plan-picker-row" onClick={() => { addWorkoutToDay(w); setPickerSearch(''); }}>
                     <div style={{ textAlign: 'left' }}>
                       <div style={{ fontWeight: 700, fontSize: 14 }}>{w.name}</div>
-                      <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--fg-mute)', marginTop: 3, letterSpacing: '0.08em' }}>
+                      <div style={{ fontFamily: 'var(--body)', fontSize: 10, color: 'var(--fg-mute)', marginTop: 3 }}>
                         {w.groups.length} groups · {w.groups.reduce((a, g) => a + g.blocks.length, 0)} exercises
                       </div>
                     </div>
@@ -671,7 +673,7 @@ function PlanWorkoutDetailView({ workout, onBack }: { workout: Workout; onBack: 
                 </span>
               </div>
               {group.blocks.length === 0 && (
-                <div style={{ color: 'var(--fg-mute)', fontFamily: 'var(--mono)', fontSize: 11, padding: '6px 0 8px', letterSpacing: '0.08em' }}>
+                <div style={{ color: 'var(--fg-mute)', fontFamily: 'var(--body)', fontSize: 11, padding: '6px 0 8px' }}>
                   No exercises
                 </div>
               )}

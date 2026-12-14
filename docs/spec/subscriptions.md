@@ -86,6 +86,7 @@ Mirrors the current IndexedDB stores. Every doc keeps the local `id` as its doc 
 | `measurements/{id}` | owner only (waist, hips, body fat, and so on) | none (always on) |
 | `bodyProfile/current` | owner only (height, sex, birth year, activity level) | none (always on) |
 | `foodLogs/{id}` | owner | nutrition |
+| `nutritionComments/{id}` | current trainer only (`authorId: trainerUid`); the owner reads | nutrition |
 | `targets/{id}` | owner, or trainer through `trainerSetTargets` (see below) | nutrition |
 | `exercises/{id}` | owner, `source: "custom"` rows only | workout |
 | `stats/{id}` | Cloud Functions only (triggers, see "Per-user stats"); the owner and their trainer read | none |
@@ -93,6 +94,8 @@ Mirrors the current IndexedDB stores. Every doc keeps the local `id` as its doc 
 - **Body data belongs to the user.** Bodyweight, measurements and body profile are written only by the user. Trainers can read them, never write them.
 - **Calorie targets are versioned.** Each change is a new doc `targets/cg_<ms>`, the app's existing `calorieGoalLog` record plus sync fields: `{ id, date (effective date, YYYY-MM-DD), targetCalories, calculatedMaintenance, weightAtTime, note, setBy: uid, setByRole: 'self' | 'trainer', updatedAt }`. The target in force on a day is the latest doc with `date` on or before it. The Progress screen's step-line goal reads this history. Macro targets are not stored: the protein goal is derived from bodyweight (2 g/kg).
 - **Session comments** are a flat collection keyed by comment id, `{ id, sessionId, text (≤ 2000), authorId, authorName, createdAt, updatedAt }`, not a subcollection of the session, so account sync can pull them into a read-only IndexedDB store like `assignedWorkouts`. The trainer edits and removes (tombstones) only their own; the owner never writes them.
+- **Nutrition comments** are the same for a day of eating: `{ id, date (YYYY-MM-DD), text (≤ 2000), authorId, authorName, createdAt, updatedAt }`, written by the current trainer while the client's nutrition module is on; `date` and `createdAt` never change on an edit. The client sees them on Today under that day's food (pull-only IndexedDB store `nutritionComments`, whole collection, no date window).
+- **Workout tags**: `workouts` docs take an optional `tags: string[]` (≤ 10 tags, each 1..40 characters), free-form labels the owner gives their templates ("push", "week 1") to filter and act on them in bulk.
 - **Who sets targets:**
   - Personal user: always themselves.
   - Trainee: themselves until the trainer sets one. Once the trainer sets a target, `targetsSetBy` becomes `trainer` and the trainee can no longer edit; the UI shows "Set by <trainerName>".
@@ -119,6 +122,7 @@ Mirrors the current IndexedDB stores. Every doc keeps the local `id` as its doc 
   ```
 
   - Moving to another day updates `date`; removing writes a tombstone, like every other synced doc.
+  - The trainer can edit a planned workout that is not done yet (exercises, sets, targets, notes) for that client and day only: the doc is rewritten in place, the template and other clients' copies are untouched.
   - Sessions started from one carry `assignedId` (the doc id), so the trainer sees which planned workouts were done.
   - On the client it is a pull-only IndexedDB store (`assignedWorkouts`): never pushed, and local writes are blocked.
   - Starting one adds the snapshotted custom exercises to the client's own exercises, so the session and Progress can show them.
@@ -397,7 +401,7 @@ A listener that re-reads a whole collection on every start bills every doc each 
 - **Watermarks.** Per collection, the device keeps the newest `syncedAt` it has applied (`meta.syncWatermarks`). Listeners query `syncedAt > watermark − 1 s`. A server snapshot is consistent (it holds every change committed up to its newest `syncedAt`), so the margin only covers rounding to milliseconds; re-applying a doc is a no-op.
 - **First start of a collection on a device** (no watermark yet):
   1. Read the newest doc by `syncedAt` from the server, and start the listener from there.
-  2. Pull the window: dated collections (`sessions`, `plan`, `foodLogs`, `assignedWorkouts`) from `today − WINDOW_DAYS` (35 days); `bodyweight` the newest 60 by date (the latest weight drives the protein goal and kcal estimates however old it is); `foodLogs` also every meal still `pending`, so the pending banner counts all of them. Other collections (`workouts`, `exercises`, `bodyProfile`, `targets`, `sessionComments`, `stats`) are pulled whole.
+  2. Pull the window: dated collections (`sessions`, `plan`, `foodLogs`, `assignedWorkouts`, `nutritionComments`) from `today − WINDOW_DAYS` (35 days); `bodyweight` the newest 60 by date (the latest weight drives the protein goal and kcal estimates however old it is); `foodLogs` also every meal still `pending`, so the pending banner counts all of them. Other collections (`workouts`, `exercises`, `bodyProfile`, `targets`, `sessionComments`, `stats`) are pulled whole.
   3. Record the oldest date the device holds every doc from (`meta.syncHistoryFrom`, per store; `''` = all), then save the watermark.
   Docs pulled this way are applied pull-only: they never cause a push.
 - **Older history on demand** (`src/sync/history.ts`, no Firebase imports). `ensureHistory(stores, from)` fetches the docs dated from `from` up to what the device holds and moves `syncHistoryFrom` back. Today and Plan call it (through `useHistory`) when the selected day or month is older; Profile calls `ensureAllHistory()` before exporting or importing a backup. In legacy mode there is no fetcher and the device holds everything.
@@ -417,8 +421,24 @@ Streaks, totals, charts, records and "Prev:" need every session, not the last 35
 - **Triggers** (`statsOnSession`, `statsOnFoodLog`, `statsOnBodyweight`; v2 `onDocumentWritten`, `europe-west1`). Each rebuilds the one entry its doc feeds from the data as it is now, inside a transaction (a food log re-reads its whole day), and removes the entry from the doc it was in when the date moved. Retried or out-of-order events therefore converge. Unfinished sessions and tombstones have no entry. Every write sets `syncedAt` and an `updatedAt` that always grows, so devices pick it up.
 - **Rules**: the owner and their current trainer read (`canRead`); nobody writes from a client.
 - **Client**: `stats` is a pull-only store. `src/stats/derive.ts` merges the server's summaries with the device's own records: local records for every date from `syncHistoryFrom` (and any record held locally), server summaries for older dates. With all history held (and in legacy mode) the views use local records only, so legacy installs never need stats. Hooks: `useTrainingSummaries`, `useNutritionDays`, `useBodyweightSeries`.
-- **Trainer**: client progress reads the client's stats docs; plan, overview and copy-week read only the month or week shown; the sessions list pages 20 at a time.
+- **Trainer**: see "Trainer reads" below.
 - Size: a month of daily sessions with ten exercises each is well under 100 KB, far below the 1 MiB doc limit.
+
+### Trainer reads
+
+A trainer reads clients' data straight from Firestore (no IndexedDB copy), so every screen reads only what it shows. Firestore bills one read per doc returned (one at least per query); identical live queries share one listener.
+
+- **Client list**, per client: the stats docs `training_<this month>` and `training_<last month>` (last workout, workouts this week; `useLastWorkout`). Only when neither month has a session, one more query: the newest 3 sessions by date.
+- **Dashboard**, per client for the week shown: the `training_` and `nutrition_` stats docs the week touches (one or two each), `assignedWorkouts` dated in the week, and the targets in force (those dated in the week plus the newest one before it). No sessions or food logs.
+- **Client detail** reads per tab, only while the tab is open:
+  - Plan: `plan` and `assignedWorkouts` for the month shown, the month's `training_` stats docs for done sessions, the client's own templates the plan names (by id, 30 per query) and the comments on the month's sessions.
+  - Workouts: `sessions` newest first, 15 per page, "Show older workouts" for the next page; the comments on the sessions shown.
+  - Nutrition: `foodLogs`, `nutritionComments` and the targets in force for the week shown.
+  - Progress: every stats doc, `targets`, custom `exercises` and `bodyProfile` (the charts span all history; stats keep it to a few docs a year).
+  - Manage: the targets from today on, for the calorie target card.
+- **Invites** (Clients tab and `/admin/`): the sent list newest first, 20 per page, "Show older invites" for more (index `invites`: `invitedBy` asc, `createdAt` desc). The seat count reads only the trainer's open invites.
+- **Paged live lists** (`src/lib/pagedQuery.ts`, `usePagedQuery`): each page is its own live query starting after the last doc shown, so "Show more" reads only the next page and each page re-reads only docs that change. A doc pushed off a full page by a newer one is kept in the list until the next page is loaded.
+- Not paged: the admin's users list (every profile; fine at today's numbers) and a device's own `sessionComments` (no date to window by).
 
 ## 6. Legacy mode
 
@@ -445,8 +465,9 @@ Streaks, totals, charts, records and "Prev:" need every session, not the last 35
 - Trainers get a **Clients** tab in the bottom bar next to their own Today, Plan and Workouts ("My training"), with one login. Invites live there, not in Profile.
 - Client list: seats used, invite button and open invites, and per client: access end date (warning when it ends within 14 days), last workout, workouts this week.
 - Client detail tabs:
-  - **Plan**: month calendar with the trainer's planned workouts (move, remove), the client's own plan, and done sessions.
+  - **Plan**: month calendar with the trainer's planned workouts (move, remove), the client's own plan, and done sessions. Tapping a planned workout shows it in full (groups, exercises, sets and targets, notes) with Edit (until it is done), Move and Remove; tapping a done session shows what the client did, set by set, with the trainer's comments, like the Workouts tab. Works the same on phones.
   - **Workouts**: session history and read-only session detail.
+  - **Nutrition** (when the nutrition module is on): the client's food log for one week at a time. A bar per day shows intake against the target in force that day (or against the week's largest day when no target is set). Under it, newest day first, every meal as the client entered it: time, meal, name, the description they typed for the AI estimate, kcal, protein, carbs, notes, how the numbers came about (AI estimate, entered by the client, or still waiting for an estimate, with the last error) and when it was logged. Each day shows its totals against the target and whether it is on target (±15%, `kcalStatus`). Reads only the week shown (`foodLogs` by date). Under each day the trainer's comments on it (`nutritionComments`): add, edit and remove their own while they may write and the client's nutrition module is on.
   - **Progress**: the Progress screen's training, records, body and nutrition charts on the client's data.
   - **Manage**: modules and access end date (`trainerUpdateTrainee`), remove client (`trainerRemoveTrainee`).
 - Planning: pick one of the trainer's own workout templates, tap one or more days, pick one or more clients; one `assignedWorkouts` doc is written per client per day in one batch.
@@ -458,7 +479,17 @@ Streaks, totals, charts, records and "Prev:" need every session, not the last 35
   - adjust dates, sets or targets across selected clients (7b)
 - Nutrition per client: intake vs target (step line from versioned targets), macro split, adherence over a date range.
 - Training per client: sessions per week, volume by muscle group, tonnage trend, PRs (same charts as the Progress screen spec, reused).
-- Overview across clients: who logged this week, who is off target, whose access expires soon.
+- **Workouts tab (everyone, not just trainers)**:
+  - Tags on templates: added in the editor (free text, suggestions from tags already used), shown on each card, and a tag filter row above the list.
+  - Select mode: pick several workouts, then add or remove a tag, archive or unarchive, or delete them (with a confirmation).
+  - Duplicate with variations: from a workout, make 1–12 copies in one step, named from a pattern (e.g. "Upper A · Week {n}", editable per copy), keeping its groups, blocks and tags.
+  - Accidental workouts: "Build manually" no longer saves an empty workout straight away; it is saved on the first Save. Leaving a new workout that has no exercises asks whether to discard it ("Looks like it was created by accident"). Workouts that already exist with no exercises are pointed out above the list, with a way to delete them.
+- Overview across clients (the dashboard, shown when no client is picked; "Dashboard" on phones): one row per client for the week shown (Sunday to Saturday, with previous / next week):
+  - Workouts: a strip of seven days marking days trained, planned workouts still to come and planned workouts missed, with sessions done and "n of m planned done".
+  - Nutrition: seven bars of intake against the target (on target, under, over, waiting for estimates, nothing logged), with days on target out of the finished days logged in full (today and days with meals waiting for an estimate are left out) and the average intake on those days.
+  - Last workout and access end (warning tones as in the client list).
+  - Tapping the nutrition part opens that client's Nutrition tab at the same week, the workouts part their Workouts tab; tapping the name opens the client.
+  - Reads only the week shown per client: its stats docs, `assignedWorkouts` by date and the targets in force (see "Trainer reads").
 - Charts use Chart.js, already in the stack.
 
 **Admin view: separate Vite entry in the same repo**
@@ -479,6 +510,8 @@ Phases keep their original numbers; they are built in the order listed (reordere
 - **Phase 7a.** Trainer client view, write side, first part: planning workouts for one or several clients (`assignedWorkouts`), module toggles and trainee expiry (`trainerUpdateTrainee`), removing a client (`trainerRemoveTrainee`). Invites move from Profile to the Clients tab. Phases 6 and 7a were moved ahead of Phase 10 on 2026-12-11 at the user's request. **Done.** Clients see trainer-planned workouts on Today and in Plan and start them like templates; they cannot change them (pull-only `assignedWorkouts` store). The trainer callables and the `assignedWorkouts` rules are tested on the emulators but not deployed to production yet.
 - **Phase 10.** Desktop layout: the main app uses the width of a laptop or desktop screen (navigation and content laid out for wide screens) instead of a stretched phone layout. Mobile stays as it is. The Clients tab is already responsive (list | detail on wide screens). **Done.** From 1024px a side nav (icon rail, labels from 1280px) replaces the bottom nav and More sheet, and views centre their content at a per-view width, with two columns where they fit (`src/styles/desktop.css`).
 - **Phase 7b.** Trainer client view, write side, rest: `trainerSetTargets`, session comments, copying a week between clients, overview across clients, `leaveTrainer` for trainees, `listMyInvites`. **Done.** Trainers set a client's calorie target from Manage (then only the trainer can change it; the client's Profile shows "Set by <trainer>"), comment on sessions (clients see them on Today and the session page), copy a planned week to another week and other clients from the Plan tab, and see every client's week when no client is picked ("This week" on phones). Trainees can leave their trainer from Profile. Invites take an optional email; the pending screen lists invites sent to the user's email and opens them without the link. Tested on the emulators, not deployed to production yet. Still open from §6a: adjusting dates or sets across selected clients in bulk.
+- **Trainer workout details, editing planned workouts, nutrition comments, Workouts tab rework**, added 2026-12-14 at the user's request (§6a, §2 "Nutrition comments" and "Workout tags"). Adds the `nutritionComments` collection and `tags` on workouts (rules change: deploy the rules before the app).
+- **Trainer dashboard and client nutrition log**, added 2026-12-14 at the user's request (§6a): the overview becomes a dashboard with workout and nutrition bars per client and week navigation, and the client view gets a Nutrition tab with every meal the client logged. Read-only for the trainer; no rules or functions change.
 - **Phase 3b.** Change-only sync and per-user stats (§5, "Change-only sync" and "Per-user stats"), added 2026-12-11 to keep reads and listener costs down. **Done.** Tested on the emulators, not deployed to production yet.
 - **Free trial and trainee grace** (ADR 0003), added 2026-12-11. **Done.** Self-signups start a 14-day trial; the app shows the days left, then read-only with the contact email (`VITE_CONTACT_EMAIL`); the admin view has a Trials tab. Trainees get the 7-day grace. Tested on the emulators, not deployed to production yet.
 - **Phase 2.** Sync adapter refactor: move existing Drive code behind `SyncAdapter`. No behavior change. Moved later: account and legacy installs never sync both ways, so Phase 3 does not need it; it is done together with Phase 8, where Drive data flows into Firestore.

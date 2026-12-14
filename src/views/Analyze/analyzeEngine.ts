@@ -33,8 +33,8 @@ export interface AnalysisResult {
 
 const REGION_LABELS: Record<MuscleRegion, string> = {
   'chest':        'Chest',
-  'upper-back':   'Upper Back',
-  'lower-back':   'Lower Back',
+  'upper-back':   'Upper back',
+  'lower-back':   'Lower back',
   'shoulders':    'Shoulders',
   'biceps':       'Biceps',
   'triceps':      'Triceps',
@@ -45,7 +45,7 @@ const REGION_LABELS: Record<MuscleRegion, string> = {
   'hamstrings':   'Hamstrings',
   'calves':       'Calves',
   'neck':         'Neck',
-  'hip-flexors':  'Hip Flexors',
+  'hip-flexors':  'Hip flexors',
 };
 
 export function getRegionLabel(region: MuscleRegion): string {

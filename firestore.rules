@@ -47,9 +47,17 @@ rules_version = '2';
 //     createdAt: number (epoch ms), updatedAt (all required)
 //   - sessionId and createdAt never change once written
 //
+// nutritionComments/{id}  (nutrition module; written by the current trainer only)
+//   A trainer's comment on one day of the client's eating; the client reads it.
+//   - id (== doc id), date: string (YYYY-MM-DD), text: string (1..2000),
+//     authorId (== the writing trainer's uid; immutable per doc), authorName: string (<= 200),
+//     createdAt: number (epoch ms), updatedAt (all required)
+//   - date and createdAt never change once written
+//
 // workouts/{id}           (workout module)
 //   - id (== doc id), name: string (1..200), groups: list (<= 50), updatedAt (required)
 //   - notes: string (<= 5000), archived: bool (optional)
+//   - tags: list (optional, <= 10) of strings, each 1..40 chars
 //
 // plan/{date}             (workout module)
 //   - date (== doc id, YYYY-MM-DD), workouts: list (<= 20), updatedAt (required)
@@ -190,6 +198,13 @@ service cloud.firestore {
           && moduleOn(profile(uid), 'workout');
     }
 
+    // The same for the client's nutrition: may comment on their days of eating.
+    function trainerCanCoachNutrition(uid) {
+      return isAuthenticated() && exists(userPath(uid)) && isTrainerOf(uid)
+          && canWrite(profile(request.auth.uid))
+          && moduleOn(profile(uid), 'nutrition');
+    }
+
     // ----- Validation helpers (d = request.resource.data) -----
 
     function isDate(s) { return s is string && s.matches('^\\d{4}-\\d{2}-\\d{2}$'); }
@@ -248,14 +263,28 @@ service cloud.firestore {
     }
 
     function isValidWorkout(d, id) {
-      return d.keys().hasOnly(['id', 'name', 'notes', 'groups', 'archived', 'updatedAt', 'syncedAt'])
+      return d.keys().hasOnly(['id', 'name', 'notes', 'groups', 'archived', 'tags', 'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['id', 'name', 'groups', 'updatedAt'])
           && d.id == id && str(d, 'id', 100)
           && str(d, 'name', 200) && d.name.size() > 0
           && d.groups is list && d.groups.size() <= 50
           && validUpdatedAt(d)
           && optStr(d, 'notes', 5000)
-          && optBool(d, 'archived');
+          && optBool(d, 'archived')
+          && validTags(d);
+    }
+
+    // Optional list of up to 10 tags, each a string of 1..40 chars. Rules
+    // cannot loop, so each position is checked; matches() errors (so the rule
+    // denies) on a non-string. One regex per tag keeps the expression count low.
+    function tagAt(t, i) {
+      return t.size() <= i || t[i].matches('^.{1,40}$');
+    }
+    function validTags(d) {
+      return !('tags' in d)
+          || (d.tags is list && d.tags.size() <= 10
+              && tagAt(d.tags, 0) && tagAt(d.tags, 1) && tagAt(d.tags, 2) && tagAt(d.tags, 3) && tagAt(d.tags, 4)
+              && tagAt(d.tags, 5) && tagAt(d.tags, 6) && tagAt(d.tags, 7) && tagAt(d.tags, 8) && tagAt(d.tags, 9));
     }
 
     // A trainer-planned workout: written only by the trainer, as themselves.
@@ -298,6 +327,28 @@ service cloud.firestore {
       return !resource.data.keys().hasAll(['sessionId', 'createdAt'])
           || isTombstone(request.resource.data)
           || (request.resource.data.sessionId == resource.data.sessionId
+              && request.resource.data.createdAt == resource.data.createdAt);
+    }
+
+    // A trainer's comment on a day of eating. Ownership is fixed by authorId == caller.
+    function isValidNutritionComment(d, id) {
+      return d.keys().hasOnly(['id', 'date', 'text', 'authorId', 'authorName', 'createdAt', 'updatedAt', 'syncedAt'])
+          && d.keys().hasAll(['id', 'date', 'text', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
+          && d.id == id && str(d, 'id', 100)
+          && isDate(d.date)
+          && str(d, 'text', 2000) && d.text.size() > 0
+          && d.authorId == request.auth.uid
+          && str(d, 'authorName', 200)
+          && d.createdAt is number && d.createdAt >= 0
+          && d.createdAt <= request.time.toMillis() + 86400000
+          && validUpdatedAt(d);
+    }
+
+    // Editing a live day comment keeps the day it belongs to and when it was made.
+    function dayCommentKeepsIdentity() {
+      return !resource.data.keys().hasAll(['date', 'createdAt'])
+          || isTombstone(request.resource.data)
+          || (request.resource.data.date == resource.data.date
               && request.resource.data.createdAt == resource.data.createdAt);
     }
 
@@ -457,6 +508,19 @@ service cloud.firestore {
                       && resource.data.get('authorId', request.auth.uid) == request.auth.uid
                       && commentKeepsIdentity()
                       && (isValidSessionComment(request.resource.data, id) || isTombstone(request.resource.data));
+        allow delete: if false;
+      }
+
+      // Trainer comments on days of eating: the current, writable trainer, client's
+      // nutrition module on, only over their own docs. The client only reads them.
+      match /nutritionComments/{id} {
+        allow read: if canRead(uid);
+        allow create: if stamped() && trainerCanCoachNutrition(uid)
+                      && (isValidNutritionComment(request.resource.data, id) || isTombstone(request.resource.data));
+        allow update: if stamped() && trainerCanCoachNutrition(uid) && notOlder()
+                      && resource.data.get('authorId', request.auth.uid) == request.auth.uid
+                      && dayCommentKeepsIdentity()
+                      && (isValidNutritionComment(request.resource.data, id) || isTombstone(request.resource.data));
         allow delete: if false;
       }
 

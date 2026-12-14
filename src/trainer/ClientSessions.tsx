@@ -1,16 +1,16 @@
 import { useState } from 'react';
 import { formatDisplayDate, formatDuration } from '../lib/date';
 import type { Session, SessionComment } from '../types';
-import { newComment, removeComment, saveComment, useRecentSessions } from './data';
+import { newComment, removeComment, saveComment, useClientDocsIn, useSessionPages } from './data';
 import { exerciseCount, formatSet, sessionVolume } from './model';
+import { CommentThread } from './CommentThread';
 import type { Notice } from './ClientsView';
 
-/** Sessions per page: the list reads only these (live), not the client's whole history. */
-const PAGE = 20;
+/** Sessions per page: the list reads only the pages shown (live), not the client's whole history. */
+const PAGE = 15;
 
 interface Props {
   clientUid: string;
-  comments: SessionComment[];
   trainer: { uid: string; name: string };
   /** Rules: an active trainer, and the client's Workouts module on. */
   canComment: boolean;
@@ -18,12 +18,13 @@ interface Props {
 }
 
 /** A client's finished sessions, newest first, with a read-only detail and the trainer's comments. */
-export function ClientSessions({ clientUid, comments, trainer, canComment, onNotice }: Props) {
+export function ClientSessions({ clientUid, trainer, canComment, onNotice }: Props) {
   const [openId, setOpenId] = useState<string | null>(null);
-  const [count, setCount] = useState(PAGE);
-  const page = useRecentSessions(clientUid, count);
-  const loaded = page !== null;
-  const sessions = page?.list ?? [];
+  const page = useSessionPages(clientUid, PAGE);
+  const { loaded } = page;
+  const sessions = page.items;
+  // Only the comments on the sessions loaded so far.
+  const comments = useClientDocsIn<SessionComment>(clientUid, 'sessionComments', 'sessionId', sessions.map(s => s.id)).docs;
   const open = sessions.find(s => s.id === openId) ?? null;
   const bySession = new Map<string, SessionComment[]>();
   for (const c of [...comments].sort((a, b) => a.createdAt - b.createdAt)) {
@@ -72,23 +73,26 @@ export function ClientSessions({ clientUid, comments, trainer, canComment, onNot
           </button>
         );
       })}
-      {page?.more && (
-        <button className="btn ghost btn-sm cl-more" onClick={() => setCount(c => c + PAGE)}>Show older workouts</button>
+      {(page.more || page.loadingMore) && (
+        <button className="btn ghost btn-sm cl-more" disabled={page.loadingMore} onClick={page.loadMore}>
+          {page.loadingMore ? 'Loading…' : 'Show older workouts'}
+        </button>
       )}
     </div>
   );
 }
 
-function SessionDetail({ session, planned, onBack, children }: {
+export function SessionDetail({ session, planned, onBack, backLabel = '← All workouts', children }: {
   session: Session;
   planned: boolean;
   onBack: () => void;
+  backLabel?: string;
   children: React.ReactNode;
 }) {
   return (
     <div className="cl-session">
       <div className="cl-session__head">
-        <button className="btn ghost btn-sm" onClick={onBack}>← All workouts</button>
+        <button className="btn ghost btn-sm" onClick={onBack}>{backLabel}</button>
       </div>
       <div className="cl-session__title">{session.workoutName}</div>
       <div className="cl-item__meta">
@@ -127,9 +131,8 @@ function SessionDetail({ session, planned, onBack, children }: {
   );
 }
 
-const MAX_COMMENT = 2000;
-
-function SessionComments({ clientUid, sessionId, comments, trainer, canComment, onNotice }: {
+/** The trainer's comments on one session (sessionComments). */
+export function SessionComments({ clientUid, sessionId, comments, trainer, canComment, onNotice }: {
   clientUid: string;
   sessionId: string;
   comments: SessionComment[];
@@ -137,84 +140,17 @@ function SessionComments({ clientUid, sessionId, comments, trainer, canComment, 
   canComment: boolean;
   onNotice: (n: Notice) => void;
 }) {
-  const [draft, setDraft] = useState('');
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
-
-  function act(p: Promise<void>, done: string) {
-    // Shows at once through the local cache; report only a refusal.
-    p.catch((e: Error) => onNotice({ text: `Not saved: ${e.message}`, error: true }));
-    onNotice({ text: done });
-  }
-
   return (
-    <section className="cl-comments" aria-label="Comments">
-      <div className="cl-session__gname">Comments</div>
-      {comments.length === 0 && <div className="cl-item__meta">No comments yet. Your client sees what you write here with this workout.</div>}
-      {comments.map(c => {
-        const own = c.authorId === trainer.uid;
-        if (editing?.id === c.id) {
-          return (
-            <div key={c.id} className="cl-comment">
-              <textarea
-                className="input cl-comment__input"
-                value={editing.text}
-                maxLength={MAX_COMMENT}
-                rows={3}
-                aria-label="Edit comment"
-                onChange={e => setEditing({ id: c.id, text: e.target.value })}
-              />
-              <div className="cl-row-inline">
-                <button
-                  className="btn btn-primary btn-sm"
-                  disabled={!editing.text.trim()}
-                  onClick={() => {
-                    act(saveComment(clientUid, { ...c, text: editing.text.trim(), updatedAt: Date.now() }), 'Comment saved.');
-                    setEditing(null);
-                  }}
-                >Save</button>
-                <button className="btn ghost btn-sm" onClick={() => setEditing(null)}>Cancel</button>
-              </div>
-            </div>
-          );
-        }
-        return (
-          <div key={c.id} className="cl-comment">
-            <div className="cl-comment__meta">
-              {c.authorName} · {new Date(c.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
-              {c.updatedAt > c.createdAt + 1000 ? ' · edited' : ''}
-            </div>
-            <p className="cl-comment__text">{c.text}</p>
-            {own && canComment && (
-              <div className="cl-row-inline">
-                <button className="btn ghost btn-sm" onClick={() => setEditing({ id: c.id, text: c.text })}>Edit</button>
-                <button className="btn ghost btn-sm" onClick={() => act(removeComment(clientUid, c.id), 'Comment removed.')}>Remove</button>
-              </div>
-            )}
-          </div>
-        );
-      })}
-
-      {canComment && (
-        <div className="cl-comment cl-comment--new">
-          <textarea
-            className="input cl-comment__input"
-            placeholder="Write a comment for your client…"
-            value={draft}
-            maxLength={MAX_COMMENT}
-            rows={3}
-            aria-label="New comment"
-            onChange={e => setDraft(e.target.value)}
-          />
-          <button
-            className="btn btn-primary btn-sm"
-            disabled={!draft.trim()}
-            onClick={() => {
-              act(saveComment(clientUid, newComment(sessionId, draft.trim(), trainer)), 'Comment added.');
-              setDraft('');
-            }}
-          >Add comment</button>
-        </div>
-      )}
-    </section>
+    <CommentThread
+      comments={comments}
+      trainerUid={trainer.uid}
+      canComment={canComment}
+      emptyText="No comments yet. Your client sees what you write here with this workout."
+      placeholder="Write a comment for your client…"
+      onAdd={text => saveComment(clientUid, newComment(sessionId, text, trainer))}
+      onSave={(c, text) => saveComment(clientUid, { ...c, text, updatedAt: Date.now() })}
+      onRemove={c => removeComment(clientUid, c.id)}
+      onNotice={onNotice}
+    />
   );
 }

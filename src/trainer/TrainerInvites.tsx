@@ -4,7 +4,7 @@ import { firebase } from '../lib/firebase';
 import { buildInviteUrl } from '../lib/invite';
 import { InviteLink } from '../components/InviteLink/InviteLink';
 import { addMonthsInput, dateInputFromExpiry, expiryFromDateInput, todayInput } from '../admin/model';
-import { inviteState, looksLikeEmail, trainerInvite, trainerRevokeInvite, useSentInvites } from '../access/invites';
+import { inviteState, looksLikeEmail, trainerInvite, trainerRevokeInvite, useOpenTraineeInvites, useSentInvites } from '../access/invites';
 import type { CreatedInvite, SentInvite } from '../access/invites';
 import type { AccessProfile, Modules } from '../access/types';
 
@@ -19,10 +19,11 @@ export default function TrainerInvites({ uid, profile, canWrite }: Props) {
   const plan: Modules = profile.planModules ?? { workout: false, nutrition: false };
   const ownExpiry = profile.expiresAt ?? 0;
   const [now] = useState(() => Date.now());
-  const { invites, loaded, error: listError } = useSentInvites(uid);
+  const sent = useSentInvites(uid);
+  const { items: invites, loaded, error: listError } = sent;
   const trainees = useTraineeCount(uid);
 
-  const openInvites = invites.filter(i => i.role === 'trainee' && inviteState(i, now) === 'open').length;
+  const openInvites = useOpenTraineeInvites(uid, now) ?? 0;
   const seatLimit = profile.seatLimit ?? 0;
   const seatsUsed = (trainees ?? 0) + openInvites;
   const seatsFree = Math.max(0, seatLimit - seatsUsed);
@@ -125,8 +126,15 @@ export default function TrainerInvites({ uid, profile, canWrite }: Props) {
         <div className="profile-card" style={{ marginTop: 12 }}>
           {listError && <div className="profile-field"><span className="profile-field-hint">{listError}</span></div>}
           {loaded && invites.map((i, idx) => (
-            <InviteRow key={i.id} invite={i} now={now} last={idx === invites.length - 1} />
+            <InviteRow key={i.id} invite={i} now={now} last={idx === invites.length - 1 && !sent.more} />
           ))}
+          {(sent.more || sent.loadingMore) && (
+            <div className="profile-field">
+              <button className="btn ghost btn-sm" disabled={sent.loadingMore} onClick={sent.loadMore}>
+                {sent.loadingMore ? 'Loading…' : 'Show older invites'}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </section>
@@ -152,7 +160,7 @@ function InviteRow({ invite, now, last }: { invite: SentInvite; now: number; las
   return (
     <div className={`profile-field${last ? ' last' : ''}`} style={{ alignItems: 'center' }}>
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <span style={{ fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--fg)' }}>
+        <span style={{ fontFamily: 'var(--body)', fontSize: 12, color: 'var(--fg)' }}>
           {state === 'accepted' ? invite.acceptedEmail ?? 'Accepted' : stateLabel(state)}
         </span>
         <span className="profile-field-hint">

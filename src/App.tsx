@@ -74,7 +74,7 @@ function MoreSheet({ onClose, onNavigate }: { onClose: () => void; onNavigate: (
               width: '100%', display: 'flex', alignItems: 'center', gap: 16,
               padding: '14px 20px', background: 'none', border: 'none',
               borderBottom: '1px solid var(--line-1)', color: 'var(--fg)',
-              fontFamily: 'var(--mono)', fontSize: 14, letterSpacing: '0.04em',
+              fontFamily: 'var(--body)', fontSize: 14,
               cursor: 'pointer', textAlign: 'left',
             }}
           >
@@ -158,6 +158,9 @@ export function App() {
   const view: ViewId = isViewVisible(requestedView, modules) && (requestedView !== 'clients' || trainer)
     ? requestedView : 'today';
   const [moreOpen, setMoreOpen] = useState(false);
+  /** Trainers: a workout picked in the Workouts tab to plan for clients. */
+  const [planWorkoutId, setPlanWorkoutId] = useState<string | null>(null);
+  const clearPlanWorkout = useCallback(() => setPlanWorkoutId(null), []);
   const [importState, setImportState] = useState<{
     payload: SharePayload;
     preview: ImportPreview;
@@ -254,7 +257,11 @@ export function App() {
             <main style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
               {view === 'today'    && <TodayView />}
               {view === 'plan'     && <PlanView />}
-              {view === 'workouts' && <WorkoutsView />}
+              {view === 'workouts' && (
+                <WorkoutsView onPlanForClients={trainer?.profile && trainer.canWrite && trainer.profile.planModules?.workout
+                  ? id => { setPlanWorkoutId(id); setView('clients'); }
+                  : undefined} />
+              )}
               {view === 'library'  && <ExercisesView onOpenEditor={() => setView('editor')} />}
               {view === 'profile'  && <ProfileView />}
               {view === 'progress' && <ProgressView onBack={() => setView('today')} />}
@@ -262,7 +269,8 @@ export function App() {
               {view === 'editor'   && <ExerciseEditorView onBack={() => setView('library')} />}
               {view === 'clients'  && trainer?.profile && (
                 <Suspense fallback={null}>
-                  <ClientsView uid={trainer.uid} profile={trainer.profile} canWrite={trainer.canWrite} />
+                  <ClientsView uid={trainer.uid} profile={trainer.profile} canWrite={trainer.canWrite}
+                    planWorkoutId={planWorkoutId} onPlanWorkoutHandled={clearPlanWorkout} />
                 </Suspense>
               )}
             </main>
@@ -291,9 +299,8 @@ export function App() {
             alignItems: 'center',
             justifyContent: 'space-between',
             padding: '10px 16px',
-            fontFamily: 'var(--mono)',
+            fontFamily: 'var(--body)',
             fontSize: 12,
-            letterSpacing: '0.04em',
             zIndex: 500,
           }}>
             <span>Update available</span>
@@ -305,10 +312,9 @@ export function App() {
                 border: 'none',
                 borderRadius: 4,
                 padding: '5px 12px',
-                fontFamily: 'var(--mono)',
+                fontFamily: 'var(--body)',
                 fontSize: 11,
                 fontWeight: 700,
-                letterSpacing: '0.08em',
                 cursor: 'pointer',
               }}
             >
@@ -342,10 +348,9 @@ export function App() {
             color: '#fff',
             borderRadius: 4,
             padding: '10px 14px',
-            fontFamily: 'var(--mono)',
+            fontFamily: 'var(--body)',
             fontSize: 12,
             fontWeight: 600,
-            letterSpacing: '0.06em',
             zIndex: 200,
             display: 'flex',
             alignItems: 'center',

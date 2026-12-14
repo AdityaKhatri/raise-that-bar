@@ -1,18 +1,22 @@
 import { useState } from 'react';
 import { formatDisplayDate, today } from '../lib/date';
-import type { AssignedWorkout, PlanDay, Workout } from '../types';
+import type { AssignedWorkout, PlanDay, SessionComment, Workout } from '../types';
+import { summariesFromDocs } from '../stats/derive';
 import type { SessionSummary } from '../stats/derive';
-import { moveAssigned, removeAssigned, useClientDocsBetween } from './data';
-import { monthCells, monthLabel, shiftMonth, weekStart } from './model';
+import { useClientDocsBetween, useClientDocsIn, useClientStats } from './data';
+import { AssignedDetail, SessionById } from './PlanDetails';
+import { monthCells, monthLabel, shiftMonth, trainingDocIds, weekStart } from './model';
 import type { Notice } from './ClientsView';
 
 interface Props {
   clientUid: string;
-  ownWorkouts: Workout[];
-  /** Every finished session of the client (from their stats). */
-  summaries: SessionSummary[];
   canPlan: boolean;
+  trainer: { uid: string; name: string };
+  /** Rules: an active trainer, and the client's Workouts module on. */
+  canComment: boolean;
   onPlan: (dates: string[]) => void;
+  /** Edit one planned workout (this client, this day). */
+  onEditAssigned: (a: AssignedWorkout) => void;
   /** Copy the week that starts on this Sunday. */
   onCopyWeek: (weekStart: string) => void;
   onNotice: (n: Notice) => void;
@@ -21,8 +25,11 @@ interface Props {
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
 /** Month calendar of the trainer's planned workouts, the client's own plan and done sessions. */
-export function ClientPlan({ clientUid, ownWorkouts, summaries, canPlan, onPlan, onCopyWeek, onNotice }: Props) {
+type Open = { kind: 'assigned'; id: string } | { kind: 'session'; id: string; back: Open | null };
+
+export function ClientPlan({ clientUid, canPlan, trainer, canComment, onPlan, onEditAssigned, onCopyWeek, onNotice }: Props) {
   const now = new Date();
+  const [open, setOpen] = useState<Open | null>(null);
   const [{ year, month }, setMonth] = useState({ year: now.getFullYear(), month: now.getMonth() });
   const [selected, setSelected] = useState<string>(today());
   const cells = monthCells(year, month);
@@ -30,7 +37,12 @@ export function ClientPlan({ clientUid, ownWorkouts, summaries, canPlan, onPlan,
   // Only the month on screen (and the selected day, which is in it).
   const assigned = useClientDocsBetween<AssignedWorkout>(clientUid, 'assignedWorkouts', days[0], days[days.length - 1]).docs;
   const ownPlan = useClientDocsBetween<PlanDay>(clientUid, 'plan', days[0], days[days.length - 1]).docs;
-  const sessions = summaries;
+  // Done sessions from the month's stats doc; templates only those the month's own plan names;
+  // comments only on the month's sessions.
+  const stats = useClientStats(clientUid, trainingDocIds(days[0], days[days.length - 1]));
+  const sessions = summariesFromDocs(stats.docs).filter(x => x.date >= days[0] && x.date <= days[days.length - 1]);
+  const ownWorkouts = useClientDocsIn<Workout>(clientUid, 'workouts', 'id', ownPlan.flatMap(p => p.workouts.map(w => w.workoutId))).docs;
+  const comments = useClientDocsIn<SessionComment>(clientUid, 'sessionComments', 'sessionId', sessions.map(x => x.id)).docs;
 
   const byDate = <T extends { date: string }>(list: T[]) => {
     const m = new Map<string, T[]>();
@@ -42,6 +54,7 @@ export function ClientPlan({ clientUid, ownWorkouts, summaries, canPlan, onPlan,
   const planByDate = new Map(ownPlan.map(p => [p.date, p]));
   const workoutName = new Map(ownWorkouts.map(w => [w.id, w.name]));
   const doneAssigned = new Set(sessions.map(s => s.assignedId).filter(Boolean));
+  const sessionOf = (assignedId: string) => sessions.find(s => s.assignedId === assignedId)?.id ?? null;
 
   const todayStr = today();
 
@@ -52,6 +65,37 @@ export function ClientPlan({ clientUid, ownWorkouts, summaries, canPlan, onPlan,
     const t = today();
     const prefix = `${m.year}-${String(m.month + 1).padStart(2, '0')}`;
     setSelected(t.startsWith(prefix) ? t : `${prefix}-01`);
+  }
+
+  if (open?.kind === 'assigned') {
+    const a = assigned.find(x => x.id === open.id);
+    if (a) {
+      return (
+        <AssignedDetail
+          clientUid={clientUid}
+          assigned={a}
+          doneSessionId={sessionOf(a.id)}
+          canPlan={canPlan}
+          onBack={() => setOpen(null)}
+          onEdit={() => onEditAssigned(a)}
+          onOpenSession={id => setOpen({ kind: 'session', id, back: open })}
+          onNotice={onNotice}
+        />
+      );
+    }
+  }
+  if (open?.kind === 'session') {
+    return (
+      <SessionById
+        clientUid={clientUid}
+        sessionId={open.id}
+        comments={comments}
+        trainer={trainer}
+        canComment={canComment}
+        onBack={() => setOpen(open.back)}
+        onNotice={onNotice}
+      />
+    );
   }
 
   return (
@@ -101,14 +145,15 @@ export function ClientPlan({ clientUid, ownWorkouts, summaries, canPlan, onPlan,
       <DayPanel
         key={selected}
         date={selected}
-        clientUid={clientUid}
         assigned={assignedByDate.get(selected) ?? []}
         own={(planByDate.get(selected)?.workouts ?? []).map(pw => workoutName.get(pw.workoutId) ?? 'A workout of their own')}
         sessions={sessionsByDate.get(selected) ?? []}
         doneAssigned={doneAssigned}
+        commentCount={id => comments.filter(c => c.sessionId === id).length}
         canPlan={canPlan}
         onPlan={() => onPlan([selected])}
-        onNotice={onNotice}
+        onOpenAssigned={id => setOpen({ kind: 'assigned', id })}
+        onOpenSession={id => setOpen({ kind: 'session', id, back: null })}
       />
 
       <div className="cl-legend">
@@ -121,26 +166,19 @@ export function ClientPlan({ clientUid, ownWorkouts, summaries, canPlan, onPlan,
   );
 }
 
-function DayPanel({ date, clientUid, assigned, own, sessions, doneAssigned, canPlan, onPlan, onNotice }: {
+function DayPanel({ date, assigned, own, sessions, doneAssigned, commentCount, canPlan, onPlan, onOpenAssigned, onOpenSession }: {
   date: string;
-  clientUid: string;
   assigned: AssignedWorkout[];
   own: string[];
   sessions: SessionSummary[];
   doneAssigned: Set<string | null | undefined>;
+  commentCount: (sessionId: string) => number;
   canPlan: boolean;
   onPlan: () => void;
-  onNotice: (n: Notice) => void;
+  onOpenAssigned: (id: string) => void;
+  onOpenSession: (id: string) => void;
 }) {
-  const [moving, setMoving] = useState<string | null>(null);
-  const [moveTo, setMoveTo] = useState(date);
-  const extra = sessions.filter(s => !s.assignedId);
-
-  function act(p: Promise<void>, done: string) {
-    // Shows at once through the local cache; report only a refusal.
-    p.catch((e: Error) => onNotice({ text: `Not saved: ${e.message}`, error: true }));
-    onNotice({ text: done });
-  }
+  const extra = sessions.filter(s => !s.assignedId || !assigned.some(a => a.id === s.assignedId));
 
   return (
     <div className="cl-day">
@@ -157,32 +195,15 @@ function DayPanel({ date, clientUid, assigned, own, sessions, doneAssigned, canP
         const done = doneAssigned.has(a.id);
         const exCount = a.workout.groups.reduce((n, g) => n + g.blocks.length, 0);
         return (
-          <div key={a.id} className={`cl-item cl-item--assigned${done ? ' is-done' : ''}`}>
+          <button key={a.id} className={`cl-item cl-item--button cl-item--assigned${done ? ' is-done' : ''}`} onClick={() => onOpenAssigned(a.id)}>
             <div className="cl-item__main">
               <span className="cl-item__name">{a.workout.name}</span>
               <span className="cl-item__meta">
                 {exCount} exercise{exCount === 1 ? '' : 's'}{a.note ? ` · ${a.note}` : ''} · {done ? 'Done' : 'Planned by you'}
               </span>
             </div>
-            {canPlan && !done && (
-              moving === a.id ? (
-                <div className="cl-item__actions">
-                  <input className="input cl-date" type="date" value={moveTo} onChange={e => setMoveTo(e.target.value)} aria-label="Move to" />
-                  <button
-                    className="btn btn-primary btn-sm"
-                    disabled={!moveTo || moveTo === date}
-                    onClick={() => { act(moveAssigned(clientUid, a, moveTo), `Moved to ${formatDisplayDate(moveTo)}.`); setMoving(null); }}
-                  >Move</button>
-                  <button className="btn ghost btn-sm" onClick={() => setMoving(null)}>Cancel</button>
-                </div>
-              ) : (
-                <div className="cl-item__actions">
-                  <button className="btn ghost btn-sm" onClick={() => { setMoving(a.id); setMoveTo(date); }}>Move</button>
-                  <button className="btn ghost btn-sm" onClick={() => act(removeAssigned(clientUid, a.id), `Removed ${a.workout.name}.`)}>Remove</button>
-                </div>
-              )
-            )}
-          </div>
+            <span className="cl-item__chevron" aria-hidden="true">›</span>
+          </button>
         );
       })}
 
@@ -195,14 +216,21 @@ function DayPanel({ date, clientUid, assigned, own, sessions, doneAssigned, canP
         </div>
       ))}
 
-      {extra.map(s => (
-        <div key={s.id} className="cl-item cl-item--done">
-          <div className="cl-item__main">
-            <span className="cl-item__name">{s.workoutName}</span>
-            <span className="cl-item__meta">Logged{s.unplanned ? ' (freestyle)' : ''}</span>
-          </div>
-        </div>
-      ))}
+      {extra.map(s => {
+        const n = commentCount(s.id);
+        return (
+          <button key={s.id} className="cl-item cl-item--button cl-item--done" onClick={() => onOpenSession(s.id)}>
+            <div className="cl-item__main">
+              <span className="cl-item__name">{s.workoutName}</span>
+              <span className="cl-item__meta">
+                Logged{s.unplanned ? ' (freestyle)' : ''}{s.exercises.length ? ` · ${s.exercises.length} exercises` : ''}
+              </span>
+            </div>
+            {n > 0 && <span className="cl-badge cl-badge--note">{n} comment{n === 1 ? '' : 's'}</span>}
+            <span className="cl-item__chevron" aria-hidden="true">›</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

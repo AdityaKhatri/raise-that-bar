@@ -61,6 +61,7 @@ const PROFILES: Record<string, Record<string, unknown>> = {
   carol: base('personal', 'active'),             // open, unaccepted invite from trainerX
   dave: base('personal', 'pending'),             // former trainee of trainerX
   traineeNoWorkout: trainee('trainerX', { modules: { workout: false, nutrition: true } }),
+  traineeNoNutrition: trainee('trainerX', { modules: workoutOnly }),
 };
 
 const db = (uid: string | null): Firestore =>
@@ -105,6 +106,10 @@ const comment = (id: string, authorId: string, updatedAt = NOW) => ({
   id, sessionId: 's1', text: 'Great depth on the squats.', authorId, authorName: 'Coach X',
   createdAt: NOW, updatedAt, syncedAt: stamp(),
 });
+const dayComment = (id: string, authorId: string, updatedAt = NOW) => ({
+  id, date: '2026-12-10', text: 'Good protein today, add some veg at dinner.', authorId, authorName: 'Coach X',
+  createdAt: NOW, updatedAt, syncedAt: stamp(),
+});
 const tomb = (updatedAt = NOW) => ({ deleted: true, updatedAt, syncedAt: stamp() });
 const omit = (d: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== key));
 
@@ -131,6 +136,8 @@ beforeAll(async () => {
     await setDoc(doc(fs, 'users', 'traineeT1', 'sessionComments', 'c1'), comment('c1', 'trainerX'));
     // Written by trainerY back when traineeT1 trained with them.
     await setDoc(doc(fs, 'users', 'traineeT1', 'sessionComments', 'cOld'), comment('cOld', 'trainerY'));
+    await setDoc(doc(fs, 'users', 'traineeT1', 'nutritionComments', 'nc1'), dayComment('nc1', 'trainerX'));
+    await setDoc(doc(fs, 'users', 'traineeT1', 'nutritionComments', 'ncOld'), dayComment('ncOld', 'trainerY'));
     await setDoc(doc(fs, 'users', 'traineeT1', 'stats', 'training_2026'), {
       id: 'training_2026', year: 2026, sessions: {}, updatedAt: NOW, syncedAt: stamp(),
     });
@@ -464,6 +471,94 @@ describe('trainer comments on sessions (sessionComments)', () => {
     await assertFails(w({ ...comment('v2', 'trainerX', NOW + 30), sessionId: 'other' }));
     await assertFails(w({ ...comment('v2', 'trainerX', NOW + 30), createdAt: NOW - 1000 }));
     await assertSucceeds(w({ ...comment('v2', 'trainerX', NOW + 30), text: 'Still the same comment.' }));
+  });
+});
+
+describe('trainer comments on days of eating (nutritionComments)', () => {
+  const c = (as: string, id: string, uid = 'traineeT1') => ref(as, uid, 'nutritionComments', id);
+
+  it('the client and their trainer read them; nobody else does', async () => {
+    await assertSucceeds(getDoc(c('traineeT1', 'nc1')));
+    await assertSucceeds(getDocs(collection(db('traineeT1'), 'users', 'traineeT1', 'nutritionComments')));
+    await assertSucceeds(getDocs(collection(db('trainerX'), 'users', 'traineeT1', 'nutritionComments')));
+    await assertFails(getDoc(c('trainerY', 'nc1')));
+    await assertFails(getDoc(c('alice', 'nc1')));
+    await assertFails(getDoc(c('adminUser', 'nc1')));
+  });
+  it('the current trainer adds, edits and removes their comments', async () => {
+    await assertSucceeds(setDoc(c('trainerX', 'ncNew'), dayComment('ncNew', 'trainerX')));
+    await assertSucceeds(setDoc(c('trainerX', 'ncNew'), { ...dayComment('ncNew', 'trainerX', NOW + 5), text: 'Edited.' }));
+    await assertSucceeds(setDoc(c('trainerX', 'ncNew'), tomb(NOW + 10)));
+    await assertFails(deleteDoc(c('trainerX', 'nc1')));
+  });
+  it('the client cannot write them', async () => {
+    await assertFails(setDoc(c('traineeT1', 'nc1'), { ...dayComment('nc1', 'trainerX', NOW + 5), text: 'Changed.' }));
+    await assertFails(setDoc(c('traineeT1', 'nc1'), tomb(NOW + 5)));
+    await assertFails(setDoc(c('traineeT1', 'mine'), dayComment('mine', 'traineeT1')));
+    await assertFails(setDoc(c('alice', 'own', 'alice'), dayComment('own', 'alice')));
+    await assertFails(deleteDoc(c('traineeT1', 'nc1')));
+  });
+  it('a trainer writes only as themselves, only for their own clients, only over their own comments', async () => {
+    await assertFails(setDoc(c('trainerX', 'forged'), dayComment('forged', 'trainerY')));
+    await assertFails(setDoc(c('trainerY', 'y1'), dayComment('y1', 'trainerY')));
+    await assertFails(setDoc(c('trainerX', 'x2', 'alice'), dayComment('x2', 'trainerX')));
+    await assertFails(setDoc(c('trainerX', 'ncOld'), dayComment('ncOld', 'trainerX', NOW + 5)));
+    await assertFails(setDoc(c('trainerX', 'ncOld'), tomb(NOW + 5)));
+  });
+  it('needs the client\'s nutrition module, not the workout one, and a trainer who may write', async () => {
+    await assertFails(setDoc(c('trainerX', 'n1', 'traineeNoNutrition'), dayComment('n1', 'trainerX')));
+    await assertSucceeds(setDoc(c('trainerX', 'n2', 'traineeNoWorkout'), dayComment('n2', 'trainerX')));
+    await assertFails(setDoc(c('trainerOld', 'o1', 'traineeOld'), dayComment('o1', 'trainerOld')));
+    await assertFails(setDoc(c('trainerBanned', 'b1', 'traineeBanned'), dayComment('b1', 'trainerBanned')));
+  });
+  it('validates the comment', async () => {
+    const w = (d: Record<string, unknown>) => setDoc(c('trainerX', 'v1'), d);
+    await assertFails(w({ ...dayComment('v1', 'trainerX'), extra: 1 }));
+    await assertFails(w({ ...dayComment('v1', 'trainerX'), sessionId: 's1' }));
+    await assertFails(w(omit(dayComment('v1', 'trainerX'), 'authorName')));
+    await assertFails(w(omit(dayComment('v1', 'trainerX'), 'date')));
+    await assertFails(w({ ...dayComment('v1', 'trainerX'), date: '10/12/2026' }));
+    await assertFails(w({ ...dayComment('v1', 'trainerX'), text: '' }));
+    await assertFails(w({ ...dayComment('v1', 'trainerX'), text: 'x'.repeat(2001) }));
+    await assertFails(w({ ...dayComment('v1', 'trainerX'), id: 'other' }));
+    await assertFails(w({ ...dayComment('v1', 'trainerX'), createdAt: NOW + 2 * 86400000 }));
+    await assertFails(w({ ...dayComment('v1', 'trainerX'), createdAt: 'yesterday' }));
+    await assertSucceeds(w(dayComment('v1', 'trainerX')));
+  });
+  it('keeps last-write-wins, the day and the creation time', async () => {
+    const w = (d: Record<string, unknown>) => setDoc(c('trainerX', 'v2'), d);
+    await assertSucceeds(w(dayComment('v2', 'trainerX', NOW + 20)));
+    await assertFails(w(dayComment('v2', 'trainerX', NOW + 10)));
+    await assertFails(w({ ...dayComment('v2', 'trainerX', NOW + 30), date: '2026-12-11' }));
+    await assertFails(w({ ...dayComment('v2', 'trainerX', NOW + 30), createdAt: NOW - 1000 }));
+    await assertSucceeds(w({ ...dayComment('v2', 'trainerX', NOW + 30), text: 'Still the same comment.' }));
+  });
+  it('needs syncedAt == request.time', async () => {
+    const d = dayComment('st5', 'trainerX');
+    for (const bad of [omit(d, 'syncedAt'), { ...d, syncedAt: Timestamp.now() }, { ...d, syncedAt: NOW }]) {
+      await assertFails(setDoc(c('trainerX', 'st5'), bad));
+    }
+    await assertSucceeds(setDoc(c('trainerX', 'st5'), d));
+  });
+});
+
+describe('workout tags', () => {
+  const w = (d: Record<string, unknown>) => setDoc(ref('alice', 'alice', 'workouts', 'tagged'), { ...workout('tagged'), ...d, updatedAt: Date.now() });
+  it('accepts up to 10 short tags, or none', async () => {
+    await assertSucceeds(w({ tags: ['push', 'week 1'] }));
+    await assertSucceeds(w({ tags: [] }));
+    await assertSucceeds(w({ tags: Array.from({ length: 10 }, (_, i) => `tag ${i} ${'x'.repeat(34)}`) }));
+    await assertSucceeds(w({}));
+  });
+  it('refuses more than 10, empty or non-string tags, or a non-list', async () => {
+    await assertFails(w({ tags: Array.from({ length: 11 }, (_, i) => `t${i}`) }));
+    await assertFails(w({ tags: ['push', ''] }));
+    await assertFails(w({ tags: ['push', 3] }));
+    await assertFails(w({ tags: [{ name: 'push' }] }));
+    await assertFails(w({ tags: 'push' }));
+    await assertFails(w({ tags: ['push', 'x'.repeat(41)] }));
+    await assertFails(w({ tags: Array.from({ length: 10 }, (_, i) => (i === 9 ? 7 : `t${i}`)) }));
+    await assertSucceeds(w({ tags: ['x'.repeat(40)] }));
   });
 });
 
