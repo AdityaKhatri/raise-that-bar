@@ -30,7 +30,7 @@ export function ClientList({
           <div className="cl-sub">{clients.length} of {seatLimit} seat{seatLimit === 1 ? '' : 's'} used</div>
         </div>
         <div className="cl-list__actions">
-          {clients.length > 0 && <button className="btn ghost btn-sm cl-ov-open" onClick={onOverview}>This week</button>}
+          {clients.length > 0 && <button className="btn ghost btn-sm" onClick={onOverview}>Dashboard</button>}
           <button className="btn outline btn-sm" onClick={onInvite}>Invite</button>
           {canPlan && clients.length > 0 && (
             <button className="btn btn-primary btn-sm" onClick={onPlan}>Plan workouts</button>

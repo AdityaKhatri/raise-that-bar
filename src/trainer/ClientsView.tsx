@@ -6,6 +6,7 @@ import type { Exercise } from '../types';
 import { useClients } from './data';
 import { ClientList } from './ClientList';
 import { ClientDetail } from './ClientDetail';
+import type { ClientFocus } from './ClientDetail';
 import { ClientsOverview } from './ClientsOverview';
 import { PlanSheet } from './PlanSheet';
 import type { PlanRequest } from './PlanSheet';
@@ -33,6 +34,8 @@ export interface Notice {
 export default function ClientsView({ uid, profile, canWrite }: Props) {
   const { clients, loaded, error } = useClients(uid);
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
+  /** Opened from the dashboard: the tab (and week) to show first. */
+  const [focus, setFocus] = useState<ClientFocus | undefined>(undefined);
   /** Phones: the overview replaces the list (on wide screens it shows whenever no client is picked). */
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -66,7 +69,7 @@ export default function ClientsView({ uid, profile, canWrite }: Props) {
           selectedUid={client?.uid ?? null}
           canWrite={canWrite}
           canPlan={canWrite && plan.workout}
-          onSelect={uid => { setSelectedUid(uid); setOverviewOpen(false); }}
+          onSelect={uid => { setSelectedUid(uid); setFocus(undefined); setOverviewOpen(false); }}
           onOverview={() => { setSelectedUid(null); setOverviewOpen(true); }}
           onInvite={() => setInviteOpen(true)}
           onPlan={() => setPlanRequest({ clientUids: [], dates: [] })}
@@ -76,14 +79,15 @@ export default function ClientsView({ uid, profile, canWrite }: Props) {
       <section className="cl-detail">
         {client ? (
           <ClientDetail
-            key={client.uid}
+            key={`${client.uid}/${focus?.tab ?? ''}/${focus?.week ?? ''}`}
             client={client}
+            focus={focus}
             planModules={plan}
             trainer={trainer}
             trainerExpiresAt={profile.expiresAt}
             canWrite={canWrite}
             library={library}
-            onBack={() => setSelectedUid(null)}
+            onBack={() => { setSelectedUid(null); setFocus(undefined); }}
             onPlan={dates => setPlanRequest({ clientUids: [client.uid], dates })}
             onCopyWeek={start => setCopyRequest({ sourceUid: client.uid, weekStart: start })}
             onNotice={setNotice}
@@ -92,7 +96,7 @@ export default function ClientsView({ uid, profile, canWrite }: Props) {
           <ClientsOverview
             clients={clients}
             planModules={plan}
-            onSelect={uid => { setSelectedUid(uid); setOverviewOpen(false); }}
+            onOpen={(uid, f) => { setSelectedUid(uid); setFocus(f); setOverviewOpen(false); }}
             onBack={() => setOverviewOpen(false)}
           />
         )}
