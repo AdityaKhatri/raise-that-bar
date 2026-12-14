@@ -47,15 +47,15 @@ export function ExerciseDetailModal({ exercise, open, onClose, onEdit, onArchive
 
           {/* Details */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)' }}>
-            <Detail label="Muscle Group" value={exercise.muscleGroup} />
+            <Detail label="Muscle group" value={exercise.muscleGroup} />
             <Detail label="Equipment" value={exercise.equipment} />
             <Detail label="Category" value={exercise.category} />
-            {exercise.defaultUnit && <Detail label="Default Unit" value={exercise.defaultUnit} />}
+            {exercise.defaultUnit && <Detail label="Default unit" value={exercise.defaultUnit} />}
           </div>
 
           {exercise.secondaryMuscles.length > 0 && (
             <div>
-              <div className="label">Secondary Muscles</div>
+              <div className="label">Secondary muscles</div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
                 {exercise.secondaryMuscles.map(m => (
                   <span key={m} className="chip">{m}</span>

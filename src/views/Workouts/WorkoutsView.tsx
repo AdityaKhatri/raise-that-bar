@@ -426,7 +426,7 @@ export function WorkoutsView({ onPlanForClients }: {
             </svg>
             <h3>No workout templates</h3>
             <p>Create your first template to start planning sessions.</p>
-            <button className="btn primary" style={{ flex: 'none' }} onClick={createWorkout}>Create Workout</button>
+            <button className="btn primary" style={{ flex: 'none' }} onClick={createWorkout}>Create workout</button>
           </div>
         ) : (
           <>
@@ -815,7 +815,7 @@ function ExercisePicker({ open, onClose, onPick }: {
     .sort((a, b) => a.name.localeCompare(b.name));
 
   return (
-    <Modal open={open} onClose={onClose} title="Pick Exercise" size="full">
+    <Modal open={open} onClose={onClose} title="Pick exercise" size="full">
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <SearchBar value={search} onChange={setSearch} placeholder="Search exercises…" />
         {filtered.length === 0 ? (
@@ -1116,7 +1116,7 @@ export function WorkoutEditor({ workout, onSave, onBack, onDiscard, isNew = fals
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
                 </svg>
-                Add Exercise
+                Add exercise
               </button>
             </div>
           );
@@ -1127,7 +1127,7 @@ export function WorkoutEditor({ workout, onSave, onBack, onDiscard, isNew = fals
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
             </svg>
-            Add Group
+            Add group
           </button>
         </div>
       </div>

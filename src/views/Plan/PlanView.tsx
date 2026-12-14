@@ -326,7 +326,7 @@ export function PlanView() {
         <Modal
           open={pickerOpen}
           onClose={() => { setPickerOpen(false); setPickerSearch(''); }}
-          title="Add Workout"
+          title="Add workout"
           size="md"
           headerRight={
             <button className="btn outline btn-sm" onClick={() => { setPickerOpen(false); setPickerSearch(''); setCreateChoiceOpen(true); }}>

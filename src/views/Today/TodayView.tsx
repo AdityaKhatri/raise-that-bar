@@ -608,7 +608,7 @@ function WeekRing({ sessionDates, kcalTotals, goalForDate, selectedDate, onSelec
   });
 
   const isCurrentWeek = days.some(d => d.isToday);
-  const weekLabel = isCurrentWeek ? 'This Week' : formatWeekRange(days[0].iso, days[6].iso);
+  const weekLabel = isCurrentWeek ? 'This week' : formatWeekRange(days[0].iso, days[6].iso);
 
   return (
     <div className="week-ring">
@@ -785,7 +785,7 @@ function NutritionSection({ logs, comments, goal, proteinGoalG, pendingTotal, es
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
             <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
           </svg>
-          Add Meal
+          Add meal
         </button>
       </div>
 
@@ -1044,7 +1044,7 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
     <div className="meal-sheet-overlay" onClick={onClose}>
       <div className="meal-sheet" onClick={e => e.stopPropagation()}>
         <div className="meal-sheet__header">
-          <span className="meal-sheet__title">{initialLog ? 'Edit Meal' : 'Add Meal'}</span>
+          <span className="meal-sheet__title">{initialLog ? 'Edit meal' : 'Add meal'}</span>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
@@ -1180,7 +1180,7 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
             disabled={!canSave}
             onClick={() => onSave(buildEntry())}
           >
-            {!hasNumbers && canSave ? 'Save · estimate later' : initialLog ? 'Save Changes' : 'Add Meal'}
+            {!hasNumbers && canSave ? 'Save · estimate later' : initialLog ? 'Save changes' : 'Add meal'}
           </button>
         </div>
       </div>
@@ -1522,7 +1522,7 @@ function ActiveSessionView({ onFinish }: { onFinish: (session: Session) => void 
 
   return (
     <div className="today-view">
-      <Topbar title={isEditing ? 'Session / Editing' : 'Session / In Progress'} />
+      <Topbar title={isEditing ? 'Session / Editing' : 'Session / In progress'} />
 
       {/* Editing banner */}
       {isEditing && (
@@ -1582,7 +1582,7 @@ function ActiveSessionView({ onFinish }: { onFinish: (session: Session) => void 
                     className="icon-btn"
                     style={{ width: 22, height: 22, borderRadius: 3 }}
                     onClick={() => setPickerGroupId(group.id)}
-                    title="Add Exercise"
+                    title="Add exercise"
                   >
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                       <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
@@ -1808,7 +1808,7 @@ function ActiveSessionView({ onFinish }: { onFinish: (session: Session) => void 
                                             <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
                                               <polygon points="5,3 19,12 5,21" />
                                             </svg>
-                                            Start Timer
+                                            Start timer
                                           </button>
                                         </>
                                       )}
@@ -1890,7 +1890,7 @@ function ActiveSessionView({ onFinish }: { onFinish: (session: Session) => void 
             const finished = await finishSession();
             if (finished && !isEditing) onFinish(finished);
           }}>
-            {isEditing ? 'Save Changes' : 'Finish Session'}
+            {isEditing ? 'Save changes' : 'Finish session'}
           </button>
           <button className="btn ghost btn-full" onClick={() => setConfirmExit(true)}>
             {isEditing ? 'Cancel' : 'Exit'}
@@ -1942,7 +1942,7 @@ function ActiveSessionView({ onFinish }: { onFinish: (session: Session) => void 
                     className="btn btn-full"
                     style={{ background: '#E53E3E', borderColor: '#E53E3E', color: '#fff' }}
                     onClick={() => discardSession()}
-                  >Cancel Changes</button>
+                  >Cancel changes</button>
                 </div>
               </>
             ) : (
@@ -1958,7 +1958,7 @@ function ActiveSessionView({ onFinish }: { onFinish: (session: Session) => void 
                     className="btn btn-full"
                     style={{ background: '#E53E3E', borderColor: '#E53E3E', color: '#fff' }}
                     onClick={() => discardSession()}
-                  >Discard Session</button>
+                  >Discard session</button>
                 </div>
               </>
             )}
@@ -2020,7 +2020,7 @@ function SessionExercisePicker({ open, onClose, onPick }: {
     .sort((a, b) => a.name.localeCompare(b.name));
 
   return (
-    <Modal open={open} onClose={onClose} title="Add Exercise" size="full">
+    <Modal open={open} onClose={onClose} title="Add exercise" size="full">
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <SearchBar value={search} onChange={setSearch} placeholder="Search…" />
         <FilterChips options={PICKER_CATEGORY_OPTIONS} value={category} onChange={setCategory} />
@@ -2127,7 +2127,7 @@ function WorkoutPickerModal({ open, onClose, onPick }: {
       <Modal
         open={open && !createChoiceOpen && !aiImporting}
         onClose={() => { onClose(); setSearch(''); }}
-        title="Start Workout"
+        title="Start workout"
         size="full"
         headerRight={
           <button className="btn outline btn-sm" onClick={() => setCreateChoiceOpen(true)}>
@@ -2243,11 +2243,11 @@ function computeSessionMuscles(session: Session, exercises: Map<string, Exercise
 }
 
 const REGION_DISPLAY: Record<string, string> = {
-  'chest': 'Chest', 'upper-back': 'Upper Back', 'lower-back': 'Lower Back',
+  'chest': 'Chest', 'upper-back': 'Upper back', 'lower-back': 'Lower back',
   'shoulders': 'Shoulders', 'biceps': 'Biceps', 'triceps': 'Triceps',
   'forearms': 'Forearms', 'core': 'Core', 'glutes': 'Glutes',
   'quads': 'Quads', 'hamstrings': 'Hamstrings', 'calves': 'Calves',
-  'neck': 'Neck', 'hip-flexors': 'Hip Flexors',
+  'neck': 'Neck', 'hip-flexors': 'Hip flexors',
 };
 
 function SessionSummaryScreen({ session, onDismiss }: { session: Session; onDismiss: () => void }) {
@@ -2277,7 +2277,7 @@ function SessionSummaryScreen({ session, onDismiss }: { session: Session; onDism
             <polyline points="20 6 9 17 4 12" />
           </svg>
           <h2 className="summary-title">{session.workoutName}</h2>
-          <span className="summary-subtitle">Workout Complete</span>
+          <span className="summary-subtitle">Workout complete</span>
         </div>
 
         <div className="summary-stats">
@@ -2290,7 +2290,7 @@ function SessionSummaryScreen({ session, onDismiss }: { session: Session; onDism
           {session.estimatedKcal != null && (
             <div className="summary-stat">
               <span className="summary-stat__val">~{session.estimatedKcal}</span>
-              <span className="summary-stat__label">kcal Burned</span>
+              <span className="summary-stat__label">kcal burned</span>
             </div>
           )}
           <div className="summary-stat">
@@ -2305,7 +2305,7 @@ function SessionSummaryScreen({ session, onDismiss }: { session: Session; onDism
 
         {muscles.length > 0 && (
           <div className="summary-body-section">
-            <span className="summary-section-label">Muscles Targeted</span>
+            <span className="summary-section-label">Muscles targeted</span>
             <BodySvg scores={heatmapScores} onTapMuscle={() => {}} />
             <div className="summary-muscle-chips">
               {topMuscles.map(m => (
@@ -2412,7 +2412,7 @@ function SessionDetailPage({ session, comments, onBack, onEdit, onDelete, onUpda
                 <path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
               </svg>
             </span>
-            <span className="summary-stat__label">kcal Burned</span>
+            <span className="summary-stat__label">kcal burned</span>
           </div>
           <div className="summary-stat">
             <span className="summary-stat__val">{totalExercises}</span>
@@ -2427,7 +2427,7 @@ function SessionDetailPage({ session, comments, onBack, onEdit, onDelete, onUpda
         {/* Muscle heatmap */}
         {muscles.length > 0 && (
           <div className="summary-body-section">
-            <span className="summary-section-label">Muscles Targeted</span>
+            <span className="summary-section-label">Muscles targeted</span>
             <BodySvg scores={heatmapScores} onTapMuscle={() => {}} />
             <div className="summary-muscle-chips">
               {topMuscles.map(m => (
@@ -2521,7 +2521,7 @@ function SessionDetailPage({ session, comments, onBack, onEdit, onDelete, onUpda
         })}
       </div>
 
-      <BottomSheet open={kcalModalOpen} onClose={() => setKcalModalOpen(false)} title="Calories Burned">
+      <BottomSheet open={kcalModalOpen} onClose={() => setKcalModalOpen(false)} title="Calories burned">
         <div className="bottom-sheet-body">
             <div className="kcal-edit-sheet__manual">
               <input
@@ -2540,7 +2540,7 @@ function SessionDetailPage({ session, comments, onBack, onEdit, onDelete, onUpda
               <span>or</span>
             </div>
             <button className="btn outline btn-full" onClick={regenerateKcal} disabled={regenerating}>
-              {regenerating ? 'Calculating…' : 'Recalculate from Workout'}
+              {regenerating ? 'Calculating…' : 'Recalculate from workout'}
             </button>
         </div>
       </BottomSheet>
@@ -2634,7 +2634,7 @@ function WorkoutDetailPage({ workout, subtitle, onBack, onStart }: {
       {onStart && (
         <div className="workout-editor__footer">
           <button className="btn primary btn-full" onClick={onStart}>
-            Start Workout
+            Start workout
           </button>
         </div>
       )}

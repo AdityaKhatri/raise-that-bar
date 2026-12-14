@@ -169,7 +169,7 @@ export function ExerciseEditorView({ onBack }: Props) {
         </button>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <LogoMark size={18} />
-          <span className="ed-topbar-title">Exercise Editor</span>
+          <span className="ed-topbar-title">Exercise editor</span>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           {importStatus && <span className="ed-import-status">{importStatus}</span>}
@@ -204,7 +204,7 @@ export function ExerciseEditorView({ onBack }: Props) {
             <div className="ed-filters">
               {(['all', 'muscle', 'warmup', 'stretching', 'cardio', 'cooldown', 'no-video', 'custom'] as FilterKey[]).map(f => (
                 <button key={f} className={`ed-filter-chip${filter === f ? ' active' : ''}`} onClick={() => setFilter(f)}>
-                  {f === 'all' ? 'All' : f === 'no-video' ? 'No Video' : f === 'custom' ? 'Custom' :
+                  {f === 'all' ? 'All' : f === 'no-video' ? 'No video' : f === 'custom' ? 'Custom' :
                     CATEGORY_LABEL[f as CategoryType] ?? f}
                 </button>
               ))}
@@ -425,7 +425,7 @@ function EditForm({ exercise, index, total, saving, onSave, onDelete, onPrev, on
         {/* Muscle + Equipment */}
         <div className="ed-row-pair">
           <div className="ed-field">
-            <label className="ed-label">Muscle Group</label>
+            <label className="ed-label">Muscle group</label>
             <input className="ed-input" value={muscleGroup} onChange={e => setMuscle(e.target.value)} placeholder="e.g. back" />
           </div>
           <div className="ed-field">
@@ -439,11 +439,11 @@ function EditForm({ exercise, index, total, saving, onSave, onDelete, onPrev, on
         {/* Secondary + Unit */}
         <div className="ed-row-pair">
           <div className="ed-field">
-            <label className="ed-label">Secondary Muscles</label>
+            <label className="ed-label">Secondary muscles</label>
             <input className="ed-input" value={secondary} onChange={e => setSecondary(e.target.value)} placeholder="biceps, shoulders" />
           </div>
           <div className="ed-field">
-            <label className="ed-label">Default Unit</label>
+            <label className="ed-label">Default unit</label>
             <select className="ed-select" value={unit ?? ''} onChange={e => setUnit((e.target.value as DefaultUnit) || null)}>
               {UNITS.map(u => <option key={u.label} value={u.value ?? ''}>{u.label}</option>)}
             </select>
