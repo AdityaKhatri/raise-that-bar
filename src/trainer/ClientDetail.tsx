@@ -11,9 +11,16 @@ import { accessSummary, effectiveModules } from './model';
 import { ClientPlan } from './ClientPlan';
 import { ClientSessions } from './ClientSessions';
 import { ClientManage } from './ClientManage';
+import { ClientNutrition } from './ClientNutrition';
 import type { Notice } from './ClientsView';
 
-type Tab = 'plan' | 'workouts' | 'progress' | 'manage';
+export type Tab = 'plan' | 'workouts' | 'nutrition' | 'progress' | 'manage';
+
+/** Where to open a client: a tab, and for Nutrition the week to show. */
+export interface ClientFocus {
+  tab: Tab;
+  week?: string;
+}
 
 interface Props {
   client: Client;
@@ -21,6 +28,7 @@ interface Props {
   trainer: { uid: string; name: string };
   trainerExpiresAt: number | null;
   canWrite: boolean;
+  focus?: ClientFocus;
   /** The trainer's local exercise library (names, units, custom exercises). */
   library: Map<string, Exercise>;
   onBack: () => void;
@@ -29,14 +37,15 @@ interface Props {
   onNotice: (n: Notice) => void;
 }
 
-export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, canWrite, library, onBack, onPlan, onCopyWeek, onNotice }: Props) {
+export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, canWrite, focus, library, onBack, onPlan, onCopyWeek, onNotice }: Props) {
   const modules = effectiveModules(client, planModules);
   const tabs: { id: Tab; label: string }[] = [
     ...(modules.workout ? [{ id: 'plan' as const, label: 'Plan' }, { id: 'workouts' as const, label: 'Workouts' }] : []),
+    ...(modules.nutrition ? [{ id: 'nutrition' as const, label: 'Nutrition' }] : []),
     { id: 'progress', label: 'Progress' },
     { id: 'manage', label: 'Manage' },
   ];
-  const [requested, setTab] = useState<Tab>(tabs[0].id);
+  const [requested, setTab] = useState<Tab>(focus?.tab ?? tabs[0].id);
   const [now] = useState(() => Date.now());
   const tab = tabs.some(t => t.id === requested) ? requested : tabs[0].id;
 
@@ -117,6 +126,9 @@ export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, c
             canComment={canWrite && modules.workout}
             onNotice={onNotice}
           />
+        )}
+        {tab === 'nutrition' && (
+          <ClientNutrition clientUid={client.uid} targets={targets.docs} initialWeek={focus?.week} />
         )}
         {tab === 'progress' && (
           <div className="cl-progress">
