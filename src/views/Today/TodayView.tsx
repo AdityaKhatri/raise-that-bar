@@ -15,6 +15,7 @@ import { getAllBodyweight } from '../../db/bodyweight';
 import { getActiveGoalForDate, getAllCalorieGoals } from '../../db/calorieGoalLog';
 import { kcalStatus } from '../../lib/calories';
 import { useSessionComments } from '../../hooks/useSessionComments';
+import { useNutritionComments } from '../../hooks/useNutritionComments';
 import { Modal } from '../../components/Modal/Modal';
 import { BottomSheet } from '../../components/BottomSheet/BottomSheet';
 import { SearchBar } from '../../components/SearchBar/SearchBar';
@@ -31,7 +32,7 @@ import { normaliseScores, type MuscleStats } from '../Analyze/analyzeEngine';
 import { BodySvg } from '../Analyze/BodySvg';
 import { useSyncContext } from '../../context/SyncContext';
 import { useOnline } from '../../hooks/useOnline';
-import type { Session, SessionBlock, SessionSet, Workout, Exercise, NutritionLog, CalorieGoalLog, MealCategory, EstimateState, AssignedWorkout, AssignedBlock, SessionComment } from '../../types';
+import type { Session, SessionBlock, SessionSet, Workout, Exercise, NutritionLog, CalorieGoalLog, MealCategory, EstimateState, AssignedWorkout, AssignedBlock, SessionComment, NutritionComment } from '../../types';
 import { useCanWrite, useModules } from '../../access/accountContext';
 import { useDataChanged } from '../../hooks/useDataChanged';
 import { useHistory } from '../../hooks/useHistory';
@@ -96,6 +97,7 @@ export function TodayView() {
   const [viewingWorkout, setViewingWorkout] = useState<Workout | null>(null);
   const [viewingSession, setViewingSession] = useState<Session | null>(null);
   const commentsBySession = useSessionComments();
+  const commentsByDay = useNutritionComments();
   const [profileName, setProfileName] = useState('');
   const [nutritionLogs, setNutritionLogs] = useState<NutritionLog[]>([]);
   // Bumped after every nutrition write so all-days derived data (week ring totals, pending list) reloads
@@ -490,6 +492,7 @@ export function TodayView() {
           {/* Nutrition */}
           {modules.nutrition && <NutritionSection
             logs={nutritionLogs}
+            comments={commentsByDay.get(selectedNutritionDate) ?? []}
             goal={calorieGoal}
             proteinGoalG={proteinGoalG}
             pendingTotal={pendingLogs.length}
@@ -735,8 +738,10 @@ const CATEGORY_DISPLAY: Record<MealCategory, string> = {
   misc: 'Misc',
 };
 
-function NutritionSection({ logs, goal, proteinGoalG, pendingTotal, estimatingAll, estimateSummary, online, onEstimateAll, onAdd, onEdit, onDelete }: {
+function NutritionSection({ logs, comments, goal, proteinGoalG, pendingTotal, estimatingAll, estimateSummary, online, onEstimateAll, onAdd, onEdit, onDelete }: {
   logs: NutritionLog[];
+  /** The trainer's comments on this day of eating. */
+  comments: NutritionComment[];
   goal: CalorieGoalLog | null;
   proteinGoalG: number | null;
   pendingTotal: number;            // pending meals across ALL dates
@@ -921,6 +926,20 @@ function NutritionSection({ logs, goal, proteinGoalG, pendingTotal, estimatingAl
           </div>
         </div>
       ))}
+
+      {comments.length > 0 && (
+        <section className="sess-comments nutrition-comments" aria-label="Trainer comments on this day">
+          <span className="nutrition-category-label">From your trainer</span>
+          {comments.map(c => (
+            <div key={c.id} className="sess-comment">
+              <span className="sess-comment__meta">
+                {c.authorName} · {new Date(c.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+              </span>
+              <p className="sess-comment__text">{c.text}</p>
+            </div>
+          ))}
+        </section>
+      )}
     </div>
   );
 }

@@ -1095,6 +1095,7 @@
   border-radius: 4px;
 }
 .sess-comment__meta { font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--fg-mute); }
+.nutrition-comments { padding: 12px 0 0; border-bottom: 0; }
 .sess-comment__text { margin: 0; font-size: 14px; line-height: 1.5; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .sess-detail-block {
