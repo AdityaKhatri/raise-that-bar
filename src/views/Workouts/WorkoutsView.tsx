@@ -882,6 +882,7 @@ function BlockRow({ block, exerciseName, onRemove, onChange }: {
         type="number"
         min={1}
         placeholder="sets"
+        aria-label={`${exerciseName}: sets`}
         value={block.targetSets ?? ''}
         onChange={e => onChange({ ...block, targetSets: e.target.value ? Number(e.target.value) : null })}
       />
@@ -889,6 +890,7 @@ function BlockRow({ block, exerciseName, onRemove, onChange }: {
         className="ed-tiny block-row__input"
         type="text"
         placeholder="reps"
+        aria-label={`${exerciseName}: reps`}
         value={block.targetReps ?? ''}
         onChange={e => onChange({ ...block, targetReps: e.target.value || null })}
       />
@@ -896,6 +898,7 @@ function BlockRow({ block, exerciseName, onRemove, onChange }: {
         className="ed-tiny block-row__input"
         type="number"
         placeholder="kg"
+        aria-label={`${exerciseName}: weight (kg)`}
         value={block.targetWeight ?? ''}
         onChange={e => onChange({ ...block, targetWeight: e.target.value ? Number(e.target.value) : null })}
       />
