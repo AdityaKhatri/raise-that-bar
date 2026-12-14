@@ -1,5 +1,6 @@
 // Fills the local emulators with accounts to try the app with: an admin, a
-// trainer (Subina) with two clients that have six weeks of sample data, and a
+// trainer (Subina) with two clients that have six weeks of sample data (and
+// workouts Subina planned this week), and a
 // user waiting for approval. Every account can sign in: pick it in the
 // emulator's Google sign-in popup.
 //
@@ -84,7 +85,8 @@ await db.doc(`users/${TRAINER.uid}/bodyProfile/profile`).set({
 });
 
 for (const c of CLIENTS) {
-  const docs = sampleClientDocs({ uid: c.uid, name: c.name, modules: c.modules, sex: c.sex, bodyweight: c.bodyweight, strength: c.strength });
+  const docs = sampleClientDocs({ uid: c.uid, name: c.name, modules: c.modules, sex: c.sex, bodyweight: c.bodyweight, strength: c.strength,
+    trainer: { uid: TRAINER.uid, name: TRAINER.name } });
   await writeClient(db, db.collection('users').doc(c.uid),
     traineeProfile({ email: c.email, name: c.name, modules: c.modules, expiresAt: c.expiresAt }, TRAINER.uid, trainer), docs);
   console.log(`  ${c.name} <${c.email}>: ${countDocs(docs)}`);
