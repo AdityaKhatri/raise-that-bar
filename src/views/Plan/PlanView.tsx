@@ -351,7 +351,7 @@ export function PlanView() {
                   <button key={w.id} className="plan-picker-row" onClick={() => { addWorkoutToDay(w); setPickerSearch(''); }}>
                     <div style={{ textAlign: 'left' }}>
                       <div style={{ fontWeight: 700, fontSize: 14 }}>{w.name}</div>
-                      <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--fg-mute)', marginTop: 3, letterSpacing: '0.08em' }}>
+                      <div style={{ fontFamily: 'var(--body)', fontSize: 10, color: 'var(--fg-mute)', marginTop: 3 }}>
                         {w.groups.length} groups · {w.groups.reduce((a, g) => a + g.blocks.length, 0)} exercises
                       </div>
                     </div>
@@ -673,7 +673,7 @@ function PlanWorkoutDetailView({ workout, onBack }: { workout: Workout; onBack: 
                 </span>
               </div>
               {group.blocks.length === 0 && (
-                <div style={{ color: 'var(--fg-mute)', fontFamily: 'var(--mono)', fontSize: 11, padding: '6px 0 8px', letterSpacing: '0.08em' }}>
+                <div style={{ color: 'var(--fg-mute)', fontFamily: 'var(--body)', fontSize: 11, padding: '6px 0 8px' }}>
                   No exercises
                 </div>
               )}

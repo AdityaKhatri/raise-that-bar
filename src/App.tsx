@@ -74,7 +74,7 @@ function MoreSheet({ onClose, onNavigate }: { onClose: () => void; onNavigate: (
               width: '100%', display: 'flex', alignItems: 'center', gap: 16,
               padding: '14px 20px', background: 'none', border: 'none',
               borderBottom: '1px solid var(--line-1)', color: 'var(--fg)',
-              fontFamily: 'var(--mono)', fontSize: 14, letterSpacing: '0.04em',
+              fontFamily: 'var(--body)', fontSize: 14,
               cursor: 'pointer', textAlign: 'left',
             }}
           >
@@ -299,9 +299,8 @@ export function App() {
             alignItems: 'center',
             justifyContent: 'space-between',
             padding: '10px 16px',
-            fontFamily: 'var(--mono)',
+            fontFamily: 'var(--body)',
             fontSize: 12,
-            letterSpacing: '0.04em',
             zIndex: 500,
           }}>
             <span>Update available</span>
@@ -313,10 +312,9 @@ export function App() {
                 border: 'none',
                 borderRadius: 4,
                 padding: '5px 12px',
-                fontFamily: 'var(--mono)',
+                fontFamily: 'var(--body)',
                 fontSize: 11,
                 fontWeight: 700,
-                letterSpacing: '0.08em',
                 cursor: 'pointer',
               }}
             >
@@ -350,10 +348,9 @@ export function App() {
             color: '#fff',
             borderRadius: 4,
             padding: '10px 14px',
-            fontFamily: 'var(--mono)',
+            fontFamily: 'var(--body)',
             fontSize: 12,
             fontWeight: 600,
-            letterSpacing: '0.06em',
             zIndex: 200,
             display: 'flex',
             alignItems: 'center',

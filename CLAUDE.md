@@ -423,6 +423,7 @@ Each phase should ship in a working state before moving on. Don't half-build pha
 - **Denormalize names** in sessions and history records. Renames in templates/exercises shouldn't rewrite history.
 - **Update `updatedAt`** on every mutation. This is what Phase 5 sync depends on.
 - **Escape user input** rendered as HTML. `escapeHtml()` helper exists.
+- **Type:** Poppins (`--display`, `--body`) for titles, text, labels and buttons, written in sentence case: no `text-transform: uppercase`, no wide letter-spacing. DM Mono (`--num`) only where digits need to line up: timers, set inputs, kcal and macro columns, stat values, calendar day numbers, chart axes.
 - **Wide screens** (≥1024px) are styled only in `src/styles/desktop.css`, loaded last: side nav instead of the bottom nav, content centred at a per-view `--page-max`. A new view gets its width and centring there; view stylesheets stay mobile-only.
 
 ---

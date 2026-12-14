@@ -152,7 +152,7 @@ function InviteRow({ invite, now, last }: { invite: SentInvite; now: number; las
   return (
     <div className={`profile-field${last ? ' last' : ''}`} style={{ alignItems: 'center' }}>
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <span style={{ fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--fg)' }}>
+        <span style={{ fontFamily: 'var(--body)', fontSize: 12, color: 'var(--fg)' }}>
           {state === 'accepted' ? invite.acceptedEmail ?? 'Accepted' : stateLabel(state)}
         </span>
         <span className="profile-field-hint">

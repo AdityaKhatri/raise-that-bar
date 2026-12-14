@@ -18,20 +18,16 @@
 .plan-month {
   flex: 1;
   text-align: center;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--fg-dim);
 }
 
 .plan-today-btn {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--accent);
   background: var(--accent-tint);
   border: 1px solid var(--accent-line);
@@ -63,10 +59,8 @@
 
 .plan-weekday {
   text-align: center;
-  font-family: var(--mono);
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
+  font-family: var(--body);
+  font-size: 10px;
   color: var(--fg-mute);
   padding: 6px 0 5px;
 }
@@ -109,9 +103,8 @@
 
 .plan-day-empty {
   color: var(--fg-mute);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.08em;
 }
 
 /* ── Workout rows in day panel ───────────────────────────────────────────────── */
@@ -131,10 +124,8 @@
 .plan-done-check { color: var(--grp-cardio); }
 .plan-workout-row--assigned { border-left: 2px dashed var(--accent); }
 .plan-workout-row__by {
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 11px;
   color: var(--accent);
   margin-top: 6px;
 }
@@ -146,9 +137,8 @@
 }
 
 .plan-workout-row__meta {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.08em;
   color: var(--fg-mute);
 }
 
@@ -195,20 +185,16 @@
 .plan-list-add-btn:hover { border-color: var(--accent); color: var(--accent); }
 
 .plan-list-day__date {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: var(--fg-dim);
 }
 
 .plan-list-today-chip {
-  font-family: var(--mono);
-  font-size: 9px;
+  font-family: var(--body);
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: var(--accent);
   background: rgba(255, 90, 31, 0.12);
   border: 1px solid rgba(255, 90, 31, 0.3);
@@ -255,9 +241,8 @@
 }
 
 .plan-list-entry__meta {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.08em;
   color: var(--fg-mute);
 }
 
@@ -298,4 +283,4 @@
 
 /* A plan edit that could not load or save the day (e.g. offline on a new device). */
 .plan-edit-error { margin: 0 0 8px; font-size: 13px; color: var(--color-danger); }
-.plan-edit-busy { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--fg-mute); }
+.plan-edit-busy { margin: 0; font-family: var(--body); font-size: 11px; color: var(--fg-mute); }

@@ -43,11 +43,9 @@
 .session-row__left { flex: 1; }
 
 .session-row__date {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
   margin-bottom: 4px;
 }
 
@@ -58,8 +56,7 @@
 }
 
 .session-row__meta {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.08em;
   color: var(--fg-mute);
 }

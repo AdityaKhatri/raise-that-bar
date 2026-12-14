@@ -87,11 +87,9 @@
 }
 
 .week-ring__title {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   color: var(--fg-mute);
 }
 
@@ -102,10 +100,9 @@
 }
 
 .week-streak__count {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 17px;
   font-weight: 700;
-  letter-spacing: -0.02em;
   color: var(--accent);
 }
 
@@ -252,11 +249,9 @@
 
 /* Day letters */
 .week-day__lbl {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--fg-mute);
 }
 
@@ -299,10 +294,9 @@
 }
 
 .date-nav__label {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.06em;
   color: var(--fg-dim);
 }
 
@@ -324,10 +318,8 @@
 }
 
 .plan-section-label {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--fg-mute);
   margin-bottom: 2px;
 }
@@ -351,9 +343,8 @@
 }
 
 .plan-card__meta {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.08em;
   color: var(--fg-mute);
 }
 
@@ -369,9 +360,8 @@
   align-items: center;
   gap: 10px;
   padding: 28px 0 20px;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
-  letter-spacing: 0.06em;
   color: var(--fg-mute);
   text-align: center;
 }
@@ -387,19 +377,15 @@
 }
 
 .plan-card__by {
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 11px;
   color: var(--accent);
   margin-top: 6px;
 }
 
 .plan-card__comments {
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 11px;
   color: var(--fg-dim);
   margin-top: 6px;
 }
@@ -421,11 +407,9 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--grp-cardio);
 }
 
@@ -446,10 +430,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.06em;
   color: var(--accent);
 }
 
@@ -461,11 +444,9 @@
   padding: 7px 16px;
   background: rgba(106, 168, 106, 0.12);
   border-bottom: 1px solid rgba(106, 168, 106, 0.3);
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--grp-cardio);
   flex-shrink: 0;
 }
@@ -493,7 +474,7 @@
 
 .bw-logger__input {
   width: 100px;
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 22px;
   font-weight: 600;
   text-align: center;
@@ -508,7 +489,7 @@
 
 .bw-logger__unit {
   width: 70px;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
 }
 
@@ -547,11 +528,10 @@
 }
 
 .session-progress-label {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 13px;
   font-weight: 600;
   color: var(--fg-mute);
-  letter-spacing: 0.06em;
 }
 
 .session-progress {
@@ -567,11 +547,10 @@
 }
 
 .session-timer {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 28px;
   font-weight: 600;
   color: var(--accent);
-  letter-spacing: -0.03em;
   line-height: 1;
 }
 
@@ -616,17 +595,15 @@
 }
 
 .browse-row__prescription {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   color: var(--fg-mute);
-  letter-spacing: 0.05em;
 }
 
 .browse-row__prev {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   color: var(--fg-dim, var(--fg-mute));
-  letter-spacing: 0.04em;
   opacity: 0.65;
 }
 
@@ -679,11 +656,9 @@
 }
 
 .focus-panel__setnum {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--accent);
 }
 
@@ -692,10 +667,8 @@
   background: transparent;
   border: 0;
   color: var(--fg-mute);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   cursor: pointer;
   padding: 4px 0;
 }
@@ -717,10 +690,8 @@
 }
 
 .focus-field__label {
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 11px;
   color: var(--fg-mute);
 }
 
@@ -750,7 +721,7 @@
   border: 1.5px solid var(--line);
   border-radius: 4px;
   color: var(--fg);
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 32px;
   font-weight: 700;
   text-align: center;
@@ -771,7 +742,7 @@
   border: 1px solid var(--line);
   border-radius: 4px;
   color: var(--fg-mute);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -799,11 +770,9 @@
   border: 1.5px solid var(--line);
   border-radius: 6px;
   color: var(--fg-mute);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   cursor: pointer;
   transition: border-color 150ms ease, color 150ms ease;
   -webkit-tap-highlight-color: transparent;
@@ -841,10 +810,9 @@
 
 .timer-live__display {
   flex: 1;
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 40px;
   font-weight: 700;
-  letter-spacing: -0.02em;
   color: var(--accent);
   line-height: 1;
 }
@@ -858,11 +826,9 @@
   border: none;
   border-radius: 5px;
   color: #0a0a0c;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   cursor: pointer;
   flex-shrink: 0;
   -webkit-tap-highlight-color: transparent;
@@ -879,11 +845,9 @@
   gap: 8px;
   padding: 14px 20px;
   border-top: 1px solid var(--line);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--accent);
 }
 
@@ -998,7 +962,7 @@
 }
 
 .all-set-num {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 11px;
   color: var(--fg-mute);
   text-align: center;
@@ -1012,7 +976,7 @@
   border: 1px solid var(--line);
   border-radius: 3px;
   color: var(--fg);
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 17px;
   font-weight: 600;
   text-align: center;
@@ -1068,10 +1032,9 @@
   gap: 12px;
   padding: 10px 20px;
   border-bottom: 1px solid var(--line);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   color: var(--fg-mute);
-  letter-spacing: 0.06em;
   flex-shrink: 0;
 }
 
@@ -1094,7 +1057,7 @@
   border-left: 2px solid var(--accent);
   border-radius: 4px;
 }
-.sess-comment__meta { font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--fg-mute); }
+.sess-comment__meta { font-family: var(--body); font-size: 11px; color: var(--fg-mute); }
 .nutrition-comments { padding: 12px 0 0; border-bottom: 0; }
 .sess-comment__text { margin: 0; font-size: 14px; line-height: 1.5; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -1125,12 +1088,11 @@
 }
 
 .sess-set-fraction {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 13px;
   font-weight: 700;
   color: var(--fg-mute);
   flex-shrink: 0;
-  letter-spacing: 0.04em;
 }
 
 .sess-set-fraction--all { color: var(--accent); }
@@ -1153,7 +1115,7 @@
 .sess-detail-set:last-child { border-bottom: none; }
 
 .sess-detail-set__num {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 11px;
   color: var(--fg-mute);
   width: 16px;
@@ -1164,7 +1126,7 @@
 .sess-detail-set--done .sess-detail-set__num { color: var(--accent); }
 
 .sess-detail-set__vals {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 13px;
   font-weight: 600;
   color: var(--fg);
@@ -1178,9 +1140,8 @@
 
 .sess-detail-skipped {
   padding: 8px 16px 12px;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.08em;
   color: var(--fg-mute);
   font-style: italic;
   border-top: 1px solid var(--line);
@@ -1222,10 +1183,9 @@
   background: none;
   border: none;
   color: var(--fg-mute);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.06em;
   cursor: pointer;
   padding: 4px 0;
 }
@@ -1246,20 +1206,18 @@
 }
 
 .nutrition-stat__val {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 24px;
   font-weight: 700;
   color: var(--fg);
-  letter-spacing: -0.03em;
   line-height: 1;
 }
 .nutrition-stat__val.--over { color: #E53E3E; }
 
 .nutrition-stat__label {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   color: var(--fg-mute);
-  letter-spacing: 0.04em;
   white-space: nowrap;
 }
 
@@ -1272,11 +1230,10 @@
 
 /* Small macro pills */
 .nutrition-protein-pill {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   font-weight: 600;
   color: #7c6af5;
-  letter-spacing: 0.04em;
   background: rgba(124, 106, 245, 0.1);
   border-radius: 10px;
   padding: 2px 8px;
@@ -1286,11 +1243,10 @@
 .nutrition-protein-pill.--over { color: #E53E3E; background: rgba(229, 62, 62, 0.1); }
 
 .nutrition-carbs-pill {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   font-weight: 600;
   color: #e6994a;
-  letter-spacing: 0.04em;
   background: rgba(230, 153, 74, 0.1);
   border-radius: 10px;
   padding: 2px 8px;
@@ -1299,11 +1255,10 @@
 }
 
 .nutrition-burned-pill {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   font-weight: 600;
   color: #6aa86a;
-  letter-spacing: 0.04em;
   background: rgba(106, 168, 106, 0.1);
   border-radius: 10px;
   padding: 2px 8px;
@@ -1367,7 +1322,7 @@
 }
 
 .nutrition-log-row__time {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 11px;
   color: var(--fg-mute);
   margin-right: 6px;
@@ -1391,11 +1346,10 @@
 }
 
 .nutrition-log-row__kcal {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 13px;
   font-weight: 700;
   color: var(--fg-dim);
-  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 
@@ -1406,11 +1360,9 @@
 }
 
 .nutrition-category-label {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   color: var(--fg-mute);
   padding: 8px 2px 2px;
 }
@@ -1422,18 +1374,16 @@
 }
 
 .nutrition-log-row__protein {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10px;
   color: #7c6af5;
-  letter-spacing: 0.04em;
   white-space: nowrap;
 }
 
 .nutrition-log-row__carbs {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 10px;
   color: #e6994a;
-  letter-spacing: 0.04em;
   white-space: nowrap;
 }
 
@@ -1482,10 +1432,9 @@
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 20px;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.06em;
   color: var(--fg-dim);
   cursor: pointer;
   transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
@@ -1510,7 +1459,7 @@
 .meal-kcal-input { flex: 1; }
 
 .meal-kcal-unit {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 13px;
   color: var(--fg-mute);
   flex-shrink: 0;
@@ -1527,10 +1476,9 @@
   border: 1px solid var(--line-2);
   border-radius: 6px;
   color: var(--fg);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.06em;
   cursor: pointer;
   transition: background 150ms ease, border-color 150ms ease;
 }
@@ -1556,19 +1504,17 @@
 }
 
 .meal-ai-error {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   color: #E53E3E;
-  letter-spacing: 0.04em;
   padding: 2px 0;
 }
 
 .meal-protein-badge {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   font-weight: 600;
   color: var(--accent);
-  letter-spacing: 0.04em;
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -1616,10 +1562,8 @@
 }
 
 .summary-subtitle {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: var(--accent);
 }
 
@@ -1648,10 +1592,8 @@
 }
 
 .summary-stat__label {
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 11px;
   color: var(--fg-mute);
   margin-top: 2px;
 }
@@ -1666,10 +1608,8 @@
 }
 
 .summary-section-label {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: var(--fg-dim);
   align-self: flex-start;
 }
@@ -1682,10 +1622,8 @@
 }
 
 .summary-muscle-chip {
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 11px;
   padding: 4px 10px;
   border-radius: 12px;
   border: 1px solid var(--line-2);
@@ -1730,10 +1668,8 @@
   align-items: center;
   gap: 12px;
   color: var(--fg-mute);
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 11px;
 }
 
 .kcal-edit-sheet__divider::before,
@@ -1747,10 +1683,9 @@
 /* ─── Pending AI estimates ───────────────────────────────────────────────────── */
 .nutrition-stat__pending {
   margin-left: 6px;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.04em;
   color: var(--kcal);
   white-space: nowrap;
 }
@@ -1800,11 +1735,9 @@
 }
 
 .nutrition-log-row__pending {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--kcal);
   padding: 2px 7px;
   border: 1px dashed color-mix(in srgb, var(--kcal) 60%, transparent);
@@ -1829,9 +1762,8 @@
 }
 
 .meal-ai-hint {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   color: var(--fg-mute);
-  letter-spacing: 0.02em;
   padding: 2px 0;
 }

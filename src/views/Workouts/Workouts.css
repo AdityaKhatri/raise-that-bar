@@ -30,7 +30,7 @@
 .workout-card:hover { background: var(--surface); }
 .workout-card__info { flex: 1; }
 .workout-card__name { font-weight: 700; font-size: 18px; margin-bottom: 6px; }
-.workout-card__meta { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; color: var(--fg-mute); }
+.workout-card__meta { font-family: var(--body); font-size: 11px; color: var(--fg-mute); }
 
 .workout-card--archived { opacity: 0.5; }
 
@@ -44,11 +44,9 @@
   border: none;
   border-top: 1px solid var(--line);
   color: var(--fg-mute);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   cursor: pointer;
 }
 
@@ -63,9 +61,8 @@
   border-radius: 999px;
   background: var(--surface);
   color: var(--fg-dim);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 .tag-chip--sm { padding: 1px 7px; font-size: 10px; }
@@ -84,10 +81,10 @@
 }
 .tag-input__field {
   flex: 1; min-width: 120px; border: 0; background: transparent; color: var(--fg);
-  font-family: var(--mono); font-size: 12px; padding: 4px 2px; outline: none;
+  font-family: var(--body); font-size: 12px; padding: 4px 2px; outline: none;
 }
 .tag-input__suggest { display: flex; flex-wrap: wrap; gap: 6px; }
-.tag-input__hint { font-family: var(--mono); font-size: 10px; color: var(--fg-mute); }
+.tag-input__hint { font-family: var(--body); font-size: 11px; color: var(--fg-mute); }
 .editor-hint { margin-top: 10px; font-size: 13px; color: var(--fg-dim); line-height: 1.45; }
 
 .workouts-tags { padding: 10px 20px 0; overflow-x: auto; }
@@ -118,14 +115,14 @@
   box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.12);
 }
 .workouts-bulkbar__top { display: flex; align-items: center; justify-content: space-between; }
-.workouts-bulkbar__count { font-family: var(--mono); font-size: 12px; letter-spacing: 0.06em; color: var(--fg); }
+.workouts-bulkbar__count { font-family: var(--body); font-size: 12px; color: var(--fg); }
 .workouts-bulkbar__actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .workouts-notice {
   position: fixed; left: 16px; right: 16px;
   bottom: calc(var(--nav-height) + var(--safe-bottom) + 16px);
   z-index: 200; padding: 10px 14px; border-radius: 4px;
   background: var(--grp-cardio); color: #fff;
-  font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 0.04em;
+  font-family: var(--body); font-size: 12px; font-weight: 600;
 }
 
 .workout-viewer__actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px 12px; }
@@ -135,10 +132,10 @@
 .wk-sheet { display: flex; flex-direction: column; gap: 12px; padding: 4px 20px 20px; max-height: 70vh; overflow-y: auto; }
 .wk-sheet__row { display: flex; gap: 8px; align-items: center; }
 .wk-sheet__row .input { flex: 1; }
-.wk-sheet__label { font-family: var(--mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-mute); }
+.wk-sheet__label { font-family: var(--body); font-size: 11px; color: var(--fg-mute); }
 .wk-sheet__tags { display: flex; flex-direction: column; gap: 4px; }
 .wk-sheet__tag { display: flex; align-items: center; gap: 8px; }
-.wk-sheet__count { flex: 1; font-family: var(--mono); font-size: 11px; color: var(--fg-mute); }
+.wk-sheet__count { flex: 1; font-family: var(--body); font-size: 11px; color: var(--fg-mute); }
 .wk-sheet__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .wk-sheet__field { display: flex; flex-direction: column; gap: 6px; }
 .wk-sheet__names { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-left: 22px; }
@@ -243,9 +240,8 @@
 }
 
 .viewer-target {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.06em;
   color: var(--fg-mute);
   background: var(--surface-2);
   border: 1px solid var(--line);

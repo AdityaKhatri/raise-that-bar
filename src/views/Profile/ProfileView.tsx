@@ -476,7 +476,7 @@ function SettingsSection() {
                 <div className="profile-field">
                   <span className="profile-field-label">Account</span>
                   <div className="profile-field-value" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
-                    <span style={{ fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--fg)' }}>{account.email}</span>
+                    <span style={{ fontFamily: 'var(--body)', fontSize: 12, color: 'var(--fg)' }}>{account.email}</span>
                     <span className="profile-field-hint">Last sync: {formatLastSync(lastSync)}</span>
                   </div>
                 </div>
@@ -498,7 +498,7 @@ function SettingsSection() {
             ) : (
               <div className="profile-field last">
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--fg)', marginBottom: 4 }}>Google Drive</div>
+                  <div style={{ fontFamily: 'var(--body)', fontSize: 12, color: 'var(--fg)', marginBottom: 4 }}>Google Drive</div>
                   <div className="profile-field-hint">Back up your data across devices</div>
                 </div>
                 <button className="btn primary btn-sm" onClick={connect} disabled={syncing}>
@@ -625,7 +625,7 @@ function AccountSettings({ email, unsynced, profile }: { email: string | null; u
         <div className="profile-field">
           <span className="profile-field-label">Signed in</span>
           <div className="profile-field-value" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
-            <span style={{ fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--fg)' }}>{email}</span>
+            <span style={{ fontFamily: 'var(--body)', fontSize: 12, color: 'var(--fg)' }}>{email}</span>
             <span className="profile-field-hint">
               {unsynced > 0 ? `${unsynced} change${unsynced === 1 ? '' : 's'} not synced` : 'Synced with your account'}
             </span>
@@ -722,7 +722,7 @@ function TrainerGoal({ goal, trainerName }: { goal: CalorieGoalLog | null; train
     <div className="profile-card">
       <div className="profile-field">
         <span className="profile-field-label">Daily target</span>
-        <span style={{ fontFamily: 'var(--mono)', fontSize: 14, color: 'var(--fg)' }}>
+        <span style={{ fontFamily: 'var(--body)', fontSize: 14, color: 'var(--fg)' }}>
           {goal ? `${goal.targetCalories.toLocaleString()} kcal` : 'Not set yet'}
         </span>
       </div>

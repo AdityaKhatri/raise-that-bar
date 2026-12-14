@@ -290,7 +290,7 @@ export function WorkoutsView({ onPlanForClients }: {
                 width: '100%', display: 'flex', alignItems: 'center', gap: 16,
                 padding: '16px 20px', background: 'none', border: 'none',
                 borderBottom: '1px solid var(--line-1)', color: 'var(--fg)',
-                fontFamily: 'var(--mono)', fontSize: 14, letterSpacing: '0.04em',
+                fontFamily: 'var(--body)', fontSize: 14,
                 cursor: 'pointer', textAlign: 'left',
               }}
             >
@@ -308,7 +308,7 @@ export function WorkoutsView({ onPlanForClients }: {
                 width: '100%', display: 'flex', alignItems: 'center', gap: 16,
                 padding: '16px 20px', background: 'none', border: 'none',
                 color: 'var(--fg)',
-                fontFamily: 'var(--mono)', fontSize: 14, letterSpacing: '0.04em',
+                fontFamily: 'var(--body)', fontSize: 14,
                 cursor: 'pointer', textAlign: 'left',
               }}
             >
@@ -364,8 +364,8 @@ export function WorkoutsView({ onPlanForClients }: {
           style={{
             position: 'fixed', bottom: 'calc(80px + env(safe-area-inset-bottom, 0px))',
             left: 16, right: 16, background: 'rgba(229,62,62,0.9)', color: '#fff',
-            borderRadius: 4, padding: '10px 14px', fontFamily: 'var(--mono)',
-            fontSize: 12, fontWeight: 600, letterSpacing: '0.06em', zIndex: 200,
+            borderRadius: 4, padding: '10px 14px', fontFamily: 'var(--body)',
+            fontSize: 12, fontWeight: 600, zIndex: 200,
             cursor: 'pointer',
           }}
           onClick={() => setScanError(null)}
@@ -378,8 +378,8 @@ export function WorkoutsView({ onPlanForClients }: {
         <div style={{
           position: 'fixed', bottom: 'calc(80px + env(safe-area-inset-bottom, 0px))',
           left: 16, right: 16, background: 'var(--grp-cardio)', color: '#fff',
-          borderRadius: 4, padding: '10px 14px', fontFamily: 'var(--mono)',
-          fontSize: 12, fontWeight: 600, letterSpacing: '0.06em', zIndex: 200,
+          borderRadius: 4, padding: '10px 14px', fontFamily: 'var(--body)',
+          fontSize: 12, fontWeight: 600, zIndex: 200,
           display: 'flex', alignItems: 'center', gap: 8,
         }}>
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -729,7 +729,7 @@ function WorkoutViewer({ workout, onBack, onEdit, onDuplicate, onPlanForClients 
                 <span className="gmeta" style={{ marginLeft: 'auto' }}>{group.blocks.length} exercise{group.blocks.length !== 1 ? 's' : ''}</span>
               </div>
               {group.blocks.length === 0 && (
-                <div style={{ color: 'var(--fg-mute)', fontFamily: 'var(--mono)', fontSize: 11, padding: '6px 0 8px', letterSpacing: '0.08em' }}>
+                <div style={{ color: 'var(--fg-mute)', fontFamily: 'var(--body)', fontSize: 11, padding: '6px 0 8px' }}>
                   No exercises
                 </div>
               )}
@@ -838,7 +838,7 @@ function ExercisePicker({ open, onClose, onPick }: {
                     </div>
                     <div>
                       <div style={{ fontWeight: 600, fontSize: 14, textAlign: 'left' }}>{ex.name}</div>
-                      <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--fg-mute)', marginTop: 3, textAlign: 'left', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                      <div style={{ fontFamily: 'var(--body)', fontSize: 10, color: 'var(--fg-mute)', marginTop: 3, textAlign: 'left' }}>
                         {CATEGORY_LABEL[ex.category] ?? ex.category} · {ex.muscleGroup}
                       </div>
                     </div>
@@ -1033,7 +1033,7 @@ export function WorkoutEditor({ workout, onSave, onBack, onDiscard, isNew = fals
         title={name || 'Workout'}
         onBack={() => leave(onBack)}
         right={dirty ? (
-          <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--accent)', letterSpacing: '0.1em' }}>
+          <span style={{ fontFamily: 'var(--body)', fontSize: 10, color: 'var(--accent)' }}>
             UNSAVED
           </span>
         ) : undefined}
@@ -1093,7 +1093,7 @@ export function WorkoutEditor({ workout, onSave, onBack, onDiscard, isNew = fals
               </div>
 
               {group.blocks.length === 0 && (
-                <div style={{ color: 'var(--fg-mute)', fontFamily: 'var(--mono)', fontSize: 11, padding: '6px 0 8px', letterSpacing: '0.08em' }}>
+                <div style={{ color: 'var(--fg-mute)', fontFamily: 'var(--body)', fontSize: 11, padding: '6px 0 8px' }}>
                   No exercises yet
                 </div>
               )}

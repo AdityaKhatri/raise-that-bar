@@ -24,7 +24,7 @@
   color: var(--fg-mute);
   text-align: center;
   padding: 60px 0;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 13px;
 }
 
@@ -43,9 +43,8 @@
   border: 1px solid var(--line-2);
   background: none;
   color: var(--fg-mute);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.04em;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -71,7 +70,7 @@
 
 .analyze-custom-range__sep {
   color: var(--fg-mute);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
 }
 
@@ -82,20 +81,17 @@
 }
 
 .analyze-section__title {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--fg-mute);
   margin: 0 0 12px 0;
 }
 
 .analyze-hint {
   color: var(--fg-mute);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.04em;
   text-align: center;
   margin: 8px 0 0 0;
 }
@@ -129,9 +125,8 @@
   padding: 5px 14px;
   background: none;
   border: none;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.04em;
   color: var(--fg-mute);
   cursor: pointer;
 }
@@ -165,11 +160,9 @@
   grid-template-columns: 1fr 60px 60px;
   padding: 8px 12px;
   background: var(--surface-2);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--fg-mute);
 }
 
@@ -191,15 +184,14 @@
 }
 
 .muscle-table__name {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.02em;
 }
 
 .muscle-table__sets,
 .muscle-table__last {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 13px;
   color: var(--fg-mute);
   text-align: right;
@@ -218,10 +210,9 @@
   border-radius: 20px;
   background: rgba(255, 60, 60, 0.15);
   color: #ff6b6b;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
 }
 
 /* ─── Cardio / Training Grid ─────────────────────────────────────────────── */
@@ -244,17 +235,15 @@
 }
 
 .cardio-stat__value {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 18px;
   font-weight: 700;
   color: var(--fg);
 }
 
 .cardio-stat__label {
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 11px;
   color: var(--fg-mute);
 }
 
@@ -271,10 +260,9 @@
   border: 1px solid var(--accent);
   background: none;
   color: var(--accent);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 14px;
   font-weight: 700;
-  letter-spacing: 0.06em;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
@@ -304,14 +292,14 @@
 }
 
 .muscle-tooltip__title {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 14px;
   font-weight: 700;
   margin-bottom: 6px;
 }
 
 .muscle-tooltip__stat {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   color: var(--fg-mute);
   margin-bottom: 2px;
@@ -323,7 +311,7 @@
   background: none;
   border: none;
   color: var(--accent);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -368,15 +356,14 @@
 }
 
 .drilldown-title {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 15px;
   font-weight: 700;
-  letter-spacing: 0.04em;
 }
 
 .drilldown-empty {
   color: var(--fg-mute);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 13px;
   text-align: center;
   padding: 24px 0;
@@ -396,13 +383,13 @@
 }
 
 .drilldown-row__name {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 13px;
   font-weight: 600;
 }
 
 .drilldown-row__sets {
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 13px;
   color: var(--fg-mute);
 }

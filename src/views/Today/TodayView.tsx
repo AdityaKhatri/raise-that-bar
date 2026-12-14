@@ -2151,7 +2151,7 @@ function WorkoutPickerModal({ open, onClose, onPick }: {
                 >
                   <div>
                     <div style={{ fontWeight: 600, fontSize: 14, textAlign: 'left' }}>{w.name}</div>
-                    <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--fg-mute)', marginTop: 3, textAlign: 'left', letterSpacing: '0.08em' }}>
+                    <div style={{ fontFamily: 'var(--body)', fontSize: 10, color: 'var(--fg-mute)', marginTop: 3, textAlign: 'left' }}>
                       {w.groups.length} group{w.groups.length !== 1 ? 's' : ''} · {w.groups.reduce((a, g) => a + g.blocks.length, 0)} exercises
                     </div>
                   </div>
@@ -2593,7 +2593,7 @@ function WorkoutDetailPage({ workout, subtitle, onBack, onStart }: {
                 </span>
               </div>
               {group.blocks.length === 0 && (
-                <div style={{ color: 'var(--fg-mute)', fontFamily: 'var(--mono)', fontSize: 11, padding: '6px 0 8px', letterSpacing: '0.08em' }}>
+                <div style={{ color: 'var(--fg-mute)', fontFamily: 'var(--body)', fontSize: 11, padding: '6px 0 8px' }}>
                   No exercises
                 </div>
               )}

@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap');
 
 /* ─── Design Tokens ─────────────────────────────────────────────────────────── */
 :root {
@@ -19,9 +19,11 @@
   --grp-accessory: #6b6760;
   --grp-cardio: #6aa86a;
   --grp-cooldown: #6b7a8c;
-  --display: 'Space Grotesk', system-ui, sans-serif;
-  --body: 'Inter', system-ui, sans-serif;
-  --mono: 'JetBrains Mono', ui-monospace, monospace;
+  /* Poppins for titles, text, labels and buttons (sentence case); DM Mono only
+     where digits need to line up (timers, set inputs, kcal columns, stats). */
+  --display: 'Poppins', system-ui, sans-serif;
+  --body: 'Poppins', system-ui, sans-serif;
+  --num: 'DM Mono', ui-monospace, monospace;
   --nav-height: 64px;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-top: env(safe-area-inset-top, 0px);
@@ -42,7 +44,7 @@
   --color-success: #48BB78;
   --font-headline: var(--display);
   --font-body: var(--body);
-  --font-mono: var(--mono);
+  --font-mono: var(--num);
   --text-xs: 11px;
   --text-sm: 13px;
   --text-md: 15px;
@@ -260,6 +262,8 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
+/* Form controls don't inherit the page font by default. */
+button, input, select, textarea { font-family: inherit; }
 
 #root {
   display: flex;
@@ -276,13 +280,11 @@ body {
 
 /* ─── Typography ─────────────────────────────────────────────────────────────── */
 .display { font-family: var(--display); font-weight: 700; letter-spacing: -0.02em; }
-.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--num); font-variant-numeric: tabular-nums; }
 .label {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--body);
+  font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--fg-mute);
 }
 
@@ -366,10 +368,9 @@ a { color: var(--accent); text-decoration: none; }
   margin-left: auto;
 }
 .topbar .crumb {
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 13px;
+  font-weight: 500;
   color: var(--fg-mute);
   flex: 1;
 }
@@ -425,10 +426,8 @@ a { color: var(--accent); text-decoration: none; }
   background: transparent;
   border: 0;
   color: var(--fg-mute);
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 11px;
   cursor: pointer;
   position: relative;
 }
@@ -456,13 +455,13 @@ a { color: var(--accent); text-decoration: none; }
   margin-bottom: 16px;
 }
 .gname { font-family: var(--display); font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
-.gmeta { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--fg-mute); }
+.gmeta { font-family: var(--body); font-size: 11px; color: var(--fg-mute); }
 
 /* ─── Block ──────────────────────────────────────────────────────────────────── */
 .block { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 20px 16px 14px; margin-bottom: 12px; }
 .block-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
 .block-name { font-family: var(--body); font-weight: 700; font-size: 20px; letter-spacing: -0.005em; }
-.block-last { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; color: var(--fg-mute); }
+.block-last { font-family: var(--body); font-size: 11px; color: var(--fg-mute); }
 
 /* ─── Set Rows ───────────────────────────────────────────────────────────────── */
 .set-row {
@@ -476,13 +475,11 @@ a { color: var(--accent); text-decoration: none; }
 .set-row.head {
   border-top: 0;
   color: var(--fg-mute);
-  font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 10px;
   padding: 0 0 4px;
 }
-.snum { font-family: var(--mono); font-size: 13px; color: var(--fg-mute); text-align: center; }
+.snum { font-family: var(--num); font-size: 13px; color: var(--fg-mute); text-align: center; }
 .set-row.done .snum { color: var(--accent); }
 
 /* ─── Number Inputs ──────────────────────────────────────────────────────────── */
@@ -493,7 +490,7 @@ a { color: var(--accent); text-decoration: none; }
   border-radius: 4px;
   padding: 14px 10px;
   min-height: 64px;
-  font-family: var(--mono);
+  font-family: var(--num);
   font-size: 32px;
   font-weight: 700;
   text-align: center;
@@ -544,11 +541,9 @@ a { color: var(--accent); text-decoration: none; }
   min-height: 40px;
   padding: 8px 16px;
   border-radius: 4px;
-  font-family: var(--mono);
-  font-size: 12px;
+  font-family: var(--body);
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   border: 1.5px solid var(--line-2);
   background: var(--surface);
   color: var(--fg);
@@ -607,10 +602,8 @@ a { color: var(--accent); text-decoration: none; }
   background: transparent;
   border: 1px dashed var(--line-2);
   color: var(--fg-mute);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   border-radius: 3px;
   cursor: pointer;
 }
@@ -638,10 +631,8 @@ a { color: var(--accent); text-decoration: none; }
   background: var(--surface);
   border: 1.5px solid var(--line);
   color: var(--fg-dim);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -656,8 +647,8 @@ a { color: var(--accent); text-decoration: none; }
 
 /* ─── Stat Boxes ─────────────────────────────────────────────────────────────── */
 .stat { border: 1px solid var(--line); background: var(--surface); padding: 14px 16px; border-radius: 6px; }
-.stat .v { font-family: var(--mono); font-size: 32px; font-weight: 600; line-height: 1; letter-spacing: -0.01em; }
-.stat .k { font-family: var(--mono); font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--fg-mute); margin-top: 8px; }
+.stat .v { font-family: var(--num); font-size: 32px; font-weight: 600; line-height: 1; }
+.stat .k { font-family: var(--body); font-size: 11px; color: var(--fg-mute); margin-top: 8px; }
 
 /* ─── Calendar ───────────────────────────────────────────────────────────────── */
 .cal-grid {
@@ -682,13 +673,11 @@ a { color: var(--accent); text-decoration: none; }
 .cal-cell.muted .cal-num { color: var(--fg-mute); opacity: 0.4; }
 .cal-cell.today { box-shadow: inset 0 0 0 1px var(--accent); }
 .cal-cell.selected { background: var(--surface-2); }
-.cal-num { font-family: var(--mono); font-size: 11px; color: var(--fg-dim); }
+.cal-num { font-family: var(--num); font-size: 11px; color: var(--fg-dim); }
 .cal-cell.today .cal-num { color: var(--accent); font-weight: 600; }
 .cal-pill {
-  font-family: var(--mono);
-  font-size: 8px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 9px;
   padding: 2px 3px;
   border: 1px solid var(--line-2);
   border-left: 2px solid var(--accent);
@@ -700,7 +689,7 @@ a { color: var(--accent); text-decoration: none; }
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  word-break: break-all;
+  overflow-wrap: anywhere; /* break between words first, inside one only when it can't fit */
   min-width: 0;
 }
 .cal-pill.done { background: var(--accent); border-color: var(--accent); color: #0a0a0c; font-weight: 600; }
@@ -710,9 +699,9 @@ a { color: var(--accent); text-decoration: none; }
 /* ─── Chart Card ─────────────────────────────────────────────────────────────── */
 .chart-card { border: 1px solid var(--line); background: var(--surface); border-radius: 3px; padding: 14px 14px 10px; margin: 0 16px 12px; }
 .chart-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
-.chart-title { font-family: var(--mono); font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--fg-mute); }
-.chart-val { font-family: var(--mono); font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
-.chart-delta { font-family: var(--mono); font-size: 10px; letter-spacing: 0.06em; color: var(--grp-cardio); margin-left: 6px; }
+.chart-title { font-family: var(--body); font-size: 11px; color: var(--fg-mute); }
+.chart-val { font-family: var(--num); font-size: 22px; font-weight: 600; }
+.chart-delta { font-family: var(--num); font-size: 10px; color: var(--grp-cardio); margin-left: 6px; }
 
 /* ─── Library Rows ───────────────────────────────────────────────────────────── */
 .lib-row { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--line); cursor: pointer; }
@@ -727,7 +716,7 @@ a { color: var(--accent); text-decoration: none; }
   border-width: 1px;
   letter-spacing: 0.06em;
 }
-.lib-arrow { color: var(--fg-mute); font-family: var(--mono); font-size: 14px; }
+.lib-arrow { color: var(--fg-mute); font-family: var(--body); font-size: 14px; }
 
 /* ─── Editor Inputs ──────────────────────────────────────────────────────────── */
 .ed-input {
@@ -748,7 +737,7 @@ a { color: var(--accent); text-decoration: none; }
   border: 1px solid var(--line);
   color: var(--fg);
   padding: 6px 8px;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 16px;
   border-radius: 3px;
   width: 100%;
@@ -852,7 +841,7 @@ select.input {
 .text-secondary { color: var(--fg-dim); }
 .text-sm        { font-size: 13px; }
 .text-xs        { font-size: 11px; }
-.text-mono      { font-family: var(--mono); }
+.text-mono      { font-family: var(--num); }
 .text-headline  { font-family: var(--display); }
 
 .flex           { display: flex; }

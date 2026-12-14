@@ -26,15 +26,14 @@
   border: none;
   outline: none;
   color: var(--fg);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
-  letter-spacing: 0.04em;
   padding: 10px 36px 10px 40px;
 }
 
 .search-input::placeholder {
   color: var(--fg-mute);
-  font-family: var(--mono);
+  font-family: var(--body);
 }
 
 .search-input::-webkit-search-cancel-button {
