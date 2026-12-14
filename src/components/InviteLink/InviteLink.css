@@ -1,0 +1,41 @@
+.invite-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.invite-link__qr {
+  border-radius: 8px;
+  max-width: 100%;
+  height: auto;
+}
+
+.invite-link__url {
+  width: 100%;
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.invite-link__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.invite-link__note {
+  font-size: 12px;
+  color: var(--fg-dim);
+  text-align: center;
+  margin: 0;
+}

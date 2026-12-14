@@ -1,5 +1,5 @@
 // ─── View Routing ────────────────────────────────────────────────────────────
-export type ViewId = 'today' | 'plan' | 'workouts' | 'library' | 'profile' | 'progress' | 'editor' | 'analyze';
+export type ViewId = 'today' | 'plan' | 'workouts' | 'library' | 'profile' | 'progress' | 'editor' | 'analyze' | 'clients';
 
 // ─── Exercises ───────────────────────────────────────────────────────────────
 export type EquipmentType =
@@ -59,6 +59,41 @@ export interface Workout {
   updatedAt: number;
 }
 
+// ─── Trainer-planned workouts (account mode) ──────────────────────────────────
+/** A template block copied for a client; carries the name in case the client lacks the exercise. */
+export interface AssignedBlock extends WorkoutBlock {
+  exerciseName?: string;
+}
+
+/** One workout the trainer planned on one day (assignedWorkouts, spec §2). Written only by the trainer. */
+export interface AssignedWorkout {
+  id: string;                  // 'aw_<random>'
+  date: string;                // "YYYY-MM-DD"
+  workout: {
+    name: string;
+    notes: string;
+    groups: (Omit<WorkoutGroup, 'blocks'> & { blocks: AssignedBlock[] })[];
+  };
+  /** Snapshots of the trainer's custom exercises used by the workout. */
+  exercises: Exercise[];
+  sourceWorkoutId: string | null;
+  note: string;
+  assignedBy: string;          // trainer uid
+  assignedByName: string;
+  updatedAt: number;
+}
+
+/** A trainer's comment on one of this user's sessions (sessionComments). Written only by the trainer. */
+export interface SessionComment {
+  id: string;                  // 'sc_<random>'
+  sessionId: string;
+  text: string;
+  authorId: string;            // trainer uid
+  authorName: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 // ─── Plan ─────────────────────────────────────────────────────────────────────
 export interface PlanDayWorkout {
   workoutId: string;
@@ -111,6 +146,8 @@ export interface Session {
   groups: SessionGroup[];
   notes: string;
   estimatedKcal?: number | null;
+  /** The trainer-planned workout (AssignedWorkout id) this session was started from. */
+  assignedId?: string | null;
   updatedAt: number;
 }
 
@@ -181,6 +218,10 @@ export interface CalorieGoalLog {
   calculatedMaintenance: number; // TDEE at time of setting
   weightAtTime: number;          // snapshot from bodyweight log
   note: string;
+  /** Account mode: who set it (sync fills in the user's own uid / 'self'). */
+  setBy?: string;
+  setByRole?: 'self' | 'trainer';
+  updatedAt?: number;
 }
 
 // ─── Meta ─────────────────────────────────────────────────────────────────────

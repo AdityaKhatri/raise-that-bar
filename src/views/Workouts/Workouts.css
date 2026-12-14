@@ -6,6 +6,10 @@
 }
 
 
+.workouts-search {
+  padding: 12px 20px 0;
+}
+
 .workouts-list {
   flex: 1;
   overflow-y: auto;

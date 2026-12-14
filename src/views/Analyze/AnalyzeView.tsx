@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { getAllSessions } from '../../db/sessions';
 import { getAllExercises } from '../../db/exercises';
-import type { Session, Exercise } from '../../types';
+import type { Exercise } from '../../types';
+import { useTrainingSummaries } from '../../hooks/useStats';
 import { loadBodyModel, applyHeatmap, MUSCLE_REGIONS, type MuscleRegion } from './bodyModel';
 import {
   computeAnalysis, normaliseScores, getDateRange, generatePrompt,
@@ -287,30 +287,27 @@ export function AnalyzeView({ onBack }: { onBack: () => void }) {
   const [range, setRange] = useState<RangeKey>('30d');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
-  const [sessions, setSessions] = useState<Session[]>([]);
-  const [exercises, setExercises] = useState<Exercise[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  // Finished sessions' summaries, all history (older ones from the server's stats in account mode).
+  const summaries = useTrainingSummaries();
+  const [exercises, setExercises] = useState<Exercise[] | null>(null);
   const [tooltip, setTooltip] = useState<{ region: MuscleRegion; x: number; y: number } | null>(null);
   const [drillDown, setDrillDown] = useState<MuscleRegion | null>(null);
   const [copied, setCopied] = useState(false);
   const [bodyView, setBodyView] = useState<'svg' | '3d'>('svg');
   const [now] = useState(() => Date.now());
 
-  // Load data once
   useEffect(() => {
-    Promise.all([getAllSessions(), getAllExercises()]).then(([s, e]) => {
-      setSessions(s);
-      setExercises(e);
-      setLoaded(true);
-    });
+    getAllExercises().then(setExercises);
   }, []);
+  const loaded = summaries !== null && exercises !== null;
+  const sessions = useMemo(() => summaries ?? [], [summaries]);
 
   // Compute analysis
   const { from, to } = useMemo(() => getDateRange(range, customFrom, customTo), [range, customFrom, customTo]);
 
   const analysis = useMemo(() => {
     if (!loaded) return null;
-    return computeAnalysis(sessions, exercises, from, to);
+    return computeAnalysis(sessions, exercises ?? [], from, to);
   }, [sessions, exercises, from, to, loaded]);
 
   const heatmapScores = useMemo(() => {
@@ -322,15 +319,15 @@ export function AnalyzeView({ onBack }: { onBack: () => void }) {
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - 14);
     const cutoffStr = cutoff.toISOString().slice(0, 10);
-    const recent = sessions.filter(s => s.finishedAt && s.date >= cutoffStr);
-    const totalBurn = recent.reduce((sum, s) => sum + (s.estimatedKcal ?? 0), 0);
+    const recent = sessions.filter(s => s.date >= cutoffStr);
+    const totalBurn = recent.reduce((sum, s) => sum + s.kcal, 0);
     return totalBurn > 0 ? Math.round(totalBurn / 14) : 0;
   }, [sessions]);
 
   // Copy prompt
   const handleCopy = useCallback(async () => {
     if (!analysis) return;
-    const prompt = generatePrompt(analysis, exercises, from, to);
+    const prompt = generatePrompt(analysis, exercises ?? [], from, to);
     await navigator.clipboard.writeText(prompt);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);

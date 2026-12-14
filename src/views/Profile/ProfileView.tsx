@@ -12,11 +12,21 @@ import { exportToBackup, mergeFromBackup } from '../../lib/sync';
 import { getDb } from '../../db/connection';
 import type { ProfileRecord, Bodyweight, CalorieGoalLog } from '../../types';
 import type { BackupData } from '../../lib/sync';
+import { useAccount, useModules } from '../../access/accountContext';
+import type { AccessProfile } from '../../access/types';
+import { accessNotice, formatDay } from '../../access/accessNotice';
+import { ContactLine } from '../../access/ContactLine';
+import { useDataChanged } from '../../hooks/useDataChanged';
+import { ensureAllHistory } from '../../sync/history';
 import './Profile.css';
 
 const TODAY = today();
 
 export function ProfileView() {
+  const modules = useModules();
+  const accountProfile = useAccount()?.profile ?? null;
+  // A trainer who sets targets owns them: shown here, changed only by the trainer.
+  const targetsByTrainer = accountProfile?.targetsSetBy === 'trainer';
   const [profile, setProfileState] = useState<ProfileRecord>({
     id: 'profile', name: '', dateOfBirth: null, heightCm: null,
     sex: null, activityLevel: null, unit: 'kg', goalWeight: null, updatedAt: 0,
@@ -42,6 +52,7 @@ export function ProfileView() {
       if (todayBw) setBwInput(String(todayBw.weight));
     });
   }, []);
+  useDataChanged(['calorieGoalLog'], () => { getActiveGoalForDate(TODAY).then(setActiveGoal); });
 
   async function saveProfile(updated: ProfileRecord) {
     setProfileState(updated);
@@ -104,233 +115,238 @@ export function ProfileView() {
       <Topbar title="Profile" right={saved ? <span className="profile-saved-badge">Saved</span> : undefined} />
 
       <div className="profile-scroll">
+        {/* One column on phones, two on wide screens (styles/desktop.css). */}
+        <div className="profile-cols">
 
-        {/* ── Personal Info ── */}
-        <section className="profile-section">
-          <div className="profile-section-label">Biometrics</div>
+          {/* ── Personal Info ── */}
+          <section className="profile-section">
+            <div className="profile-section-label">Biometrics</div>
 
-          <div className="profile-card">
-            <ProfileField label="Name">
-              <input
-                className="profile-input"
-                type="text"
-                placeholder="Your name"
-                value={profile.name}
-                onChange={e => setProfileState(p => ({ ...p, name: e.target.value }))}
-                onBlur={() => saveProfile(profile)}
-              />
-            </ProfileField>
-
-            <ProfileField label="Date of Birth">
-              <input
-                className="profile-input"
-                type="date"
-                value={profile.dateOfBirth ?? ''}
-                onChange={e => saveProfile({ ...profile, dateOfBirth: e.target.value || null })}
-              />
-              {age !== null && <span className="profile-field-hint">{age} years old</span>}
-            </ProfileField>
-
-            <ProfileField label="Height">
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <input
-                  className="profile-input"
-                  type="number"
-                  placeholder="cm"
-                  min="100" max="250"
-                  value={profile.heightCm ?? ''}
-                  onChange={e => setProfileState(p => ({ ...p, heightCm: e.target.value ? parseFloat(e.target.value) : null }))}
-                  onBlur={() => saveProfile(profile)}
-                  style={{ width: 80 }}
-                />
-                <span className="profile-field-unit">cm</span>
-                {profile.heightCm && (
-                  <span className="profile-field-hint">
-                    {Math.floor(profile.heightCm / 30.48)}′{Math.round((profile.heightCm % 30.48) / 2.54)}″
-                  </span>
-                )}
-              </div>
-            </ProfileField>
-
-            <ProfileField label="Sex">
-              <div className="profile-unit-toggle">
-                {(['male', 'female'] as const).map(s => (
-                  <button
-                    key={s}
-                    className={`profile-unit-btn${profile.sex === s ? ' active' : ''}`}
-                    onClick={() => saveProfile({ ...profile, sex: s })}
-                  >
-                    {s.charAt(0).toUpperCase() + s.slice(1)}
-                  </button>
-                ))}
-              </div>
-            </ProfileField>
-
-            <ProfileField label="Weight Unit" last>
-              <div className="profile-unit-toggle">
-                {(['kg', 'lb'] as const).map(u => (
-                  <button
-                    key={u}
-                    className={`profile-unit-btn${profile.unit === u ? ' active' : ''}`}
-                    onClick={() => saveProfile({ ...profile, unit: u })}
-                  >
-                    {u}
-                  </button>
-                ))}
-              </div>
-            </ProfileField>
-          </div>
-        </section>
-
-        {/* ── Bodyweight ── */}
-        <section className="profile-section">
-          <div className="profile-section-label">Bodyweight</div>
-
-          <div className="profile-card">
-            <ProfileField label="Today's Weight" last>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <input
-                  className="profile-input"
-                  type="number" step="0.1" min="20" max="500"
-                  placeholder="0.0"
-                  value={bwInput}
-                  onChange={e => setBwInput(e.target.value)}
-                  style={{ width: 80 }}
-                />
-                <span className="profile-field-unit">{profile.unit}</span>
-                <button className="btn primary btn-sm" onClick={logBodyweight}>Log</button>
-                {bwSaved && <span className="profile-saved-badge">Saved</span>}
-              </div>
-            </ProfileField>
-          </div>
-
-          {recentBw.length > 0 && (
-            <div className="profile-bw-history">
-              {recentBw.slice().reverse().map(b => (
-                <div key={b.date} className={`profile-bw-row${b.date === TODAY ? ' today' : ''}`}>
-                  <span className="profile-bw-date">{b.date}</span>
-                  <span className="profile-bw-value">{b.weight} <span className="profile-field-unit">{b.unit}</span></span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* ── Calorie Goal ── */}
-        <section className="profile-section">
-          <div className="profile-section-label">Calorie Goal</div>
-
-          {!canShowCalorieSection ? (
             <div className="profile-card">
-              <div className="profile-field last">
-                <span className="profile-field-hint">
-                  Complete your biometrics above (height, date of birth, sex) and log today's weight to calculate TDEE.
-                </span>
-              </div>
-            </div>
-          ) : (
-            <>
-              {/* Activity level picker — always shown once biometrics are filled */}
-              <div className="profile-card cal-card">
-                <div className="cal-card-label">Activity Level</div>
-                <div className="cal-activity-list">
-                  {ACTIVITY_LEVELS.map(lvl => (
+              <ProfileField label="Name">
+                <input
+                  className="profile-input"
+                  type="text"
+                  placeholder="Your name"
+                  value={profile.name}
+                  onChange={e => setProfileState(p => ({ ...p, name: e.target.value }))}
+                  onBlur={() => saveProfile(profile)}
+                />
+              </ProfileField>
+
+              <ProfileField label="Date of Birth">
+                <input
+                  className="profile-input"
+                  type="date"
+                  value={profile.dateOfBirth ?? ''}
+                  onChange={e => saveProfile({ ...profile, dateOfBirth: e.target.value || null })}
+                />
+                {age !== null && <span className="profile-field-hint">{age} years old</span>}
+              </ProfileField>
+
+              <ProfileField label="Height">
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input
+                    className="profile-input"
+                    type="number"
+                    placeholder="cm"
+                    min="100" max="250"
+                    value={profile.heightCm ?? ''}
+                    onChange={e => setProfileState(p => ({ ...p, heightCm: e.target.value ? parseFloat(e.target.value) : null }))}
+                    onBlur={() => saveProfile(profile)}
+                    style={{ width: 80 }}
+                  />
+                  <span className="profile-field-unit">cm</span>
+                  {profile.heightCm && (
+                    <span className="profile-field-hint">
+                      {Math.floor(profile.heightCm / 30.48)}′{Math.round((profile.heightCm % 30.48) / 2.54)}″
+                    </span>
+                  )}
+                </div>
+              </ProfileField>
+
+              <ProfileField label="Sex">
+                <div className="profile-unit-toggle">
+                  {(['male', 'female'] as const).map(s => (
                     <button
-                      key={lvl.value}
-                      className={`cal-activity-row${profile.activityLevel === lvl.value ? ' active' : ''}`}
-                      onClick={() => saveProfile({ ...profile, activityLevel: lvl.value })}
+                      key={s}
+                      className={`profile-unit-btn${profile.sex === s ? ' active' : ''}`}
+                      onClick={() => saveProfile({ ...profile, sex: s })}
                     >
-                      <span className="cal-activity-label">{lvl.label}</span>
-                      <span className="cal-activity-sub">{lvl.sublabel}</span>
-                      {profile.activityLevel === lvl.value && (
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2.5" style={{ marginLeft: 'auto', flexShrink: 0 }}>
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                      )}
+                      {s.charAt(0).toUpperCase() + s.slice(1)}
                     </button>
                   ))}
                 </div>
-              </div>
+              </ProfileField>
 
-              {/* TDEE + goal — shown once activity level is also set */}
-              {canCalculate && (
-                <div className="profile-card cal-card">
-                  {/* BMR → Maintenance row */}
-                  <div className="cal-tdee-row">
-                    <div className="cal-tdee-stat">
-                      <span className="cal-tdee-val">{bmr?.toLocaleString()}</span>
-                      <span className="cal-tdee-lbl">BMR</span>
-                    </div>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--fg-mute)" strokeWidth="2">
-                      <polyline points="9 18 15 12 9 6" />
-                    </svg>
-                    <div className="cal-tdee-stat">
-                      <span className="cal-tdee-val cal-tdee-val--main">{tdee?.toLocaleString()}</span>
-                      <span className="cal-tdee-lbl">Maintenance</span>
-                    </div>
-                  </div>
-
-                  {/* Quick-set buttons */}
-                  <div className="cal-quickset">
-                    {GOAL_PRESETS.map(opt => {
-                      const kcal = tdee! + opt.delta;
-                      const isActive = activeGoal?.targetCalories === kcal;
-                      return (
-                        <button
-                          key={opt.delta}
-                          className={`cal-qs-btn${isActive ? ' active' : ''}`}
-                          onClick={() => applyGoal(kcal)}
-                        >
-                          <span className="cal-qs-delta">{opt.label}</span>
-                          <span className="cal-qs-sub">{opt.delta === 0 ? `${tdee?.toLocaleString()} kcal` : opt.sub}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Custom kcal input */}
-                  <div className="cal-custom">
-                    <input
-                      className="profile-input"
-                      type="number"
-                      inputMode="numeric"
-                      placeholder="Custom kcal…"
-                      value={customKcal}
-                      onChange={e => setCustomKcal(e.target.value)}
-                    />
+              <ProfileField label="Weight Unit" last>
+                <div className="profile-unit-toggle">
+                  {(['kg', 'lb'] as const).map(u => (
                     <button
-                      className="btn primary btn-sm"
-                      disabled={!customKcal || isNaN(Number(customKcal))}
-                      onClick={() => { applyGoal(Math.round(Number(customKcal))); setCustomKcal(''); }}
+                      key={u}
+                      className={`profile-unit-btn${profile.unit === u ? ' active' : ''}`}
+                      onClick={() => saveProfile({ ...profile, unit: u })}
                     >
-                      Set Goal
+                      {u}
                     </button>
-                  </div>
-
-                  {/* Active goal */}
-                  {activeGoal && (
-                    <div className="cal-active-goal">
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2.5">
-                        <polyline points="20 6 9 17 4 12" />
-                      </svg>
-                      <span>Goal: <strong>{activeGoal.targetCalories.toLocaleString()} kcal/day</strong></span>
-                      <span className="profile-field-hint" style={{ marginLeft: 'auto' }}>set {activeGoal.date}</span>
-                    </div>
-                  )}
+                  ))}
                 </div>
-              )}
+              </ProfileField>
+            </div>
+          </section>
 
-              {/* Toast */}
-              {goalToast && (
-                <div className="cal-toast">{goalToast}</div>
-              )}
-            </>
-          )}
-        </section>
+          {/* ── Bodyweight ── */}
+          <section className="profile-section">
+            <div className="profile-section-label">Bodyweight</div>
 
-        {/* ── Settings ── */}
-        <SettingsSection />
+            <div className="profile-card">
+              <ProfileField label="Today's Weight" last>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <input
+                    className="profile-input"
+                    type="number" step="0.1" min="20" max="500"
+                    placeholder="0.0"
+                    value={bwInput}
+                    onChange={e => setBwInput(e.target.value)}
+                    style={{ width: 80 }}
+                  />
+                  <span className="profile-field-unit">{profile.unit}</span>
+                  <button className="btn primary btn-sm" onClick={logBodyweight}>Log</button>
+                  {bwSaved && <span className="profile-saved-badge">Saved</span>}
+                </div>
+              </ProfileField>
+            </div>
 
+            {recentBw.length > 0 && (
+              <div className="profile-bw-history">
+                {recentBw.slice().reverse().map(b => (
+                  <div key={b.date} className={`profile-bw-row${b.date === TODAY ? ' today' : ''}`}>
+                    <span className="profile-bw-date">{b.date}</span>
+                    <span className="profile-bw-value">{b.weight} <span className="profile-field-unit">{b.unit}</span></span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* ── Calorie Goal ── */}
+          {modules.nutrition && <section className="profile-section">
+            <div className="profile-section-label">Calorie Goal</div>
+
+            {targetsByTrainer ? (
+              <TrainerGoal goal={activeGoal} trainerName={accountProfile?.trainerName} />
+            ) : !canShowCalorieSection ? (
+              <div className="profile-card">
+                <div className="profile-field last">
+                  <span className="profile-field-hint">
+                    Complete your biometrics above (height, date of birth, sex) and log today's weight to calculate TDEE.
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Activity level picker — always shown once biometrics are filled */}
+                <div className="profile-card cal-card">
+                  <div className="cal-card-label">Activity Level</div>
+                  <div className="cal-activity-list">
+                    {ACTIVITY_LEVELS.map(lvl => (
+                      <button
+                        key={lvl.value}
+                        className={`cal-activity-row${profile.activityLevel === lvl.value ? ' active' : ''}`}
+                        onClick={() => saveProfile({ ...profile, activityLevel: lvl.value })}
+                      >
+                        <span className="cal-activity-label">{lvl.label}</span>
+                        <span className="cal-activity-sub">{lvl.sublabel}</span>
+                        {profile.activityLevel === lvl.value && (
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2.5" style={{ marginLeft: 'auto', flexShrink: 0 }}>
+                            <polyline points="20 6 9 17 4 12" />
+                          </svg>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* TDEE + goal — shown once activity level is also set */}
+                {canCalculate && (
+                  <div className="profile-card cal-card">
+                    {/* BMR → Maintenance row */}
+                    <div className="cal-tdee-row">
+                      <div className="cal-tdee-stat">
+                        <span className="cal-tdee-val">{bmr?.toLocaleString()}</span>
+                        <span className="cal-tdee-lbl">BMR</span>
+                      </div>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--fg-mute)" strokeWidth="2">
+                        <polyline points="9 18 15 12 9 6" />
+                      </svg>
+                      <div className="cal-tdee-stat">
+                        <span className="cal-tdee-val cal-tdee-val--main">{tdee?.toLocaleString()}</span>
+                        <span className="cal-tdee-lbl">Maintenance</span>
+                      </div>
+                    </div>
+
+                    {/* Quick-set buttons */}
+                    <div className="cal-quickset">
+                      {GOAL_PRESETS.map(opt => {
+                        const kcal = tdee! + opt.delta;
+                        const isActive = activeGoal?.targetCalories === kcal;
+                        return (
+                          <button
+                            key={opt.delta}
+                            className={`cal-qs-btn${isActive ? ' active' : ''}`}
+                            onClick={() => applyGoal(kcal)}
+                          >
+                            <span className="cal-qs-delta">{opt.label}</span>
+                            <span className="cal-qs-sub">{opt.delta === 0 ? `${tdee?.toLocaleString()} kcal` : opt.sub}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Custom kcal input */}
+                    <div className="cal-custom">
+                      <input
+                        className="profile-input"
+                        type="number"
+                        inputMode="numeric"
+                        placeholder="Custom kcal…"
+                        value={customKcal}
+                        onChange={e => setCustomKcal(e.target.value)}
+                      />
+                      <button
+                        className="btn primary btn-sm"
+                        disabled={!customKcal || isNaN(Number(customKcal))}
+                        onClick={() => { applyGoal(Math.round(Number(customKcal))); setCustomKcal(''); }}
+                      >
+                        Set Goal
+                      </button>
+                    </div>
+
+                    {/* Active goal */}
+                    {activeGoal && (
+                      <div className="cal-active-goal">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2.5">
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                        <span>Goal: <strong>{activeGoal.targetCalories.toLocaleString()} kcal/day</strong></span>
+                        <span className="profile-field-hint" style={{ marginLeft: 'auto' }}>set {activeGoal.date}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Toast */}
+                {goalToast && (
+                  <div className="cal-toast">{goalToast}</div>
+                )}
+              </>
+            )}
+          </section>}
+
+          {/* ── Settings ── */}
+          <SettingsSection />
+
+        </div>
       </div>
     </div>
   );
@@ -345,6 +361,7 @@ function SettingsSection() {
   const [currentTheme, setCurrentTheme] = useState<ThemeKey>(getTheme);
   const [mode, setMode] = useState<ThemeMode>(getThemeMode);
   const driveConfigured = !!(import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined);
+  const accountInfo = useAccount();
 
   const effectiveDark = mode === 'auto'
     ? window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -392,6 +409,8 @@ function SettingsSection() {
 
   async function handleExport() {
     try {
+      // Account mode may hold only recent history here: fetch the rest first.
+      await ensureAllHistory();
       const backup = await exportToBackup();
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -412,6 +431,8 @@ function SettingsSection() {
     try {
       const text = await file.text();
       const data = JSON.parse(text) as BackupData;
+      // Merge against all of the account's records, not just the recent ones held here.
+      await ensureAllHistory();
       await mergeFromBackup(data);
       alert('Import complete. Reload the app to see changes.');
     } catch (err) {
@@ -424,7 +445,7 @@ function SettingsSection() {
     if (!wipePending) { setWipePending(true); return; }
     try {
       const stores = ['exercises', 'workouts', 'plan', 'sessions', 'bodyweight', 'meta',
-        'profile', 'nutritionLog', 'calorieGoalLog'];
+        'profile', 'nutritionLog', 'calorieGoalLog', 'assignedWorkouts', 'sessionComments', 'stats'];
       const db = await getDb();
       await Promise.all(stores.map(store =>
         new Promise<void>((resolve, reject) => {
@@ -444,7 +465,9 @@ function SettingsSection() {
       <div className="profile-section-label">Settings</div>
 
       {/* ── Sync & Backup ── */}
-      {driveConfigured ? (
+      {accountInfo ? (
+        <AccountSettings email={accountInfo.profile?.email ?? null} unsynced={accountInfo.unsynced} profile={accountInfo.profile} />
+      ) : driveConfigured ? (
         <>
           <div className="profile-settings-group-label">Sync &amp; Backup</div>
           <div className="profile-card" style={{ marginBottom: 16 }}>
@@ -578,6 +601,139 @@ function ProfileField({ label, children, last }: { label: string; children: Reac
     <div className={`profile-field${last ? ' last' : ''}`}>
       <span className="profile-field-label">{label}</span>
       <div className="profile-field-value">{children}</div>
+    </div>
+  );
+}
+
+/** Account mode: data syncs through the account, so Drive sync is not offered. */
+function AccountSettings({ email, unsynced, profile }: { email: string | null; unsynced: number; profile: AccessProfile | null }) {
+  const [busy, setBusy] = useState(false);
+  async function handleSignOut() {
+    setBusy(true);
+    try {
+      // Loaded on demand so legacy installs never download Firebase.
+      const { signOut } = await import('../../access/auth');
+      await signOut();
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <div className="profile-settings-group-label">Account</div>
+      <div className="profile-card" style={{ marginBottom: 16 }}>
+        <div className="profile-field">
+          <span className="profile-field-label">Signed in</span>
+          <div className="profile-field-value" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
+            <span style={{ fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--fg)' }}>{email}</span>
+            <span className="profile-field-hint">
+              {unsynced > 0 ? `${unsynced} change${unsynced === 1 ? '' : 's'} not synced` : 'Synced with your account'}
+            </span>
+          </div>
+        </div>
+        {profile && <AccessField profile={profile} />}
+        {profile?.role === 'trainee' && <TrainerField trainerName={profile.trainerName} />}
+        <div className="profile-field last" style={{ justifyContent: 'flex-end' }}>
+          <button className="btn ghost btn-sm" onClick={handleSignOut} disabled={busy} style={{ color: 'var(--fg-mute)' }}>
+            Sign out
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** Free trial days left, access end date, grace or ended, and who to contact. */
+function AccessField({ profile }: { profile: AccessProfile }) {
+  // When the screen opened: days left need no live clock here (the banner has one).
+  const [now] = useState(() => Date.now());
+  if (profile.role === 'admin') return null;
+  const notice = accessNotice(profile, now);
+  // A trainee's access ends at the earlier of their own end and their trainer's.
+  const end = profile.role === 'trainee' && profile.expiresAt !== null && profile.trainerExpiresAt != null
+    ? Math.min(profile.expiresAt, profile.trainerExpiresAt)
+    : profile.expiresAt;
+  const until = end !== null ? formatDay(end - 1) : null;
+  const value = notice ? notice.short : until ? `Until ${until}` : '—';
+  return (
+    <div className="profile-field" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+        <span className="profile-field-label">Access</span>
+        <span style={{ fontSize: 14, color: notice?.tone === 'warn' ? 'var(--accent)' : 'var(--fg)', textAlign: 'right' }}>{value}</span>
+      </div>
+      {notice?.contact && (
+        <span className="profile-field-hint profile-contact"><ContactLine purpose={notice.contact} /></span>
+      )}
+    </div>
+  );
+}
+
+/** A trainee's trainer, and leaving them (leaveTrainer). */
+function TrainerField({ trainerName }: { trainerName: string | undefined }) {
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const name = trainerName || 'your trainer';
+
+  async function leave() {
+    setBusy(true);
+    setError(null);
+    try {
+      // Loaded on demand so legacy installs never download Firebase.
+      const { leaveTrainer } = await import('../../access/invites');
+      await leaveTrainer();
+      // The profile snapshot moves the app to the "awaiting approval" screen.
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not leave. Try again.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="profile-field" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+        <span className="profile-field-label">Trainer</span>
+        <span style={{ fontSize: 14, color: 'var(--fg)' }}>{trainerName || '—'}</span>
+      </div>
+      {confirm ? (
+        <>
+          <span className="profile-field-hint">
+            {name} stops seeing your data and planning your workouts. You keep everything you logged. Your account
+            then waits for approval, or for an invite from another trainer.
+          </span>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button className="btn ghost btn-sm" onClick={() => setConfirm(false)} disabled={busy}>Cancel</button>
+            <button className="btn btn-danger btn-sm" onClick={leave} disabled={busy}>{busy ? 'Leaving…' : `Leave ${name}`}</button>
+          </div>
+        </>
+      ) : (
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <button className="btn ghost btn-sm" onClick={() => setConfirm(true)} style={{ color: 'var(--fg-mute)' }}>Leave trainer…</button>
+        </div>
+      )}
+      {error && <span className="profile-field-hint" style={{ color: 'var(--color-danger)' }}>{error}</span>}
+    </div>
+  );
+}
+
+/** The calorie target the trainer set: read-only here. */
+function TrainerGoal({ goal, trainerName }: { goal: CalorieGoalLog | null; trainerName: string | undefined }) {
+  return (
+    <div className="profile-card">
+      <div className="profile-field">
+        <span className="profile-field-label">Daily target</span>
+        <span style={{ fontFamily: 'var(--mono)', fontSize: 14, color: 'var(--fg)' }}>
+          {goal ? `${goal.targetCalories.toLocaleString()} kcal` : 'Not set yet'}
+        </span>
+      </div>
+      {goal?.note && (
+        <div className="profile-field">
+          <span className="profile-field-hint">{goal.note}</span>
+        </div>
+      )}
+      <div className="profile-field last">
+        <span className="profile-field-hint">Set by {trainerName || 'your trainer'}. Ask them to change it.</span>
+      </div>
     </div>
   );
 }

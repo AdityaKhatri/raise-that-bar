@@ -129,6 +129,15 @@
 .plan-workout-row--done { opacity: 0.75; }
 .plan-workout-row--unplanned { opacity: 0.75; }
 .plan-done-check { color: var(--grp-cardio); }
+.plan-workout-row--assigned { border-left: 2px dashed var(--accent); }
+.plan-workout-row__by {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-top: 6px;
+}
 
 .plan-workout-row__name {
   font-weight: 700;
@@ -276,8 +285,17 @@
   color: var(--grp-cardio);
 }
 
+/* Planned by the trainer */
+.cal-pill--assigned {
+  border-style: dashed;
+}
+
 .cal-pill--unplanned {
   background: rgba(107, 103, 96, 0.18);
   border-color: rgba(107, 103, 96, 0.35);
   color: var(--fg-mute);
 }
+
+/* A plan edit that could not load or save the day (e.g. offline on a new device). */
+.plan-edit-error { margin: 0 0 8px; font-size: 13px; color: var(--color-danger); }
+.plan-edit-busy { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--fg-mute); }

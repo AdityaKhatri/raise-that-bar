@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getPlanDay, putPlanDay, getAllPlanDays, deletePlanDay } from '../db/plan';
 import type { PlanDay } from '../types';
+import { useDataChanged } from './useDataChanged';
 
 export function usePlanDay(date: string) {
   const [day, setDay] = useState<PlanDay | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     getPlanDay(date).then(d => {
       setDay(d ?? null);
       setLoading(false);
     });
   }, [date]);
+
+  useEffect(load, [load]);
+  useDataChanged(['plan'], load);
 
   const saveDay = useCallback(async (updated: PlanDay) => {
     const d = { ...updated, updatedAt: Date.now() };
@@ -39,6 +43,7 @@ export function useAllPlanDays() {
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load(); }, [load]);
+  useDataChanged(['plan'], load);
 
   return { days, loading, reload: load };
 }

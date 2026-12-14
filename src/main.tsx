@@ -7,6 +7,10 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+// Keep an invite link (#invite=…) before anything else reads the URL.
+import { captureInviteFromUrl } from './lib/invite';
+captureInviteFromUrl();
+
 // Apply saved theme before first render (avoids flash)
 import { applyTheme, listenForSystemThemeChange } from './lib/theme';
 applyTheme();
@@ -14,15 +18,19 @@ listenForSystemThemeChange(() => applyTheme());
 
 import { ActiveSessionProvider } from './context/ActiveSessionContext';
 import { PreferencesProvider } from './context/PreferencesContext';
+import { ModeGate } from './access/ModeGate';
 import './styles/global.css';
 import App from './App';
+import './styles/desktop.css'; // wide-screen layer: after every other stylesheet
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <PreferencesProvider>
-      <ActiveSessionProvider>
-        <App />
-      </ActiveSessionProvider>
+      <ModeGate>
+        <ActiveSessionProvider>
+          <App />
+        </ActiveSessionProvider>
+      </ModeGate>
     </PreferencesProvider>
   </StrictMode>
 );

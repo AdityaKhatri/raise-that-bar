@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getAllWorkouts, putWorkout, deleteWorkout } from '../../db/workouts';
 import { getAllExercises } from '../../db/exercises';
-import { getAllSessions } from '../../db/sessions';
+import { useTrainingSummaries } from '../../hooks/useStats';
+import { workoutUsage } from '../../stats/derive';
 import { Modal } from '../../components/Modal/Modal';
 import { SearchBar } from '../../components/SearchBar/SearchBar';
 import { CategoryIcon, CATEGORY_COLOR, CATEGORY_LABEL } from '../../components/CategoryIcon/CategoryIcon';
@@ -15,7 +16,7 @@ import { decodeWorkoutPayload, previewImport } from '../../lib/share';
 import type { SharePayload, ImportPreview } from '../../lib/share';
 import { extractYouTubeId } from '../../lib/youtube';
 import { uid } from '../../lib/ids';
-import type { Workout, WorkoutGroup, WorkoutBlock, Exercise, Session } from '../../types';
+import type { Workout, WorkoutGroup, WorkoutBlock, Exercise } from '../../types';
 import './Workouts.css';
 
 const GROUP_CLASS: Record<string, string> = {
@@ -25,7 +26,7 @@ const GROUP_CLASS: Record<string, string> = {
 
 export function WorkoutsView() {
   const [allWorkouts, setAllWorkouts] = useState<Workout[]>([]);
-  const [sessions, setSessions] = useState<Session[]>([]);
+  const summaries = useTrainingSummaries();
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [showArchived, setShowArchived] = useState(false);
@@ -41,14 +42,8 @@ export function WorkoutsView() {
   const [aiImporting, setAiImporting] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
 
-  // Count sessions per workoutId
-  const usageCount = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const s of sessions) {
-      if (s.workoutId) map.set(s.workoutId, (map.get(s.workoutId) ?? 0) + 1);
-    }
-    return map;
-  }, [sessions]);
+  // Finished sessions per workoutId, all history
+  const usageCount = useMemo(() => workoutUsage(summaries ?? []), [summaries]);
 
   const activeWorkouts = useMemo(() => {
     const list = allWorkouts.filter(w => !w.archived);
@@ -94,9 +89,8 @@ export function WorkoutsView() {
   }
 
   useEffect(() => {
-    Promise.all([getAllWorkouts(), getAllSessions()]).then(([w, s]) => {
+    getAllWorkouts().then(w => {
       setAllWorkouts(w);
-      setSessions(s);
       setLoading(false);
     });
   }, []);
@@ -300,7 +294,7 @@ export function WorkoutsView() {
       )}
 
       {/* Search */}
-      <div style={{ padding: '12px 20px 0' }}>
+      <div className="workouts-search">
         <SearchBar value={search} onChange={setSearch} placeholder="Search workouts…" />
       </div>
 

@@ -1,0 +1,531 @@
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, describe, it } from 'vitest';
+import {
+  assertFails, assertSucceeds, initializeTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import type { RulesTestEnvironment } from '@firebase/rules-unit-testing';
+import {
+  collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, Timestamp,
+} from 'firebase/firestore';
+import type { Firestore } from 'firebase/firestore';
+
+// Data-subcollection rows of the rules test matrix (docs/spec/subscriptions.md §4a),
+// plus the FirestoreSync contract: validation, tombstones and server-side LWW.
+
+let env: RulesTestEnvironment;
+
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = Date.now();
+const ts = (ms: number) => Timestamp.fromMillis(ms);
+const future = ts(NOW + 30 * DAY);
+const both = { workout: true, nutrition: true };
+const workoutOnly = { workout: true, nutrition: false };
+
+function base(role: string, status: string, extra: Record<string, unknown> = {}) {
+  return {
+    email: `${role}@example.com`, displayName: role, role, status,
+    expiresAt: future, modules: both, source: 'self-signup', createdAt: Timestamp.now(), ...extra,
+  };
+}
+function trainee(trainerId: string, extra: Record<string, unknown> = {}) {
+  return base('trainee', 'active', {
+    trainerId, trainerStatus: 'active', trainerExpiresAt: future, trainerPlanModules: both, ...extra,
+  });
+}
+
+const PROFILES: Record<string, Record<string, unknown>> = {
+  alice: base('personal', 'active'),
+  bob: base('personal', 'pending', { expiresAt: null }),
+  grace: base('personal', 'active', { expiresAt: ts(NOW - 2 * DAY) }),     // in the 7-day grace
+  expired: base('personal', 'active', { expiresAt: ts(NOW - 8 * DAY) }),   // past grace
+  trialUser: base('personal', 'active', { trial: true, expiresAt: ts(NOW + 3 * DAY) }),
+  trialEnded: base('personal', 'active', { trial: true, expiresAt: ts(NOW - DAY) }), // no grace after a trial
+  disabled: base('personal', 'disabled'),
+  noNutrition: base('personal', 'active', { modules: workoutOnly }),
+  adminUser: base('admin', 'active', { expiresAt: null }),
+  trainerX: base('trainer', 'active', { planModules: both, seatLimit: 5 }),
+  trainerY: base('trainer', 'active', { planModules: both, seatLimit: 5 }),
+  trainerZ: base('trainer', 'active', { planModules: workoutOnly, seatLimit: 5 }),
+  trainerOld: base('trainer', 'active', { planModules: both, seatLimit: 5, expiresAt: ts(NOW - DAY) }),
+  trainerLapsed: base('trainer', 'active', { planModules: both, seatLimit: 5, expiresAt: ts(NOW - 8 * DAY) }),
+  trainerBanned: base('trainer', 'disabled', { planModules: both, seatLimit: 5 }),
+  traineeT1: trainee('trainerX'),
+  traineeT2: trainee('trainerY'),
+  traineeZ: trainee('trainerZ'),                 // nutrition off in the trainer's plan
+  traineeOld: trainee('trainerOld'),             // own access fine, trainer expired a day ago (grace)
+  traineeLapsed: trainee('trainerLapsed'),       // own access fine, trainer expired past the grace
+  traineeGrace: trainee('trainerX', { expiresAt: ts(NOW - 2 * DAY) }),   // own access ended 2 days ago
+  traineeEnded: trainee('trainerX', { expiresAt: ts(NOW - 8 * DAY) }),   // past the grace
+  traineeBanned: trainee('trainerBanned'),
+  traineeLocked: trainee('trainerX', { targetsSetBy: 'trainer' }),
+  carol: base('personal', 'active'),             // open, unaccepted invite from trainerX
+  dave: base('personal', 'pending'),             // former trainee of trainerX
+  traineeNoWorkout: trainee('trainerX', { modules: { workout: false, nutrition: true } }),
+};
+
+const db = (uid: string | null): Firestore =>
+  (uid ? env.authenticatedContext(uid) : env.unauthenticatedContext()).firestore() as unknown as Firestore;
+const ref = (as: string | null, owner: string, coll: string, id: string) => doc(db(as), 'users', owner, coll, id);
+
+// ----- Valid documents -----
+// Every client write stamps syncedAt with the server's time (change-only sync).
+const stamp = () => serverTimestamp();
+
+const session = (id: string, updatedAt = NOW) => ({
+  id, date: '2026-12-10', startedAt: NOW - 3600_000, finishedAt: null, durationMs: null,
+  workoutId: null, workoutName: 'Freestyle', unplanned: true,
+  groups: [{ id: 'g1', name: 'Main', groupType: 'main', blocks: [] }], notes: '', updatedAt, syncedAt: stamp(),
+});
+const workout = (id: string) => ({ id, name: 'Upper A', notes: '', groups: [], archived: false, updatedAt: NOW, syncedAt: stamp() });
+const planDay = (date: string) => ({ date, workouts: [{ workoutId: 'w1', note: '' }], notes: '', updatedAt: NOW, syncedAt: stamp() });
+const exercise = (id: string) => ({
+  id, name: 'Landmine Press', muscleGroup: 'shoulders', secondaryMuscles: ['triceps'], equipment: 'barbell',
+  category: 'muscle', videoUrl: null, defaultUnit: 'kg', source: 'custom', archived: false, updatedAt: NOW, syncedAt: stamp(),
+});
+const bodyweight = (date: string) => ({ date, weight: 81.4, unit: 'kg', notes: '', updatedAt: NOW, syncedAt: stamp() });
+const bodyProfile = () => ({
+  id: 'profile', name: 'Al', dateOfBirth: '1990-01-31', heightCm: 180, sex: 'male', activityLevel: 1.55,
+  unit: 'kg', goalWeight: null, updatedAt: NOW, syncedAt: stamp(),
+});
+const foodLog = (id: string) => ({
+  id, date: '2026-12-10', name: 'Dal Bhat', category: 'lunch', kcal: 650, protein: 22, carbs: 95,
+  notes: '', estimateState: 'ai-triggered', createdAt: new Date(NOW).toISOString(), updatedAt: NOW, syncedAt: stamp(),
+});
+const target = (id: string, setBy: string) => ({
+  id, date: '2026-12-10', targetCalories: 2400, calculatedMaintenance: 2700, weightAtTime: 81,
+  note: '', setBy, setByRole: 'self', updatedAt: NOW, syncedAt: stamp(),
+});
+const assigned = (id: string, assignedBy: string, updatedAt = NOW) => ({
+  id, date: '2026-12-14', sourceWorkoutId: 'w1', note: 'Go easy on the last set', assignedBy,
+  assignedByName: 'Coach X', exercises: [],
+  workout: { name: 'Upper A', notes: '', groups: [{ id: 'g1', name: 'Main', groupType: 'main', blocks: [] }] },
+  updatedAt, syncedAt: stamp(),
+});
+const comment = (id: string, authorId: string, updatedAt = NOW) => ({
+  id, sessionId: 's1', text: 'Great depth on the squats.', authorId, authorName: 'Coach X',
+  createdAt: NOW, updatedAt, syncedAt: stamp(),
+});
+const tomb = (updatedAt = NOW) => ({ deleted: true, updatedAt, syncedAt: stamp() });
+const omit = (d: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== key));
+
+beforeAll(async () => {
+  const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080').split(':');
+  env = await initializeTestEnvironment({
+    projectId: 'demo-raise-that-bar',
+    firestore: { rules: readFileSync('firestore.rules', 'utf8'), host, port: Number(port) },
+  });
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async ctx => {
+    const fs = ctx.firestore() as unknown as Firestore;
+    for (const [uid, p] of Object.entries(PROFILES)) await setDoc(doc(fs, 'users', uid), p);
+    for (const uid of ['alice', 'traineeT1', 'traineeT2', 'traineeBanned', 'carol', 'dave']) {
+      await setDoc(doc(fs, 'users', uid, 'sessions', 's1'), session('s1'));
+      await setDoc(doc(fs, 'users', uid, 'bodyweight', '2026-12-10'), bodyweight('2026-12-10'));
+    }
+    await setDoc(doc(fs, 'users', 'alice', 'sessions', 'newer'), session('newer', NOW));
+    await setDoc(doc(fs, 'users', 'traineeT1', 'targets', 'cg_trainer'), { ...target('cg_trainer', 'trainerX'), setByRole: 'trainer' });
+    await setDoc(doc(fs, 'users', 'traineeT1', 'programs', 'p1'), { assignedBy: 'trainerX', updatedAt: NOW });
+    await setDoc(doc(fs, 'users', 'traineeT1', 'assignedWorkouts', 'aw1'), assigned('aw1', 'trainerX'));
+    // Planned by trainerY back when traineeT1 trained with them.
+    await setDoc(doc(fs, 'users', 'traineeT1', 'assignedWorkouts', 'awOld'), assigned('awOld', 'trainerY'));
+    await setDoc(doc(fs, 'users', 'traineeT1', 'sessionComments', 'c1'), comment('c1', 'trainerX'));
+    // Written by trainerY back when traineeT1 trained with them.
+    await setDoc(doc(fs, 'users', 'traineeT1', 'sessionComments', 'cOld'), comment('cOld', 'trainerY'));
+    await setDoc(doc(fs, 'users', 'traineeT1', 'stats', 'training_2026'), {
+      id: 'training_2026', year: 2026, sessions: {}, updatedAt: NOW, syncedAt: stamp(),
+    });
+  });
+});
+
+afterAll(async () => {
+  await env?.cleanup();
+});
+
+describe('reads', () => {
+  it('unauthenticated cannot read user data', async () => {
+    await assertFails(getDoc(ref(null, 'alice', 'sessions', 's1')));
+  });
+  it('owner reads own data and lists a collection', async () => {
+    await assertSucceeds(getDoc(ref('alice', 'alice', 'sessions', 's1')));
+    await assertSucceeds(getDocs(collection(db('alice'), 'users', 'alice', 'sessions')));
+  });
+  it('user A cannot read user B data', async () => {
+    await assertFails(getDoc(ref('bob', 'alice', 'sessions', 's1')));
+    await assertFails(getDocs(collection(db('bob'), 'users', 'alice', 'bodyweight')));
+  });
+  it('trainer reads own trainee data, including a list', async () => {
+    await assertSucceeds(getDoc(ref('trainerX', 'traineeT1', 'sessions', 's1')));
+    await assertSucceeds(getDoc(ref('trainerX', 'traineeT1', 'bodyweight', '2026-12-10')));
+    await assertSucceeds(getDocs(collection(db('trainerX'), 'users', 'traineeT1', 'sessions')));
+  });
+  it('trainer cannot read a trainee of another trainer', async () => {
+    await assertFails(getDoc(ref('trainerX', 'traineeT2', 'sessions', 's1')));
+    await assertFails(getDocs(collection(db('trainerX'), 'users', 'traineeT2', 'sessions')));
+  });
+  it('trainer cannot read a personal user with an open, unaccepted invite', async () => {
+    await assertFails(getDoc(ref('trainerX', 'carol', 'sessions', 's1')));
+  });
+  it('former trainer cannot read an ex-trainee after removal', async () => {
+    await assertFails(getDoc(ref('trainerX', 'dave', 'sessions', 's1')));
+  });
+  it('a disabled trainer cannot read their trainee', async () => {
+    await assertFails(getDoc(ref('trainerBanned', 'traineeBanned', 'sessions', 's1')));
+  });
+  it('an expired trainer still reads their trainee (read-only dashboard)', async () => {
+    await assertSucceeds(getDocs(collection(db('trainerOld'), 'users', 'traineeOld', 'sessions')));
+  });
+  it('trainee cannot read their trainer\'s data or another trainee\'s', async () => {
+    await assertFails(getDoc(ref('traineeT1', 'trainerX', 'sessions', 's1')));
+    await assertFails(getDoc(ref('traineeT1', 'traineeLocked', 'sessions', 's1')));
+  });
+  it('admin cannot read any user data subcollection', async () => {
+    await assertFails(getDoc(ref('adminUser', 'alice', 'sessions', 's1')));
+    await assertFails(getDocs(collection(db('adminUser'), 'users', 'alice', 'bodyweight')));
+  });
+  it('collections without rules stay denied (programs)', async () => {
+    await assertFails(getDoc(ref('traineeT1', 'traineeT1', 'programs', 'p1')));
+    await assertFails(getDoc(ref('trainerX', 'traineeT1', 'programs', 'p1')));
+  });
+});
+
+describe('owner writes by access state', () => {
+  it('active personal user writes every collection', async () => {
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'sessions', 'a1'), session('a1')));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'workouts', 'w1'), workout('w1')));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'plan', '2026-12-11'), planDay('2026-12-11')));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'exercises', 'ex_custom_1'), exercise('ex_custom_1')));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'bodyweight', '2026-12-11'), bodyweight('2026-12-11')));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'bodyProfile', 'profile'), bodyProfile()));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'foodLogs', 'nl_1'), foodLog('nl_1')));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'targets', 'cg_1'), target('cg_1', 'alice')));
+  });
+  it('personal user in the 7-day grace can still write', async () => {
+    await assertSucceeds(setDoc(ref('grace', 'grace', 'sessions', 'g1'), session('g1')));
+  });
+  it('personal user past the grace is read-only', async () => {
+    await assertFails(setDoc(ref('expired', 'expired', 'sessions', 'e1'), session('e1')));
+    await assertFails(setDoc(ref('expired', 'expired', 'bodyweight', '2026-12-11'), bodyweight('2026-12-11')));
+    await assertSucceeds(getDocs(collection(db('expired'), 'users', 'expired', 'sessions')));
+  });
+  it('pending and disabled users cannot write their data', async () => {
+    await assertFails(setDoc(ref('bob', 'bob', 'sessions', 'b1'), session('b1')));
+    await assertFails(setDoc(ref('disabled', 'disabled', 'bodyweight', '2026-12-11'), bodyweight('2026-12-11')));
+  });
+  it('admin writes own data (no expiry)', async () => {
+    await assertSucceeds(setDoc(ref('adminUser', 'adminUser', 'sessions', 'ad1'), session('ad1')));
+  });
+  it('active trainee with an active trainer writes', async () => {
+    await assertSucceeds(setDoc(ref('traineeT1', 'traineeT1', 'sessions', 't1'), session('t1')));
+  });
+  it('trainee in the 7-day grace after their access ends can still write', async () => {
+    await assertSucceeds(setDoc(ref('traineeGrace', 'traineeGrace', 'sessions', 'tg1'), session('tg1')));
+  });
+  it('trainee past the grace is read-only', async () => {
+    await assertFails(setDoc(ref('traineeEnded', 'traineeEnded', 'sessions', 'te1'), session('te1')));
+    await assertSucceeds(getDocs(collection(db('traineeEnded'), 'users', 'traineeEnded', 'sessions')));
+  });
+  it('trainee whose trainer expired keeps the grace, then is read-only even with own access unexpired', async () => {
+    await assertSucceeds(setDoc(ref('traineeOld', 'traineeOld', 'sessions', 'o1'), session('o1')));
+    await assertFails(setDoc(ref('traineeLapsed', 'traineeLapsed', 'sessions', 'l1'), session('l1')));
+    await assertFails(setDoc(ref('traineeLapsed', 'traineeLapsed', 'bodyweight', '2026-12-11'), bodyweight('2026-12-11')));
+  });
+  it('a free trial writes until it ends, with no grace after', async () => {
+    await assertSucceeds(setDoc(ref('trialUser', 'trialUser', 'sessions', 'tr1'), session('tr1')));
+    await assertFails(setDoc(ref('trialEnded', 'trialEnded', 'sessions', 'tr2'), session('tr2')));
+    await assertSucceeds(getDocs(collection(db('trialEnded'), 'users', 'trialEnded', 'sessions')));
+  });
+  it('trainee of a disabled trainer is read-only', async () => {
+    await assertFails(setDoc(ref('traineeBanned', 'traineeBanned', 'sessions', 'x1'), session('x1')));
+  });
+  it('a user with no profile cannot write', async () => {
+    await assertFails(setDoc(ref('ghost', 'ghost', 'sessions', 'g1'), session('g1')));
+  });
+});
+
+describe('modules', () => {
+  it('nutrition off on own profile blocks foodLogs and targets, not workouts or body data', async () => {
+    await assertFails(setDoc(ref('noNutrition', 'noNutrition', 'foodLogs', 'nl_1'), foodLog('nl_1')));
+    await assertFails(setDoc(ref('noNutrition', 'noNutrition', 'targets', 'cg_1'), target('cg_1', 'noNutrition')));
+    await assertSucceeds(setDoc(ref('noNutrition', 'noNutrition', 'sessions', 'n1'), session('n1')));
+    await assertSucceeds(setDoc(ref('noNutrition', 'noNutrition', 'bodyweight', '2026-12-11'), bodyweight('2026-12-11')));
+  });
+  it('nutrition off in the trainer\'s plan blocks a trainee\'s foodLogs', async () => {
+    await assertFails(setDoc(ref('traineeZ', 'traineeZ', 'foodLogs', 'nl_1'), foodLog('nl_1')));
+    await assertSucceeds(setDoc(ref('traineeZ', 'traineeZ', 'sessions', 'z1'), session('z1')));
+  });
+});
+
+describe('trainer writes to trainee data: denied', () => {
+  it('cannot write the trainee\'s bodyweight or body profile', async () => {
+    await assertFails(setDoc(ref('trainerX', 'traineeT1', 'bodyweight', '2026-12-11'), bodyweight('2026-12-11')));
+    await assertFails(setDoc(ref('trainerX', 'traineeT1', 'bodyProfile', 'profile'), bodyProfile()));
+  });
+  it('cannot write the trainee\'s targets from the client', async () => {
+    await assertFails(setDoc(ref('trainerX', 'traineeT1', 'targets', 'cg_x'), target('cg_x', 'trainerX')));
+    await assertFails(setDoc(ref('trainerX', 'traineeT1', 'targets', 'cg_x'),
+      { ...target('cg_x', 'trainerX'), setByRole: 'trainer' }));
+  });
+  it('cannot write the trainee\'s sessions or food logs', async () => {
+    await assertFails(setDoc(ref('trainerX', 'traineeT1', 'sessions', 's9'), session('s9')));
+    await assertFails(setDoc(ref('trainerX', 'traineeT1', 'foodLogs', 'nl_9'), foodLog('nl_9')));
+  });
+});
+
+describe('targets', () => {
+  it('trainee cannot write targets once targetsSetBy == trainer', async () => {
+    await assertFails(setDoc(ref('traineeLocked', 'traineeLocked', 'targets', 'cg_1'), target('cg_1', 'traineeLocked')));
+  });
+  it('owner cannot claim a target was set by the trainer or by someone else', async () => {
+    await assertFails(setDoc(ref('alice', 'alice', 'targets', 'cg_2'), { ...target('cg_2', 'alice'), setByRole: 'trainer' }));
+    await assertFails(setDoc(ref('alice', 'alice', 'targets', 'cg_3'), target('cg_3', 'trainerX')));
+  });
+  it('owner cannot change or tombstone a trainer-set target', async () => {
+    await assertFails(setDoc(ref('traineeT1', 'traineeT1', 'targets', 'cg_trainer'), target('cg_trainer', 'traineeT1')));
+    await assertFails(setDoc(ref('traineeT1', 'traineeT1', 'targets', 'cg_trainer'), tomb()));
+  });
+});
+
+describe('validation', () => {
+  it('rejects unknown fields (schema pollution)', async () => {
+    await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'v1'), { ...session('v1'), extra: 'x' }));
+    await assertFails(setDoc(ref('alice', 'alice', 'bodyweight', '2026-12-12'), { ...bodyweight('2026-12-12'), isAdmin: true }));
+  });
+  it('rejects missing required fields', async () => {
+    await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'v2'), omit(session('v2'), 'groups')));
+    await assertFails(setDoc(ref('alice', 'alice', 'bodyweight', '2026-12-12'), omit(bodyweight('2026-12-12'), 'updatedAt')));
+  });
+  it('rejects wrong types', async () => {
+    await assertFails(setDoc(ref('alice', 'alice', 'bodyweight', '2026-12-12'), { ...bodyweight('2026-12-12'), weight: '81' }));
+    await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'v3'), { ...session('v3'), groups: 'none' }));
+    await assertFails(setDoc(ref('alice', 'alice', 'foodLogs', 'nl_v'), { ...foodLog('nl_v'), estimateState: 'guess' }));
+  });
+  it('rejects oversized strings and lists', async () => {
+    await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'v4'), { ...session('v4'), notes: 'x'.repeat(5001) }));
+    await assertFails(setDoc(ref('alice', 'alice', 'workouts', 'w9'), { ...workout('w9'), groups: Array(51).fill({}) }));
+  });
+  it('rejects out-of-range numbers', async () => {
+    await assertFails(setDoc(ref('alice', 'alice', 'bodyweight', '2026-12-12'), { ...bodyweight('2026-12-12'), weight: -5 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'foodLogs', 'nl_n'), { ...foodLog('nl_n'), kcal: -1 }));
+  });
+  it('the doc id must match the record key', async () => {
+    await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'other'), session('v5')));
+    await assertFails(setDoc(ref('alice', 'alice', 'bodyweight', '2026-12-13'), bodyweight('2026-12-12')));
+    await assertFails(setDoc(ref('alice', 'alice', 'bodyProfile', 'other'), bodyProfile()));
+  });
+  it('dates must be YYYY-MM-DD', async () => {
+    await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'v6'), { ...session('v6'), date: '10/12/2026' }));
+  });
+  it('only custom exercises sync', async () => {
+    await assertFails(setDoc(ref('alice', 'alice', 'exercises', 'ex_pullup'), { ...exercise('ex_pullup'), source: 'library' }));
+  });
+  it('updatedAt may not be far in the future', async () => {
+    await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'v7'), session('v7', NOW + 2 * DAY)));
+  });
+  it('an update is validated too (create valid, then corrupt)', async () => {
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'sessions', 'v8'), session('v8')));
+    await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'v8'), { ...session('v8', NOW + 1), notes: 'x'.repeat(6000) }));
+    await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'v8'), { id: 'v8', updatedAt: NOW + 1, syncedAt: stamp() }));
+  });
+});
+
+describe('tombstones and last-write-wins', () => {
+  it('owner replaces a record with a tombstone', async () => {
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'sessions', 't1'), session('t1', NOW - 10)));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'sessions', 't1'), tomb(NOW)));
+  });
+  it('a tombstone carries nothing but deleted, updatedAt and syncedAt', async () => {
+    await assertFails(setDoc(ref('alice', 'alice', 'sessions', 't2'), { ...tomb(), notes: 'x' }));
+    await assertFails(setDoc(ref('alice', 'alice', 'sessions', 't2'), { deleted: false, updatedAt: NOW, syncedAt: stamp() }));
+  });
+  it('hard deletes are denied, even for the owner', async () => {
+    await assertFails(deleteDoc(ref('alice', 'alice', 'sessions', 's1')));
+  });
+  it('an older write cannot overwrite a newer doc', async () => {
+    await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'newer'), session('newer', NOW - 1000)));
+    await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'newer'), tomb(NOW - 1000)));
+  });
+  it('the same or a newer updatedAt is accepted', async () => {
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'sessions', 'newer'), session('newer', NOW)));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'sessions', 'newer'), session('newer', NOW + 5)));
+  });
+  it('a newer write can bring a tombstoned record back', async () => {
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'workouts', 'wt'), workout('wt')));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'workouts', 'wt'), tomb(NOW + 1)));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'workouts', 'wt'), { ...workout('wt'), updatedAt: NOW + 2 }));
+  });
+  it('the body profile cannot be tombstoned', async () => {
+    await assertFails(setDoc(ref('alice', 'alice', 'bodyProfile', 'profile'), tomb(NOW + 10)));
+  });
+});
+
+describe('trainer-planned workouts (assignedWorkouts)', () => {
+  it('the client and their trainer read them; nobody else does', async () => {
+    await assertSucceeds(getDoc(ref('traineeT1', 'traineeT1', 'assignedWorkouts', 'aw1')));
+    await assertSucceeds(getDocs(collection(db('trainerX'), 'users', 'traineeT1', 'assignedWorkouts')));
+    await assertFails(getDoc(ref('trainerY', 'traineeT1', 'assignedWorkouts', 'aw1')));
+    await assertFails(getDoc(ref('alice', 'traineeT1', 'assignedWorkouts', 'aw1')));
+    await assertFails(getDoc(ref('adminUser', 'traineeT1', 'assignedWorkouts', 'aw1')));
+  });
+  it('the current trainer plans, moves and removes workouts', async () => {
+    await assertSucceeds(setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'awNew'), assigned('awNew', 'trainerX')));
+    await assertSucceeds(setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'awNew'),
+      { ...assigned('awNew', 'trainerX', NOW + 5), date: '2026-12-15' }));
+    await assertSucceeds(setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'awNew'), tomb(NOW + 10)));
+  });
+  it('the client cannot write them, not even to remove one', async () => {
+    await assertFails(setDoc(ref('traineeT1', 'traineeT1', 'assignedWorkouts', 'aw1'), assigned('aw1', 'trainerX', NOW + 5)));
+    await assertFails(setDoc(ref('traineeT1', 'traineeT1', 'assignedWorkouts', 'aw1'), tomb(NOW + 5)));
+    await assertFails(setDoc(ref('traineeT1', 'traineeT1', 'assignedWorkouts', 'mine'), assigned('mine', 'traineeT1')));
+    await assertFails(deleteDoc(ref('traineeT1', 'traineeT1', 'assignedWorkouts', 'aw1')));
+  });
+  it('a trainer writes only as themselves, only for their own clients', async () => {
+    await assertFails(setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'forged'), assigned('forged', 'trainerY')));
+    await assertFails(setDoc(ref('trainerY', 'traineeT1', 'assignedWorkouts', 'x1'), assigned('x1', 'trainerY')));
+    await assertFails(setDoc(ref('trainerX', 'alice', 'assignedWorkouts', 'x2'), assigned('x2', 'trainerX')));
+    await assertFails(setDoc(ref('alice', 'alice', 'assignedWorkouts', 'x3'), assigned('x3', 'alice')));
+  });
+  it('a trainer cannot change or remove what a former trainer planned', async () => {
+    await assertFails(setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'awOld'), assigned('awOld', 'trainerX', NOW + 5)));
+    await assertFails(setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'awOld'), tomb(NOW + 5)));
+  });
+  it('an expired or disabled trainer cannot plan; nor with the client\'s workout module off', async () => {
+    await assertFails(setDoc(ref('trainerOld', 'traineeOld', 'assignedWorkouts', 'o1'), assigned('o1', 'trainerOld')));
+    await assertFails(setDoc(ref('trainerBanned', 'traineeBanned', 'assignedWorkouts', 'b1'), assigned('b1', 'trainerBanned')));
+    await assertFails(setDoc(ref('trainerX', 'traineeNoWorkout', 'assignedWorkouts', 'n1'), assigned('n1', 'trainerX')));
+  });
+  it('validates the doc and keeps last-write-wins', async () => {
+    const w = (d: Record<string, unknown>) => setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'v1'), d);
+    await assertFails(w({ ...assigned('v1', 'trainerX'), extra: 1 }));
+    await assertFails(w(omit(assigned('v1', 'trainerX'), 'workout')));
+    await assertFails(w({ ...assigned('v1', 'trainerX'), workout: { name: '', groups: [] } }));
+    await assertFails(w({ ...assigned('v1', 'trainerX'), workout: { name: 'A', groups: [], secret: 1 } }));
+    await assertFails(w({ ...assigned('v1', 'trainerX'), date: '14/12/2026' }));
+    await assertFails(w({ ...assigned('v1', 'trainerX'), id: 'other' }));
+    await assertSucceeds(w(assigned('v1', 'trainerX', NOW + 20)));
+    await assertFails(w(assigned('v1', 'trainerX', NOW + 10)));
+  });
+  it('a session may record which planned workout it came from', async () => {
+    await assertSucceeds(setDoc(ref('traineeT1', 'traineeT1', 'sessions', 'fromPlan'), { ...session('fromPlan'), assignedId: 'aw1' }));
+    await assertFails(setDoc(ref('traineeT1', 'traineeT1', 'sessions', 'badRef'), { ...session('badRef'), assignedId: 42 }));
+  });
+});
+
+describe('trainer comments on sessions (sessionComments)', () => {
+  const c = (as: string, id: string, uid = 'traineeT1') => ref(as, uid, 'sessionComments', id);
+
+  it('the client and their trainer read them; nobody else does', async () => {
+    await assertSucceeds(getDoc(c('traineeT1', 'c1')));
+    await assertSucceeds(getDocs(collection(db('traineeT1'), 'users', 'traineeT1', 'sessionComments')));
+    await assertSucceeds(getDocs(collection(db('trainerX'), 'users', 'traineeT1', 'sessionComments')));
+    await assertFails(getDoc(c('trainerY', 'c1')));
+    await assertFails(getDoc(c('alice', 'c1')));
+    await assertFails(getDoc(c('adminUser', 'c1')));
+  });
+  it('the current trainer adds, edits and removes their comments', async () => {
+    await assertSucceeds(setDoc(c('trainerX', 'cNew'), comment('cNew', 'trainerX')));
+    await assertSucceeds(setDoc(c('trainerX', 'cNew'), { ...comment('cNew', 'trainerX', NOW + 5), text: 'Edited.' }));
+    await assertSucceeds(setDoc(c('trainerX', 'cNew'), tomb(NOW + 10)));
+    await assertFails(deleteDoc(c('trainerX', 'c1')));
+  });
+  it('the client cannot write them', async () => {
+    await assertFails(setDoc(c('traineeT1', 'c1'), { ...comment('c1', 'trainerX', NOW + 5), text: 'Changed.' }));
+    await assertFails(setDoc(c('traineeT1', 'c1'), tomb(NOW + 5)));
+    await assertFails(setDoc(c('traineeT1', 'mine'), comment('mine', 'traineeT1')));
+    await assertFails(deleteDoc(c('traineeT1', 'c1')));
+  });
+  it('a trainer writes only as themselves, only for their own clients, only over their own comments', async () => {
+    await assertFails(setDoc(c('trainerX', 'forged'), comment('forged', 'trainerY')));
+    await assertFails(setDoc(c('trainerY', 'y1'), comment('y1', 'trainerY')));
+    await assertFails(setDoc(c('trainerX', 'x2', 'alice'), comment('x2', 'trainerX')));
+    await assertFails(setDoc(c('trainerX', 'cOld'), comment('cOld', 'trainerX', NOW + 5)));
+    await assertFails(setDoc(c('trainerX', 'cOld'), tomb(NOW + 5)));
+  });
+  it('an expired or disabled trainer cannot comment; nor with the client\'s workout module off', async () => {
+    await assertFails(setDoc(c('trainerOld', 'o1', 'traineeOld'), comment('o1', 'trainerOld')));
+    await assertFails(setDoc(c('trainerBanned', 'b1', 'traineeBanned'), comment('b1', 'trainerBanned')));
+    await assertFails(setDoc(c('trainerX', 'n1', 'traineeNoWorkout'), comment('n1', 'trainerX')));
+  });
+  it('validates the comment', async () => {
+    const w = (d: Record<string, unknown>) => setDoc(c('trainerX', 'v1'), d);
+    await assertFails(w({ ...comment('v1', 'trainerX'), extra: 1 }));
+    await assertFails(w(omit(comment('v1', 'trainerX'), 'authorName')));
+    await assertFails(w({ ...comment('v1', 'trainerX'), text: '' }));
+    await assertFails(w({ ...comment('v1', 'trainerX'), text: 'x'.repeat(2001) }));
+    await assertFails(w({ ...comment('v1', 'trainerX'), sessionId: '' }));
+    await assertFails(w({ ...comment('v1', 'trainerX'), id: 'other' }));
+    await assertFails(w({ ...comment('v1', 'trainerX'), createdAt: NOW + 2 * 86400000 }));
+    await assertFails(w({ ...comment('v1', 'trainerX'), createdAt: 'yesterday' }));
+    await assertSucceeds(w(comment('v1', 'trainerX')));
+  });
+  it('keeps last-write-wins, the session and the creation time', async () => {
+    const w = (d: Record<string, unknown>) => setDoc(c('trainerX', 'v2'), d);
+    await assertSucceeds(w(comment('v2', 'trainerX', NOW + 20)));
+    await assertFails(w(comment('v2', 'trainerX', NOW + 10)));
+    await assertFails(w({ ...comment('v2', 'trainerX', NOW + 30), sessionId: 'other' }));
+    await assertFails(w({ ...comment('v2', 'trainerX', NOW + 30), createdAt: NOW - 1000 }));
+    await assertSucceeds(w({ ...comment('v2', 'trainerX', NOW + 30), text: 'Still the same comment.' }));
+  });
+});
+
+describe('syncedAt: every write is stamped with the server time', () => {
+  const variants = (d: Record<string, unknown>) => ({
+    missing: omit(d, 'syncedAt'),
+    clientClock: { ...d, syncedAt: Timestamp.now() },
+    number: { ...d, syncedAt: NOW },
+  });
+
+  it('owner docs need syncedAt == request.time', async () => {
+    for (const bad of Object.values(variants(session('st1')))) {
+      await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'st1'), bad));
+    }
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'sessions', 'st1'), session('st1')));
+  });
+  it('owner tombstones need it too', async () => {
+    for (const bad of Object.values(variants(tomb(NOW + 1)))) {
+      await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'st1'), bad));
+    }
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'sessions', 'st1'), tomb(NOW + 1)));
+  });
+  it('a re-push with the same updatedAt only refreshes syncedAt', async () => {
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'workouts', 'st2'), workout('st2')));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'workouts', 'st2'), workout('st2')));
+  });
+  it('trainer-planned workouts need it', async () => {
+    for (const bad of Object.values(variants(assigned('st3', 'trainerX')))) {
+      await assertFails(setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'st3'), bad));
+    }
+    await assertSucceeds(setDoc(ref('trainerX', 'traineeT1', 'assignedWorkouts', 'st3'), assigned('st3', 'trainerX')));
+  });
+  it('trainer comments need it', async () => {
+    for (const bad of Object.values(variants(comment('st4', 'trainerX')))) {
+      await assertFails(setDoc(ref('trainerX', 'traineeT1', 'sessionComments', 'st4'), bad));
+    }
+    await assertSucceeds(setDoc(ref('trainerX', 'traineeT1', 'sessionComments', 'st4'), comment('st4', 'trainerX')));
+  });
+});
+
+describe('stats (written by Cloud Functions only)', () => {
+  const s = (as: string | null) => ref(as, 'traineeT1', 'stats', 'training_2026');
+  const statsDoc = () => ({ id: 'training_2026', year: 2026, sessions: {}, updatedAt: NOW + 1, syncedAt: stamp() });
+
+  it('the owner and their trainer read them, one doc or the collection', async () => {
+    await assertSucceeds(getDoc(s('traineeT1')));
+    await assertSucceeds(getDoc(s('trainerX')));
+    await assertSucceeds(getDocs(collection(db('traineeT1'), 'users', 'traineeT1', 'stats')));
+    await assertSucceeds(getDocs(collection(db('trainerX'), 'users', 'traineeT1', 'stats')));
+  });
+  it('nobody else reads them', async () => {
+    await assertFails(getDoc(s('trainerY')));
+    await assertFails(getDoc(s('carol')));
+    await assertFails(getDoc(s('alice')));
+    await assertFails(getDoc(s(null)));
+    await assertFails(getDocs(collection(db('trainerY'), 'users', 'traineeT1', 'stats')));
+  });
+  it('no client writes them, not the owner and not the trainer', async () => {
+    await assertFails(setDoc(s('traineeT1'), statsDoc()));
+    await assertFails(setDoc(s('trainerX'), statsDoc()));
+    await assertFails(setDoc(ref('traineeT1', 'traineeT1', 'stats', 'bodyweight'), { id: 'bodyweight', entries: {}, updatedAt: NOW, syncedAt: stamp() }));
+    await assertFails(deleteDoc(s('traineeT1')));
+    await assertFails(deleteDoc(s('trainerX')));
+  });
+});

@@ -1,0 +1,251 @@
+/* ─── Wide screens (laptop and desktop) ────────────────────────────────────────
+ * Phase 10 (docs/spec/subscriptions.md §7). Everything here sits inside the
+ * media queries below, so phones keep the layout they have today.
+ *
+ * - The side nav replaces the bottom nav and the More sheet: an icon rail from
+ *   1024px, a full column with labels from 1280px.
+ * - Each view's content is centred at --page-max (set per view below). Scroll
+ *   containers get the centring as side padding, so the scrollbar stays at the
+ *   window edge and the wheel scrolls anywhere over the view; topbars keep their
+ *   full-width border.
+ * - Some views use the width: Today (workouts | nutrition), Exercises (two
+ *   columns), Profile (two columns), Analyze (body | ranking).
+ * - Sheets that slide up from the bottom on phones open as centred dialogs.
+ *
+ * Rules start with :root to outrank the views' own styles (one class each)
+ * whatever order the stylesheets load in. Loaded last, from main.tsx.
+ */
+
+@media (min-width: 1024px) {
+
+  /* ── Shell and side nav ─────────────────────────────────────────────────── */
+
+  :root .shell { flex-direction: row; }
+  :root .shell .botnav { display: none; }
+
+  :root .sidenav {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: 88px;
+    flex-shrink: 0;
+    padding: calc(16px + var(--safe-top)) 0 16px;
+    border-right: 1px solid var(--line);
+    background: var(--bg);
+    overflow-y: auto;
+  }
+  :root .sidenav__brand {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 30px;
+  }
+  :root .sidenav__name {
+    display: none;
+    font-family: var(--display);
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    color: var(--fg);
+  }
+  :root .sidenav__group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 8px;
+  }
+  :root .sidenav__group--more {
+    border-top: 1px solid var(--line);
+    padding-top: 14px;
+  }
+  :root .sidenav__item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    padding: 10px 4px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--fg-mute);
+    font-family: var(--mono);
+    font-size: 9.5px;
+    line-height: 1.3;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    text-align: center;
+    cursor: pointer;
+  }
+  :root .sidenav__item svg { width: 20px; height: 20px; stroke-width: 1.6; flex-shrink: 0; }
+  :root .sidenav__item:hover { color: var(--fg); background: var(--surface); }
+  :root .sidenav__item.active { color: var(--fg); background: var(--surface); }
+  :root .sidenav__item.active::before {
+    content: '';
+    position: absolute;
+    left: -8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 2px;
+    height: 18px;
+    background: var(--accent);
+  }
+  :root .sidenav__item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  /* ── Page width ─────────────────────────────────────────────────────────── */
+  /* Side padding that centres a --page-max column; written out in each rule
+   * because a custom property would freeze --page-max where it is declared. */
+
+  :root .shell__main { --page-max: 920px; }
+  :root .today-view { --page-max: 1120px; }
+  :root .today-view:has(> .session-scroll) { --page-max: 820px; }
+  :root .plan-view { --page-max: 1280px; }
+  :root .plan-day-page,
+  :root .workout-editor { --page-max: 880px; }
+  :root .exercises-view { --page-max: 1120px; }
+  :root .progress-view { --page-max: 880px; }
+  :root .profile-view { --page-max: 1120px; }
+  :root .analyze-view { --page-max: 1200px; }
+
+  :root .topbar {
+    padding-left: calc(20px + max(0px, (100% - var(--page-max, 100%)) / 2));
+    padding-right: calc(20px + max(0px, (100% - var(--page-max, 100%)) / 2));
+  }
+
+  /* Scroll containers and bars without side padding of their own. */
+  :root .today-idle,
+  :root .session-scroll,
+  :root .workouts-list,
+  :root .workout-editor__body,
+  :root .plan-weekdays,
+  :root .plan-cal-wrap,
+  :root .plan-list,
+  :root .exercises-list,
+  :root .prog-tabbar,
+  :root .progress-content,
+  :root .profile-scroll {
+    padding-left: max(0px, (100% - var(--page-max, 100%)) / 2);
+    padding-right: max(0px, (100% - var(--page-max, 100%)) / 2);
+  }
+
+  /* Ones with 16px or 20px of their own. */
+  :root .plan-monthbar,
+  :root .analyze-scroll,
+  :root .session-edit-banner {
+    padding-left: calc(16px + max(0px, (100% - var(--page-max, 100%)) / 2));
+    padding-right: calc(16px + max(0px, (100% - var(--page-max, 100%)) / 2));
+  }
+  :root .plan-day-page__body,
+  :root .workouts-search,
+  :root .exercises-search-row,
+  :root .exercises-filters,
+  :root .session-header,
+  :root .session-resume-banner {
+    padding-left: calc(20px + max(0px, (100% - var(--page-max, 100%)) / 2));
+    padding-right: calc(20px + max(0px, (100% - var(--page-max, 100%)) / 2));
+  }
+
+  /* ── Today: workouts | nutrition ────────────────────────────────────────── */
+
+  :root .today-cols {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+    align-items: start;
+    border-top: 1px solid var(--line);
+  }
+  :root .today-cols > :only-child { grid-column: 1 / -1; }
+  :root .today-cols .nutrition-section { border-top: 0; }
+  :root .today-cols > * + * { border-left: 1px solid var(--line); }
+
+  /* ── Exercises: two columns ─────────────────────────────────────────────── */
+
+  :root .exercises-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+    align-content: start;
+  }
+  :root .exercises-list > :not(.exercise-card) { grid-column: 1 / -1; }
+
+  /* ── Profile: sections in two columns ───────────────────────────────────── */
+
+  :root .profile-cols { columns: 2; column-gap: 32px; }
+  :root .profile-cols > * { break-inside: avoid; }
+  :root .profile-section + .profile-section { border-top: 0; margin-top: 0; }
+
+  /* ── Analyze: body | ranking ────────────────────────────────────────────── */
+
+  :root .analyze-scroll {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 32px;
+    align-content: start;
+  }
+  :root .analyze-scroll > :not(.analyze-section) { grid-column: 1 / -1; }
+
+  /* ── Progress charts ────────────────────────────────────────────────────── */
+  /* The SVGs scale with their width (300-unit viewBox), text included. */
+
+  :root .prog-chart-svg { max-width: 560px; margin-inline: auto; }
+
+  /* ── Sheets and dialogs ─────────────────────────────────────────────────── */
+
+  :root .modal-backdrop { align-items: center; }
+  :root .modal-sheet { max-width: 560px; max-height: 86vh; border-radius: 6px; }
+  :root .modal-sheet--sm { max-width: 400px; }
+  :root .modal-sheet--lg { max-width: 760px; }
+  :root .modal-sheet--full {
+    max-width: 760px;
+    height: 86vh;
+    max-height: 86vh;
+    padding-top: 0;
+    border-radius: 6px;
+  }
+
+  :root .bottom-sheet-backdrop { justify-content: center; align-items: center; }
+  :root .bottom-sheet { width: 440px; border-radius: 10px; padding-bottom: 8px; }
+
+  :root .confirm-overlay { align-items: center; justify-content: center; }
+  :root .confirm-sheet { max-width: 440px; }
+
+  :root .meal-sheet-overlay { align-items: center; justify-content: center; }
+  :root .meal-sheet { max-width: 520px; border-radius: 10px; }
+
+  :root .import-overlay,
+  :root .ai-overlay { align-items: center; justify-content: center; padding-bottom: 0; }
+  :root .import-sheet,
+  :root .ai-sheet { max-width: 560px; }
+
+  :root .drilldown-overlay { justify-content: center; align-items: center; }
+  :root .drilldown-sheet { width: 520px; border-radius: 10px; padding-bottom: 16px; }
+
+  /* Toasts: no bottom nav to clear. */
+  :root .toast-container { bottom: 24px; }
+  :root .cl-notice { bottom: 24px; }
+  :root .app-toast {
+    left: 50% !important;
+    right: auto !important;
+    bottom: 24px !important;
+    transform: translateX(-50%);
+    min-width: 320px;
+  }
+}
+
+@media (min-width: 1280px) {
+  :root .sidenav { width: 232px; gap: 18px; }
+  :root .sidenav__brand { justify-content: flex-start; padding: 0 20px; }
+  :root .sidenav__name { display: inline; }
+  :root .sidenav__group { padding: 0 12px; }
+  :root .sidenav__item {
+    flex-direction: row;
+    gap: 12px;
+    padding: 10px 12px;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-align: left;
+  }
+  :root .sidenav__item.active::before { left: -12px; }
+}

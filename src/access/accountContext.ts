@@ -1,0 +1,43 @@
+import { createContext, useContext } from 'react';
+import type { AccessProfile, AccessState, Modules } from './types';
+
+// What the app needs to know about the signed-in account. Provided by
+// AccountSync (account mode only); legacy installs have no provider, so
+// everything is on and writable. No Firebase import here: views use it.
+
+export interface AccountInfo {
+  uid: string;
+  state: AccessState;
+  canWrite: boolean;
+  modules: Modules;
+  profile: AccessProfile | null;
+  /** Changes the server refused, kept locally until access allows them. */
+  unsynced: number;
+  syncError: string | null;
+}
+
+export const AccountContext = createContext<AccountInfo | null>(null);
+
+const ALL_MODULES: Modules = { workout: true, nutrition: true };
+
+/** null in legacy mode. */
+export function useAccount(): AccountInfo | null {
+  return useContext(AccountContext);
+}
+
+/** Modules the user can see. All on in legacy mode. */
+export function useModules(): Modules {
+  return useContext(AccountContext)?.modules ?? ALL_MODULES;
+}
+
+/** False when the account is read-only. Always true in legacy mode. */
+export function useCanWrite(): boolean {
+  return useContext(AccountContext)?.canWrite ?? true;
+}
+
+/** Views that only make sense with the workout module on. */
+const WORKOUT_VIEWS = ['plan', 'workouts', 'library', 'editor', 'analyze'];
+
+export function isViewVisible(view: string, modules: Modules): boolean {
+  return modules.workout || !WORKOUT_VIEWS.includes(view);
+}

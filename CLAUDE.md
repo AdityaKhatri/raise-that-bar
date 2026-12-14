@@ -67,6 +67,25 @@ Today shows a pending banner (count across all dates). Each tap sends up to `MAX
 
 Proxy contract: `POST <PROXY_URL>` with `{ "prompt": string }` → raw Gemini API JSON. The client builds the prompt and parses the response. On failure, `estimateMeals` returns per-meal `{ ok: false, error }` (never throws) — show the error / "AI unavailable — try again or enter manually", never an auth prompt.
 
+### Accounts & subscriptions (Firebase)
+
+Decided in `docs/adr/0001-firebase-multi-tenant-subscriptions.md`; implementation reference is `docs/spec/subscriptions.md` (build order in its §7). **Phases 1 (foundation), 5 (admin view), 3 and 3b (Firestore sync, change-only sync and stats), 4 (invites), 6, 7a and 7b (trainer Clients tab) and 10 (desktop layout) are built**; the rest are not.
+
+- `meta.mode` (`'legacy' | 'account'`) is set once per install by `src/access/mode.ts`. Existing data → `legacy` (the app exactly as before, no Firebase loaded). Empty install → `account` (sign-in gate). With no `VITE_FIREBASE_*` config the app stays legacy and saves no mode.
+- `src/access/ModeGate.tsx` wraps the app in `main.tsx`; the account gate (`AuthGate.tsx`, Firebase SDK) is lazy-loaded.
+- `src/access/computeAccess.ts` is the pure client mirror of the rules; `useAccess()` subscribes to `users/{uid}`.
+- Account-mode sync: `src/access/AccountSync.tsx` runs `src/sync/firestoreSync.ts` for the signed-in user. `src/sync/stores.ts` maps stores to `users/{uid}/…` collections and mirrors the rules' field lists: add a field there and in `firestore.rules` together. Every write must go through `idbPut` / `idbPutMany` / `idbDelete` in `src/db/connection.ts` so it syncs and passes the write guard (`src/db/changes.ts`); the `*Quiet` variants are for the sync engine only.
+- Change-only sync (spec §5, "Change-only sync"): every doc under `users/{uid}` carries `syncedAt` = `serverTimestamp()`, required by the rules' `stamped()`. Any new write path (app, trainer, callable, trigger, script) must set it, or devices never see the doc. Listeners read only `syncedAt` past a per-collection watermark; a new device pulls the last 35 days of dated stores, and views fetch older docs through `ensureHistory` / `useHistory` (`src/sync/history.ts`).
+- Per-user stats (spec §5, "Per-user stats"): Firestore triggers in `functions/src/stats.ts` keep session summaries, day totals and bodyweights in `users/{uid}/stats` (pull-only store `stats`). Views read history-wide numbers (streak, totals, charts, records, "Prev:") through `src/hooks/useStats.ts`, which merges them with local records (`src/stats/derive.ts`) — not by loading every session or food log.
+- Access (ADR 0001, ADR 0003): a self-signup starts a 14-day free trial (`requestAccess` writes an active personal profile with `trial: true`, no grace after it); legacy claims wait as pending. Personal users and trainees get a 7-day grace after access ends; trainers none. `computeAccess` mirrors `canWrite` in `firestore.rules`: change both together. What the user is told (trial days left, grace, read-only, who to contact) is `src/access/accessNotice.ts`; the contact address is `VITE_CONTACT_EMAIL` (`src/lib/contact.ts`).
+- Views read `useModules()` / `useCanWrite()` from `src/access/accountContext.ts` (all on in legacy mode) to hide modules that are off and write actions when read-only. Data hooks reload on remote changes via `useDataChanged`.
+- Profiles are written only by Cloud Functions (`functions/`); clients never write `users/{uid}` (`firestore.rules`).
+- Invites: `functions/src/invites.ts` (callables; only the token's sha256 is stored). The link `<origin>/#invite=<id>.<token>` is captured by `src/lib/invite.ts` in `main.tsx`; `AuthGate` shows `InviteScreen` after sign-in instead of requesting a pending profile. Admins create invites in `/admin/` (Invites tab), trainers in the Clients tab (`src/trainer/TrainerInvites.tsx`). Functions must `import './setup.js'` first so the region applies.
+- Trainer Clients tab: `src/trainer/` (lazy route `clients`, in the bottom nav only for `role: 'trainer'`; Firebase code stays out of the main bundle). Reads clients' data straight from Firestore; plans workouts by writing `users/{client}/assignedWorkouts/{id}` (removal = tombstone); manages modules, expiry and removal via the callables in `functions/src/trainer.ts`. Clients pull `assignedWorkouts` into a read-only IndexedDB store (`readOnly: true` in `src/sync/stores.ts`: never pushed, local writes blocked, server wins) and start them from Today/Plan; the session keeps `assignedId`. Phase 7b adds: `sessionComments` (trainer comments, the second pull-only store), calorie targets through `trainerSetTargets` (the write guard then blocks the client's own `calorieGoalLog` writes while `targetsSetBy` is `trainer`), copying a planned week (`CopyWeekSheet`), the all-clients week overview (`ClientsOverview`), `leaveTrainer` in Profile and `listMyInvites` on the pending screen (invites opened by id, the verified email standing in for the token).
+- Admin view: separate page at `/admin/` (`admin/index.html` → `src/admin/`), a second Vite input. Needs `role: 'admin'` and `status: 'active'` on the caller's `users/{uid}` profile (ADR 0002; the `admin` custom claim is kept but unused). Memory-only Firestore cache, no service worker caching (`public/sw.js` skips `/admin`).
+- Firebase project `raise-that-bar` (`.firebaserc`): Firestore `(default)` Standard in `eur3`, Cloud Functions in `europe-west1`. Local web config lives in the gitignored `.env.local`; CI reads it from GitHub repo variables.
+- Tests: `npm test` (unit), `npm run test:emulators` (rules + functions; needs JDK 21+). Local dev against emulators: `npm run emulators` + `npm run seed:emulator` (test accounts: trainer Subina with two clients, an admin, a pending user, a user on the free trial; pick them in the emulator sign-in popup) + `npm run dev:emulator`.
+
 ---
 
 ## Data model
@@ -402,6 +421,7 @@ Each phase should ship in a working state before moving on. Don't half-build pha
 - **Denormalize names** in sessions and history records. Renames in templates/exercises shouldn't rewrite history.
 - **Update `updatedAt`** on every mutation. This is what Phase 5 sync depends on.
 - **Escape user input** rendered as HTML. `escapeHtml()` helper exists.
+- **Wide screens** (≥1024px) are styled only in `src/styles/desktop.css`, loaded last: side nav instead of the bottom nav, content centred at a per-view `--page-max`. A new view gets its width and centring there; view stylesheets stay mobile-only.
 
 ---
 

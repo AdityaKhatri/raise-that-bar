@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAllPlanDays } from '../../hooks/usePlanDay';
-import { putPlanDay, deletePlanDay } from '../../db/plan';
+import { useAssignedByDate } from '../../hooks/useAssignedWorkouts';
+import { useDataChanged } from '../../hooks/useDataChanged';
+import { useHistory } from '../../hooks/useHistory';
+import { getPlanDay, putPlanDay, deletePlanDay } from '../../db/plan';
+import { ensureHistory } from '../../sync/history';
 import { getAllWorkouts, putWorkout } from '../../db/workouts';
 import { getAllSessions } from '../../db/sessions';
 import { getAllExercises } from '../../db/exercises';
@@ -13,7 +17,7 @@ import { AIImportSheet } from '../../components/AIImportSheet/AIImportSheet';
 import { getDaysInMonth, getFirstDayOfMonth, toISODate, formatDisplayDate, formatDuration } from '../../lib/date';
 import { extractYouTubeId } from '../../lib/youtube';
 import { uid } from '../../lib/ids';
-import type { Workout, PlanDay, Session, Exercise } from '../../types';
+import type { Workout, PlanDay, Session, Exercise, AssignedWorkout, AssignedBlock } from '../../types';
 import './Plan.css';
 
 const now = new Date();
@@ -35,15 +39,26 @@ export function PlanView() {
   const [workouts, setWorkouts] = useState<Workout[]>([]);
   const [allSessions, setAllSessions] = useState<Session[]>([]);
   const { days, reload } = useAllPlanDays();
+  // Workouts the trainer planned (account mode only); shown, never edited here.
+  const assignedByDate = useAssignedByDate();
   const listRef = useRef<HTMLDivElement>(null);
+  // Plan edits run one at a time (each reads the stored day, then writes it).
+  const editQueue = useRef<Promise<void>>(Promise.resolve());
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   useEffect(() => {
     getAllWorkouts().then(all => setWorkouts(all.filter(w => !w.archived)));
   }, []);
 
-  useEffect(() => {
+  const loadSessions = useCallback(() => {
     getAllSessions().then(setAllSessions);
   }, []);
+  useEffect(loadSessions, [loadSessions]);
+  useDataChanged(['sessions'], loadSessions);
+  // An earlier month than this device holds (account mode pulls recent history
+  // first): fetch its plan, planned workouts and sessions.
+  useHistory(['sessions', 'plan', 'assignedWorkouts'], `${year}-${String(month + 1).padStart(2, '0')}-01`);
 
   const daysInMonth = getDaysInMonth(year, month);
   const firstDay = getFirstDayOfMonth(year, month);
@@ -74,19 +89,43 @@ export function PlanView() {
     }
   }
 
-  async function addWorkoutToDay(workout: Workout) {
-    if (!selectedDate) return;
-    const existing = days.get(selectedDate);
-    const updated: PlanDay = {
-      date: selectedDate,
-      workouts: [...(existing?.workouts ?? []), { workoutId: workout.id, note: '' }],
-      notes: existing?.notes ?? '',
-      // eslint-disable-next-line react-hooks/purity
-      updatedAt: Date.now(),
-    };
-    await putPlanDay(updated);
-    await reload();
-    setPickerOpen(false);
+  /**
+   * The day as stored, after making sure this device holds it: an older day
+   * than the device has pulled may exist on the server, and saving without it
+   * would replace it.
+   */
+  async function currentDay(date: string): Promise<PlanDay | undefined> {
+    await ensureHistory(['plan'], date);
+    return getPlanDay(date);
+  }
+
+  /** Runs a plan edit after the previous one; shows its error instead of failing silently. */
+  function runEdit(edit: () => Promise<void>): void {
+    setEditError(null);
+    setEditBusy(true);
+    const next = editQueue.current.then(edit).catch((e: unknown) => {
+      setEditError(e instanceof Error ? e.message : 'Could not save the plan. Try again.');
+    });
+    editQueue.current = next;
+    void next.finally(() => { if (editQueue.current === next) setEditBusy(false); });
+  }
+
+  function addWorkoutToDay(workout: Workout) {
+    const date = selectedDate;
+    if (!date) return;
+    runEdit(async () => {
+      const existing = await currentDay(date);
+      if (existing?.workouts.some(pw => pw.workoutId === workout.id)) return;
+      const updated: PlanDay = {
+        date,
+        workouts: [...(existing?.workouts ?? []), { workoutId: workout.id, note: '' }],
+        notes: existing?.notes ?? '',
+        updatedAt: Date.now(),
+      };
+      await putPlanDay(updated);
+      await reload();
+      setPickerOpen(false);
+    });
   }
 
   async function createNewWorkout() {
@@ -116,17 +155,18 @@ export function PlanView() {
     setEditingWorkout(updated);
   }
 
-  async function removeWorkoutFromDay(date: string, workoutId: string) {
-    const existing = days.get(date);
-    if (!existing) return;
-    const remaining = existing.workouts.filter(pw => pw.workoutId !== workoutId);
-    if (remaining.length === 0) {
-      await deletePlanDay(date);
-    } else {
-      // eslint-disable-next-line react-hooks/purity
-      await putPlanDay({ ...existing, workouts: remaining, updatedAt: Date.now() });
-    }
-    await reload();
+  function removeWorkoutFromDay(date: string, workoutId: string) {
+    runEdit(async () => {
+      const existing = await currentDay(date);
+      if (!existing) return;
+      const remaining = existing.workouts.filter(pw => pw.workoutId !== workoutId);
+      if (remaining.length === 0) {
+        await deletePlanDay(date);
+      } else {
+        await putPlanDay({ ...existing, workouts: remaining, updatedAt: Date.now() });
+      }
+      await reload();
+    });
   }
 
   const cells: (number | null)[] = [
@@ -158,6 +198,19 @@ export function PlanView() {
     return doneIds;
   }
 
+  /** Trainer-planned workouts done on this date (by the session's assignedId). */
+  function doneAssignedIdsForDate(date: string): Set<string> {
+    const doneIds = new Set<string>();
+    for (const s of sessionsByDate.get(date) ?? []) {
+      if (s.finishedAt && s.assignedId) doneIds.add(s.assignedId);
+    }
+    return doneIds;
+  }
+
+  const asWorkout = (a: AssignedWorkout): Workout => ({
+    id: a.id, name: a.workout.name, notes: a.workout.notes, groups: a.workout.groups, archived: false, updatedAt: a.updatedAt,
+  });
+
   if (editingWorkout) {
     return (
       <WorkoutEditor
@@ -173,7 +226,9 @@ export function PlanView() {
     const planDay = days.get(selectedDate);
     const doneIds = doneWorkoutIdsForDate(selectedDate);
     const daySessions = sessionsByDate.get(selectedDate) ?? [];
-    const hasPlanned = planDay && planDay.workouts.length > 0;
+    const dayAssigned = assignedByDate.get(selectedDate) ?? [];
+    const doneAssigned = doneAssignedIdsForDate(selectedDate);
+    const hasPlanned = (planDay && planDay.workouts.length > 0) || dayAssigned.length > 0;
     const unplannedSessions = daySessions.filter(s => s.unplanned && s.finishedAt);
 
     if (viewingWorkout) {
@@ -195,6 +250,7 @@ export function PlanView() {
           }
         />
         <div className="plan-day-page__body">
+          {editError && !pickerOpen && <p className="plan-edit-error" role="alert">{editError}</p>}
           {!hasPlanned && unplannedSessions.length === 0 ? (
             <p className="plan-day-empty">No workouts planned. Tap "+ Add" to schedule one.</p>
           ) : (
@@ -229,6 +285,30 @@ export function PlanView() {
                   </div>
                 );
               })}
+              {dayAssigned.map(a => {
+                const isDone = doneAssigned.has(a.id);
+                return (
+                  <div
+                    key={a.id}
+                    className={`plan-workout-row plan-workout-row--assigned${isDone ? ' plan-workout-row--done' : ''}`}
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => setViewingWorkout(asWorkout(a))}
+                  >
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className="plan-workout-row__name">
+                        {isDone && <span className="plan-done-check">✓ </span>}
+                        {a.workout.name}
+                      </div>
+                      <div className="plan-workout-row__meta">
+                        {`${a.workout.groups.reduce((n, g) => n + g.blocks.length, 0)} exercises`}
+                        {a.note ? ` · ${a.note}` : ''}
+                        {isDone ? ' · Done' : ''}
+                      </div>
+                      <div className="plan-workout-row__by">Planned by {a.assignedByName || 'your trainer'}</div>
+                    </div>
+                  </div>
+                );
+              })}
               {unplannedSessions.map(s => (
                 <div key={s.id} className="plan-workout-row plan-workout-row--unplanned">
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -253,6 +333,8 @@ export function PlanView() {
           }
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {editError && <p className="plan-edit-error" role="alert">{editError}</p>}
+            {editBusy && !editError && <p className="plan-edit-busy">Saving…</p>}
             <SearchBar value={pickerSearch} onChange={setPickerSearch} placeholder="Search workouts…" />
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               {workouts
@@ -406,6 +488,7 @@ export function PlanView() {
                 const isToday = dateStr === TODAY_STR;
                 const isSelected = dateStr === selectedDate;
                 const doneIds = doneWorkoutIdsForDate(dateStr);
+                const doneAssigned = doneAssignedIdsForDate(dateStr);
                 const daySessions = sessionsByDate.get(dateStr) ?? [];
                 return (
                   <div
@@ -423,6 +506,11 @@ export function PlanView() {
                         </div>
                       );
                     })}
+                    {(assignedByDate.get(dateStr) ?? []).map(a => (
+                      <div key={a.id} className={`cal-pill cal-pill--assigned${doneAssigned.has(a.id) ? ' cal-pill--done' : ''}`}>
+                        {a.workout.name}
+                      </div>
+                    ))}
                     {daySessions.filter(s => s.unplanned && s.finishedAt).map(s => (
                       <div key={s.id} className="cal-pill cal-pill--unplanned">{s.workoutName}</div>
                     ))}
@@ -442,9 +530,11 @@ export function PlanView() {
             const planDay = days.get(dateStr);
             const daySessions = sessionsByDate.get(dateStr) ?? [];
             const doneIds = doneWorkoutIdsForDate(dateStr);
+            const dayAssigned = assignedByDate.get(dateStr) ?? [];
+            const doneAssigned = doneAssignedIdsForDate(dateStr);
             const isToday = dateStr === TODAY_STR;
             const isPast = dateStr < TODAY_STR;
-            const hasEntries = (planDay && planDay.workouts.length > 0) ||
+            const hasEntries = (planDay && planDay.workouts.length > 0) || dayAssigned.length > 0 ||
               daySessions.some(s => s.finishedAt);
 
             return (
@@ -495,8 +585,32 @@ export function PlanView() {
                         </div>
                       );
                     })}
+                    {dayAssigned.map(a => {
+                      const isDone = doneAssigned.has(a.id);
+                      return (
+                        <div
+                          key={a.id}
+                          className={`plan-list-entry plan-list-entry--assigned${isDone ? ' plan-list-entry--done' : ''}`}
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => setViewingWorkout(asWorkout(a))}
+                        >
+                          <div className={`plan-list-entry__dot${isDone ? ' done' : ''}`} />
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div className="plan-list-entry__name">{a.workout.name}</div>
+                            <div className="plan-list-entry__meta">
+                              {`${a.workout.groups.reduce((n, g) => n + g.blocks.length, 0)} exercises`}
+                              {isDone ? ' · Done' : ` · Planned by ${a.assignedByName || 'your trainer'}`}
+                            </div>
+                          </div>
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--fg-mute)" strokeWidth="2">
+                            <polyline points="9 18 15 12 9 6" />
+                          </svg>
+                        </div>
+                      );
+                    })}
                     {daySessions
-                      .filter(s => s.finishedAt && (s.unplanned || !s.workoutId || !doneIds.has(s.workoutId)))
+                      .filter(s => s.finishedAt && !(s.assignedId && doneAssigned.has(s.assignedId))
+                        && (s.unplanned || !s.workoutId || !doneIds.has(s.workoutId)))
                       .map(s => (
                         <div key={s.id} className="plan-list-entry plan-list-entry--logged">
                           <div className="plan-list-entry__dot done" />
@@ -568,7 +682,7 @@ function PlanWorkoutDetailView({ workout, onBack }: { workout: Workout; onBack: 
                   <div key={block.id} className="viewer-block-row">
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span className="block-row__name">{ex?.name ?? block.exerciseId}</span>
+                        <span className="block-row__name">{ex?.name ?? (block as AssignedBlock).exerciseName ?? block.exerciseId}</span>
                         {videoId && (
                           <button
                             className="video-play-btn"

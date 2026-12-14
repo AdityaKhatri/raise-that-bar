@@ -381,6 +381,29 @@
   opacity: 0.45;
 }
 
+/* Planned by the trainer: dashed accent edge, plus who planned it */
+.plan-card--assigned {
+  border-left-style: dashed;
+}
+
+.plan-card__by {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-top: 6px;
+}
+
+.plan-card__comments {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+  margin-top: 6px;
+}
+
 /* Done state for plan card */
 .plan-card--done {
   border-left-color: var(--grp-cardio);
@@ -1058,6 +1081,21 @@
   font-size: 12px;
   letter-spacing: 0;
 }
+
+/* Trainer comments on a finished session (sessionComments, read-only here). */
+.sess-comments { display: flex; flex-direction: column; gap: 8px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.sess-comment {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+}
+.sess-comment__meta { font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--fg-mute); }
+.sess-comment__text { margin: 0; font-size: 14px; line-height: 1.5; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .sess-detail-block {
   background: var(--surface);
