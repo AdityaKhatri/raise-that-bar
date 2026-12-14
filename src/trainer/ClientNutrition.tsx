@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { today } from '../lib/date';
-import type { CalorieGoalLog, NutritionComment, NutritionLog } from '../types';
-import { newDayComment, removeDayComment, saveDayComment, useClientDocsBetween } from './data';
+import type { NutritionComment, NutritionLog } from '../types';
+import { newDayComment, removeDayComment, saveDayComment, useClientDocsBetween, useClientTargets } from './data';
 import { CommentThread } from './CommentThread';
 import type { Notice } from './ClientsView';
 import { addDays, adherenceOf, nutritionDays, weekDates, weekLabel, weekStart } from './model';
@@ -34,25 +34,26 @@ interface CommentProps {
   onNotice: (n: Notice) => void;
 }
 
-export function ClientNutrition({ clientUid, targets, comments, trainer, canComment, onNotice, initialWeek }: CommentProps & {
-  targets: CalorieGoalLog[];
-  /** The trainer's comments on the client's days (all of them; few). */
-  comments: NutritionComment[];
+export function ClientNutrition({ clientUid, trainer, canComment, onNotice, initialWeek }: CommentProps & {
   initialWeek?: string;
 }) {
   const todayStr = today();
   const thisWeek = weekStart(todayStr);
   const [start, setStart] = useState(initialWeek ?? thisWeek);
-  const logs = useClientDocsBetween<NutritionLog>(clientUid, 'foodLogs', start, addDays(start, 6));
+  const end = addDays(start, 6);
+  // The week shown: its meals, the targets in force, the trainer's comments on its days.
+  const logs = useClientDocsBetween<NutritionLog>(clientUid, 'foodLogs', start, end);
+  const targets = useClientTargets(clientUid, start, end).docs;
+  const comments = useClientDocsBetween<NutritionComment>(clientUid, 'nutritionComments', start, end).docs.filter(c => !(c as { deleted?: boolean }).deleted);
   const days = nutritionDays(logs.docs, targets, weekDates(start));
   // Counts and averages cover finished days: today is still going.
   const past = days.filter(d => d.date < todayStr);
   const a = adherenceOf(past);
   const full = past.filter(d => d.status !== 'empty' && d.status !== 'pending');
   const avg = (f: (d: NutritionDay) => number) => (full.length ? Math.round(full.reduce((n, d) => n + f(d), 0) / full.length) : null);
-  const meals = days.reduce((n, d) => n + d.meals.length, 0);
+  const meals = days.reduce((n, d) => n + d.mealCount, 0);
   // Newest day first; future days only when something is logged on them.
-  const shown = [...days].reverse().filter(d => d.date <= todayStr || d.meals.length > 0);
+  const shown = [...days].reverse().filter(d => d.date <= todayStr || d.mealCount > 0);
 
   const scrollTo = (date: string) => document.getElementById(`cl-nday-${date}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 

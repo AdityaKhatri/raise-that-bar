@@ -4,16 +4,16 @@ import { today } from '../lib/date';
 import { formatDay, targetOn } from './model';
 import type { Modules } from '../access/types';
 import type { CalorieGoalLog } from '../types';
-import { clientName, removeClient, setClientTarget, updateClient } from './data';
+import { clientName, removeClient, setClientTarget, updateClient, useClientTargets } from './data';
 import type { Client } from './data';
 import type { Notice } from './ClientsView';
 
 /** Change a client's modules and access end date, or remove them (spec §3, Phase 7a). */
-export function ClientManage({ client, planModules, trainerExpiresAt, canWrite, targets, onNotice, onRemoved }: {
+export function ClientManage({ client, planModules, trainerExpiresAt, canWrite, nutrition, onNotice, onRemoved }: {
   client: Client;
   planModules: Modules;
-  /** The client's calorie targets; null when nutrition is off for them. */
-  targets: CalorieGoalLog[] | null;
+  /** Whether nutrition is on for them (the calorie target card). */
+  nutrition: boolean;
   trainerExpiresAt: number | null;
   canWrite: boolean;
   onNotice: (n: Notice) => void;
@@ -127,7 +127,7 @@ export function ClientManage({ client, planModules, trainerExpiresAt, canWrite, 
         </button>
       </section>
 
-      {targets && <TargetCard client={client} targets={targets} canWrite={canWrite} onNotice={onNotice} />}
+      {nutrition && <TargetCard client={client} canWrite={canWrite} onNotice={onNotice} />}
 
       <section className="cl-card cl-card--danger">
         <div className="cl-card__title">Remove client</div>
@@ -151,7 +151,18 @@ export function ClientManage({ client, planModules, trainerExpiresAt, canWrite, 
 }
 
 /** Set the client's calorie target (trainerSetTargets); after the first one, only the trainer sets targets. */
-function TargetCard({ client, targets, canWrite, onNotice }: {
+function TargetCard({ client, canWrite, onNotice }: {
+  client: Client;
+  canWrite: boolean;
+  onNotice: (n: Notice) => void;
+}) {
+  // The target in force today and any set to start later: not the whole history.
+  const { docs: targets, loaded } = useClientTargets(client.uid, today(), '9999-12-31');
+  if (!loaded) return <div className="cl-card"><div className="cl-hint">Loading the calorie target…</div></div>;
+  return <TargetForm client={client} targets={targets} canWrite={canWrite} onNotice={onNotice} />;
+}
+
+function TargetForm({ client, targets, canWrite, onNotice }: {
   client: Client;
   targets: CalorieGoalLog[];
   canWrite: boolean;

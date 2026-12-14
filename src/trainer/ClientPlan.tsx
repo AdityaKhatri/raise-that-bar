@@ -1,19 +1,16 @@
 import { useState } from 'react';
 import { formatDisplayDate, today } from '../lib/date';
 import type { AssignedWorkout, PlanDay, SessionComment, Workout } from '../types';
+import { summariesFromDocs } from '../stats/derive';
 import type { SessionSummary } from '../stats/derive';
-import { useClientDocsBetween } from './data';
+import { useClientDocsBetween, useClientDocsIn, useClientStats } from './data';
 import { AssignedDetail, SessionById } from './PlanDetails';
-import { monthCells, monthLabel, shiftMonth, weekStart } from './model';
+import { monthCells, monthLabel, shiftMonth, trainingDocIds, weekStart } from './model';
 import type { Notice } from './ClientsView';
 
 interface Props {
   clientUid: string;
-  ownWorkouts: Workout[];
-  /** Every finished session of the client (from their stats). */
-  summaries: SessionSummary[];
   canPlan: boolean;
-  comments: SessionComment[];
   trainer: { uid: string; name: string };
   /** Rules: an active trainer, and the client's Workouts module on. */
   canComment: boolean;
@@ -30,7 +27,7 @@ const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 /** Month calendar of the trainer's planned workouts, the client's own plan and done sessions. */
 type Open = { kind: 'assigned'; id: string } | { kind: 'session'; id: string; back: Open | null };
 
-export function ClientPlan({ clientUid, ownWorkouts, summaries, canPlan, comments, trainer, canComment, onPlan, onEditAssigned, onCopyWeek, onNotice }: Props) {
+export function ClientPlan({ clientUid, canPlan, trainer, canComment, onPlan, onEditAssigned, onCopyWeek, onNotice }: Props) {
   const now = new Date();
   const [open, setOpen] = useState<Open | null>(null);
   const [{ year, month }, setMonth] = useState({ year: now.getFullYear(), month: now.getMonth() });
@@ -40,7 +37,12 @@ export function ClientPlan({ clientUid, ownWorkouts, summaries, canPlan, comment
   // Only the month on screen (and the selected day, which is in it).
   const assigned = useClientDocsBetween<AssignedWorkout>(clientUid, 'assignedWorkouts', days[0], days[days.length - 1]).docs;
   const ownPlan = useClientDocsBetween<PlanDay>(clientUid, 'plan', days[0], days[days.length - 1]).docs;
-  const sessions = summaries;
+  // Done sessions from the month's stats doc; templates only those the month's own plan names;
+  // comments only on the month's sessions.
+  const stats = useClientStats(clientUid, trainingDocIds(days[0], days[days.length - 1]));
+  const sessions = summariesFromDocs(stats.docs).filter(x => x.date >= days[0] && x.date <= days[days.length - 1]);
+  const ownWorkouts = useClientDocsIn<Workout>(clientUid, 'workouts', 'id', ownPlan.flatMap(p => p.workouts.map(w => w.workoutId))).docs;
+  const comments = useClientDocsIn<SessionComment>(clientUid, 'sessionComments', 'sessionId', sessions.map(x => x.id)).docs;
 
   const byDate = <T extends { date: string }>(list: T[]) => {
     const m = new Map<string, T[]>();

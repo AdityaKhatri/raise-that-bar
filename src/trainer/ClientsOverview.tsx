@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { formatDisplayDate, today } from '../lib/date';
 import type { Modules } from '../access/types';
-import type { AssignedWorkout, CalorieGoalLog, NutritionLog, Session } from '../types';
-import { clientName, useClientDocs, useClientDocsBetween, useRecentSessions } from './data';
+import type { AssignedWorkout } from '../types';
+import { clientName, useClientDocsBetween, useClientStats, useClientTargets, useLastWorkout } from './data';
+import { daysFromDocs, summariesFromDocs } from '../stats/derive';
 import type { Client } from './data';
 import {
-  accessSummary, addDays, adherenceOf, effectiveModules, nutritionDays, weekDates, weekLabel, weekStart, workoutDays,
+  accessSummary, addDays, adherenceOf, effectiveModules, nutritionDaysFromTotals, nutritionDocIds, trainingDocIds, weekDates, weekLabel, weekStart, workoutDays,
 } from './model';
 import { NutritionBars, WeekNav, WorkoutStrip } from './WeekCharts';
 import type { ClientFocus } from './ClientDetail';
@@ -88,9 +89,9 @@ function OverviewRow({ client, planModules, start, todayStr, now, showNutrition,
   onOpen: (focus?: ClientFocus) => void;
 }) {
   const modules = effectiveModules(client, planModules);
-  const recent = useRecentSessions(client.uid, 3)?.list ?? null;
+  const recent = useLastWorkout(client.uid, todayStr);
   const access = accessSummary(client, now);
-  const last = recent?.[0];
+  const last = recent?.last ? { date: recent.last } : null;
 
   return (
     <div className="cl-ov__row" role="row">
@@ -117,10 +118,13 @@ function OverviewRow({ client, planModules, start, todayStr, now, showNutrition,
 
 function WorkoutCell({ uid, start, todayStr, onOpen }: { uid: string; start: string; todayStr: string; onOpen: () => void }) {
   const end = addDays(start, 6);
-  const sessions = useClientDocsBetween<Session>(uid, 'sessions', start, end);
+  // Done workouts from the month's stats doc (shared with the row's last workout), not the sessions themselves.
+  const stats = useClientStats(uid, trainingDocIds(start, end));
   const assigned = useClientDocsBetween<AssignedWorkout>(uid, 'assignedWorkouts', start, end);
-  const loaded = sessions.loaded && assigned.loaded;
-  const days = workoutDays(sessions.docs, assigned.docs, weekDates(start), todayStr);
+  const loaded = stats.loaded && assigned.loaded;
+  // Stats hold finished sessions only.
+  const finished = summariesFromDocs(stats.docs).map(x => ({ date: x.date, assignedId: x.assignedId, finishedAt: x.startedAt + x.durationMs || 1 }));
+  const days = workoutDays(finished, assigned.docs, weekDates(start), todayStr);
   const done = days.reduce((n, d) => n + d.sessions, 0);
   const planned = days.reduce((n, d) => n + d.planned, 0);
   const planDone = days.reduce((n, d) => n + d.done, 0);
@@ -144,17 +148,19 @@ function WorkoutCell({ uid, start, todayStr, onOpen }: { uid: string; start: str
 }
 
 function NutritionCell({ uid, start, todayStr, onOpen }: { uid: string; start: string; todayStr: string; onOpen: () => void }) {
-  const logs = useClientDocsBetween<NutritionLog>(uid, 'foodLogs', start, addDays(start, 6));
-  const targets = useClientDocs<CalorieGoalLog>(uid, 'targets');
-  const days = nutritionDays(logs.docs, targets.docs, weekDates(start));
+  // Day totals from the year's stats doc (one read, not every meal), and only the targets in force.
+  const end = addDays(start, 6);
+  const stats = useClientStats(uid, nutritionDocIds(start, end));
+  const targets = useClientTargets(uid, start, end);
+  const days = nutritionDaysFromTotals(daysFromDocs(stats.docs), targets.docs, weekDates(start));
   // Counts cover finished days: today is still going.
   const a = adherenceOf(days.filter(d => d.date < todayStr));
   const waiting = days.filter(d => d.status === 'pending').length;
-  const todayLogged = days.some(d => d.date === todayStr && d.meals.length > 0);
+  const todayLogged = days.some(d => d.date === todayStr && d.mealCount > 0);
 
   return (
     <button className="cl-ov__cell" role="cell" data-label="Calories" onClick={onOpen} title="Open the food log">
-      {!logs.loaded || !targets.loaded ? <span className="cl-row__meta">…</span> : (
+      {!stats.loaded || !targets.loaded ? <span className="cl-row__meta">…</span> : (
         <>
           <NutritionBars days={days} todayStr={todayStr} />
           <span className="cl-ov__sum">
