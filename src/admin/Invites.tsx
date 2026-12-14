@@ -13,7 +13,8 @@ const ALL: Modules = { workout: true, nutrition: true };
 
 /** Admin invites (Phase 4): create trainer or personal links, see every invite, revoke open ones. */
 export function InvitesView({ profiles, now }: { profiles: AdminProfile[]; now: number }) {
-  const { invites, loaded, error } = useSentInvites(null);
+  const sent = useSentInvites(null);
+  const { items: invites, loaded, error } = sent;
   const names = new Map(profiles.map(p => [p.uid, p.displayName || p.email]));
 
   return (
@@ -40,6 +41,11 @@ export function InvitesView({ profiles, now }: { profiles: AdminProfile[]; now: 
               {invites.map(i => <InviteRow key={i.id} invite={i} sender={names.get(i.invitedBy) ?? i.invitedBy} now={now} />)}
             </tbody>
           </table>
+          {(sent.more || sent.loadingMore) && (
+            <button className="btn ghost btn-sm" disabled={sent.loadingMore} onClick={sent.loadMore}>
+              {sent.loadingMore ? 'Loading…' : 'Show older invites'}
+            </button>
+          )}
           {loaded && invites.length === 0 && <p className="adm-empty">No invites yet.</p>}
           {!loaded && <p className="adm-empty">Loading invites…</p>}
         </div>

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { httpsCallable } from 'firebase/functions';
 import { FirebaseError } from 'firebase/app';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import { usePagedQuery } from '../lib/pagedQuery';
+import type { Paged } from '../lib/pagedQuery';
 import type { Timestamp } from 'firebase/firestore';
 import { firebase } from '../lib/firebase';
 import type { PendingInvite } from '../lib/invite';
@@ -122,35 +124,41 @@ function toSentInvite(id: string, d: Record<string, unknown>): SentInvite {
   };
 }
 
-export interface SentInvitesState {
-  invites: SentInvite[];
-  loaded: boolean;
-  error: string | null;
+/** Invites per page of the sent list: newest first, older ones on "Show more". */
+export const INVITES_PAGE = 20;
+
+export type SentInvitesState = Paged<SentInvite>;
+
+/**
+ * The sent invites, newest first, a page at a time (live). `sender` set: that
+ * user's invites (rules require the filter; needs the invitedBy + createdAt
+ * index in firestore.indexes.json). null: every invite (admins only).
+ */
+export function useSentInvites(sender: string | null, enabled = true): SentInvitesState {
+  const coll = () => collection(firebase().db, 'invites');
+  return usePagedQuery<SentInvite>(
+    enabled ? `invites/${sender ?? '*'}` : null,
+    () => (sender
+      ? query(coll(), where('invitedBy', '==', sender), orderBy('createdAt', 'desc'))
+      : query(coll(), orderBy('createdAt', 'desc'))),
+    INVITES_PAGE,
+    (d, id) => toSentInvite(id, d),
+  );
 }
 
 /**
- * Live list of invites, newest first. `sender` set: that user's invites (rules
- * require the filter). null: every invite (admins only).
+ * How many of `sender`'s trainee invites are still open (they hold a seat
+ * until used, revoked or expired). Reads only the open ones, not the history.
  */
-export function useSentInvites(sender: string | null, enabled = true): SentInvitesState {
-  const [state, setState] = useState<SentInvitesState>({ invites: [], loaded: false, error: null });
-
-  useEffect(() => {
-    if (!enabled) return;
-    const coll = collection(firebase().db, 'invites');
-    const q = sender ? query(coll, where('invitedBy', '==', sender)) : coll;
-    return onSnapshot(
-      q,
-      snap => setState({
-        invites: snap.docs.map(d => toSentInvite(d.id, d.data())).sort((a, b) => b.createdAt - a.createdAt),
-        loaded: true,
-        error: null,
-      }),
-      e => setState(s => ({ ...s, loaded: true, error: inviteErrorMessage(e) })),
-    );
-  }, [sender, enabled]);
-
-  return state;
+export function useOpenTraineeInvites(sender: string, now: number): number | null {
+  const [state, setState] = useState<{ sender: string; invites: SentInvite[] } | null>(null);
+  useEffect(() => onSnapshot(
+    query(collection(firebase().db, 'invites'), where('invitedBy', '==', sender), where('status', '==', 'open')),
+    snap => setState({ sender, invites: snap.docs.map(d => toSentInvite(d.id, d.data())) }),
+    () => setState({ sender, invites: [] }),
+  ), [sender]);
+  if (state?.sender !== sender) return null;
+  return state.invites.filter(i => i.role === 'trainee' && inviteState(i, now) === 'open').length;
 }
 
 /** What to show for an invite's state; an open invite past its link expiry reads as expired. */
