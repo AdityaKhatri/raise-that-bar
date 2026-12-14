@@ -142,7 +142,7 @@ describe('change-only sync helpers', () => {
 
   it('dated stores pull a window first; small ones are pulled whole', () => {
     const windowed = STORE_SPECS.filter(s => s.window).map(s => s.store).sort();
-    expect(windowed).toEqual(['assignedWorkouts', 'bodyweight', 'nutritionLog', 'plan', 'sessions']);
+    expect(windowed).toEqual(['assignedWorkouts', 'bodyweight', 'nutritionComments', 'nutritionLog', 'plan', 'sessions']);
     for (const s of STORE_SPECS.filter(x => x.window)) expect(s.fields).toContain('date');
   });
 

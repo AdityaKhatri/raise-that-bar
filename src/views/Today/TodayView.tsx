@@ -129,7 +129,7 @@ export function TodayView() {
 
   // A past day this device doesn't hold yet (account mode pulls recent history
   // first): fetch its records. They show through the reloads below.
-  useHistory(['sessions', 'nutritionLog', 'plan', 'assignedWorkouts'], selectedNutritionDate);
+  useHistory(['sessions', 'nutritionLog', 'nutritionComments', 'plan', 'assignedWorkouts'], selectedNutritionDate);
 
   // Load finished sessions for the selected date
   const loadDoneSessions = useCallback(() => {

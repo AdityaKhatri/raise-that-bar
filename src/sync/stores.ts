@@ -127,9 +127,10 @@ export const STORE_SPECS: readonly StoreSpec[] = [
   },
   {
     // The trainer's comments on days of this user's eating; the trainer writes them.
-    // Few and small: the whole collection is pulled (no date window).
+    // Dated: a new device pulls the recent window, older days come with their meals.
     store: 'nutritionComments', collection: 'nutritionComments', keyPath: 'id', module: 'nutrition',
     fields: ['id', 'date', 'text', 'authorId', 'authorName', 'createdAt', 'updatedAt'],
+    window: {},
     readOnly: true,
     readOnlyReason: 'Only your trainer writes comments on your food.',
   },
