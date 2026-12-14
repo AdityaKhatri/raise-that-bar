@@ -145,30 +145,113 @@ export function copyWeek(
 
 // ─── Nutrition adherence ─────────────────────────────────────────────────────
 
+/** How a day's eating looks next to the target (kcalStatus: ±15%). */
+export type DayStatus =
+  | 'empty'    // nothing logged (or only 0 kcal)
+  | 'pending'  // some meal still waits for an AI estimate: the total is not known yet
+  | 'none'     // logged, but no target in force that day
+  | 'partial'  // under the target by more than 15%
+  | 'hit'
+  | 'over';
+
+export interface NutritionDay {
+  date: string;
+  /** In eating order (sortMeals). */
+  meals: NutritionLog[];
+  kcal: number;
+  protein: number;
+  carbs: number;
+  /** Meals still waiting for an AI estimate (their kcal is 0). */
+  pending: number;
+  target: number | null;
+  status: DayStatus;
+}
+
+const MEAL_ORDER: Record<string, number> = { breakfast: 0, lunch: 1, dinner: 2, snack: 3, misc: 4 };
+
+/** Meals in eating order: by time where given, then by meal, then by when they were logged. */
+export function sortMeals(logs: NutritionLog[]): NutritionLog[] {
+  return [...logs].sort((a, b) =>
+    (a.time && b.time ? a.time.localeCompare(b.time) : 0)
+    || (MEAL_ORDER[a.category] ?? 4) - (MEAL_ORDER[b.category] ?? 4)
+    || (a.createdAt ?? '').localeCompare(b.createdAt ?? '')
+    || a.id.localeCompare(b.id));
+}
+
+/** One entry per date: the day's meals, totals and how they compare with the target in force. */
+export function nutritionDays(logs: NutritionLog[], targets: CalorieGoalLog[], dates: string[]): NutritionDay[] {
+  return dates.map(date => {
+    const meals = sortMeals(logs.filter(l => l.date === date));
+    const sum = (f: (l: NutritionLog) => number | null | undefined) => meals.reduce((n, l) => n + (f(l) || 0), 0);
+    const kcal = sum(l => l.kcal);
+    const pending = meals.filter(l => l.estimateState === 'pending').length;
+    const target = targetOn(targets, date)?.targetCalories ?? null;
+    const status: DayStatus = pending > 0 ? 'pending' : kcal <= 0 ? 'empty' : kcalStatus(kcal, target);
+    return { date, meals, kcal, protein: sum(l => l.protein), carbs: sum(l => l.carbs), pending, target, status };
+  });
+}
+
 export interface Adherence {
   /** Days with a complete log (some kcal, no meal waiting for an estimate). */
   logged: number;
   hit: number;
   over: number;
+  /** Average kcal over the days logged in full; null when there are none. */
+  avgKcal: number | null;
   /** No target set on or before any of the days. */
   noTarget: boolean;
 }
 
 /** How a client's logged days compare with their target (kcalStatus: ±15%). */
 export function adherence(logs: NutritionLog[], targets: CalorieGoalLog[], dates: string[]): Adherence {
-  const goalOn = (date: string) => targetOn(targets, date)?.targetCalories ?? null;
-  const result: Adherence = { logged: 0, hit: 0, over: 0, noTarget: dates.every(d => goalOn(d) === null) };
-  for (const date of dates) {
-    const day = logs.filter(l => l.date === date);
-    if (day.length === 0 || day.some(l => l.estimateState === 'pending')) continue;
-    const total = day.reduce((n, l) => n + (l.kcal || 0), 0);
-    if (total <= 0) continue;
-    result.logged++;
-    const status = kcalStatus(total, goalOn(date));
-    if (status === 'hit') result.hit++;
-    if (status === 'over') result.over++;
-  }
-  return result;
+  return adherenceOf(nutritionDays(logs, targets, dates));
+}
+
+export function adherenceOf(days: NutritionDay[]): Adherence {
+  const full = days.filter(d => d.status !== 'empty' && d.status !== 'pending');
+  return {
+    logged: full.length,
+    hit: full.filter(d => d.status === 'hit').length,
+    over: full.filter(d => d.status === 'over').length,
+    avgKcal: full.length ? Math.round(full.reduce((n, d) => n + d.kcal, 0) / full.length) : null,
+    noTarget: days.every(d => d.target === null),
+  };
+}
+
+// ─── Workouts in a week ──────────────────────────────────────────────────────
+
+export type WorkoutDayStatus =
+  | 'trained'  // at least one finished session
+  | 'missed'   // a planned workout left undone on a past day
+  | 'planned'  // a planned workout today or later, not done yet
+  | 'rest';
+
+export interface WorkoutDay {
+  date: string;
+  sessions: number;
+  planned: number;
+  /** Planned workouts of this day done (on any day of the range). */
+  done: number;
+  missed: number;
+  status: WorkoutDayStatus;
+}
+
+/**
+ * Per date: finished sessions and the trainer's planned workouts. A planned
+ * workout counts as done when a finished session in the range started from it
+ * (`assignedId`), whichever day that was; it is missed when its day has passed.
+ */
+export function workoutDays(sessions: Session[], assigned: AssignedWorkout[], dates: string[], todayStr: string): WorkoutDay[] {
+  const finished = sessions.filter(s => s.finishedAt && dates.includes(s.date));
+  const doneIds = new Set(finished.map(s => s.assignedId).filter(Boolean));
+  return dates.map(date => {
+    const planned = assigned.filter(a => a.date === date);
+    const done = planned.filter(a => doneIds.has(a.id)).length;
+    const missed = date < todayStr ? planned.length - done : 0;
+    const count = finished.filter(s => s.date === date).length;
+    const status: WorkoutDayStatus = count > 0 ? 'trained' : missed > 0 ? 'missed' : planned.length > done ? 'planned' : 'rest';
+    return { date, sessions: count, planned: planned.length, done, missed, status };
+  });
 }
 
 /** The target in force on `date`, if any. */
