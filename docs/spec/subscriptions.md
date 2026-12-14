@@ -401,7 +401,7 @@ A listener that re-reads a whole collection on every start bills every doc each 
 - **Watermarks.** Per collection, the device keeps the newest `syncedAt` it has applied (`meta.syncWatermarks`). Listeners query `syncedAt > watermark − 1 s`. A server snapshot is consistent (it holds every change committed up to its newest `syncedAt`), so the margin only covers rounding to milliseconds; re-applying a doc is a no-op.
 - **First start of a collection on a device** (no watermark yet):
   1. Read the newest doc by `syncedAt` from the server, and start the listener from there.
-  2. Pull the window: dated collections (`sessions`, `plan`, `foodLogs`, `assignedWorkouts`) from `today − WINDOW_DAYS` (35 days); `bodyweight` the newest 60 by date (the latest weight drives the protein goal and kcal estimates however old it is); `foodLogs` also every meal still `pending`, so the pending banner counts all of them. Other collections (`workouts`, `exercises`, `bodyProfile`, `targets`, `sessionComments`, `stats`) are pulled whole.
+  2. Pull the window: dated collections (`sessions`, `plan`, `foodLogs`, `assignedWorkouts`, `nutritionComments`) from `today − WINDOW_DAYS` (35 days); `bodyweight` the newest 60 by date (the latest weight drives the protein goal and kcal estimates however old it is); `foodLogs` also every meal still `pending`, so the pending banner counts all of them. Other collections (`workouts`, `exercises`, `bodyProfile`, `targets`, `sessionComments`, `stats`) are pulled whole.
   3. Record the oldest date the device holds every doc from (`meta.syncHistoryFrom`, per store; `''` = all), then save the watermark.
   Docs pulled this way are applied pull-only: they never cause a push.
 - **Older history on demand** (`src/sync/history.ts`, no Firebase imports). `ensureHistory(stores, from)` fetches the docs dated from `from` up to what the device holds and moves `syncHistoryFrom` back. Today and Plan call it (through `useHistory`) when the selected day or month is older; Profile calls `ensureAllHistory()` before exporting or importing a backup. In legacy mode there is no fetcher and the device holds everything.
@@ -421,8 +421,24 @@ Streaks, totals, charts, records and "Prev:" need every session, not the last 35
 - **Triggers** (`statsOnSession`, `statsOnFoodLog`, `statsOnBodyweight`; v2 `onDocumentWritten`, `europe-west1`). Each rebuilds the one entry its doc feeds from the data as it is now, inside a transaction (a food log re-reads its whole day), and removes the entry from the doc it was in when the date moved. Retried or out-of-order events therefore converge. Unfinished sessions and tombstones have no entry. Every write sets `syncedAt` and an `updatedAt` that always grows, so devices pick it up.
 - **Rules**: the owner and their current trainer read (`canRead`); nobody writes from a client.
 - **Client**: `stats` is a pull-only store. `src/stats/derive.ts` merges the server's summaries with the device's own records: local records for every date from `syncHistoryFrom` (and any record held locally), server summaries for older dates. With all history held (and in legacy mode) the views use local records only, so legacy installs never need stats. Hooks: `useTrainingSummaries`, `useNutritionDays`, `useBodyweightSeries`.
-- **Trainer**: client progress reads the client's stats docs; plan, overview and copy-week read only the month or week shown; the sessions list pages 20 at a time.
+- **Trainer**: see "Trainer reads" below.
 - Size: a month of daily sessions with ten exercises each is well under 100 KB, far below the 1 MiB doc limit.
+
+### Trainer reads
+
+A trainer reads clients' data straight from Firestore (no IndexedDB copy), so every screen reads only what it shows. Firestore bills one read per doc returned (one at least per query); identical live queries share one listener.
+
+- **Client list**, per client: the stats docs `training_<this month>` and `training_<last month>` (last workout, workouts this week; `useLastWorkout`). Only when neither month has a session, one more query: the newest 3 sessions by date.
+- **Dashboard**, per client for the week shown: the `training_` and `nutrition_` stats docs the week touches (one or two each), `assignedWorkouts` dated in the week, and the targets in force (those dated in the week plus the newest one before it). No sessions or food logs.
+- **Client detail** reads per tab, only while the tab is open:
+  - Plan: `plan` and `assignedWorkouts` for the month shown, the month's `training_` stats docs for done sessions, the client's own templates the plan names (by id, 30 per query) and the comments on the month's sessions.
+  - Workouts: `sessions` newest first, 15 per page, "Show older workouts" for the next page; the comments on the sessions shown.
+  - Nutrition: `foodLogs`, `nutritionComments` and the targets in force for the week shown.
+  - Progress: every stats doc, `targets`, custom `exercises` and `bodyProfile` (the charts span all history; stats keep it to a few docs a year).
+  - Manage: the targets from today on, for the calorie target card.
+- **Invites** (Clients tab and `/admin/`): the sent list newest first, 20 per page, "Show older invites" for more (index `invites`: `invitedBy` asc, `createdAt` desc). The seat count reads only the trainer's open invites.
+- **Paged live lists** (`src/lib/pagedQuery.ts`, `usePagedQuery`): each page is its own live query starting after the last doc shown, so "Show more" reads only the next page and each page re-reads only docs that change. A doc pushed off a full page by a newer one is kept in the list until the next page is loaded.
+- Not paged: the admin's users list (every profile; fine at today's numbers) and a device's own `sessionComments` (no date to window by).
 
 ## 6. Legacy mode
 
@@ -473,7 +489,7 @@ Streaks, totals, charts, records and "Prev:" need every session, not the last 35
   - Nutrition: seven bars of intake against the target (on target, under, over, waiting for estimates, nothing logged), with days on target out of the finished days logged in full (today and days with meals waiting for an estimate are left out) and the average intake on those days.
   - Last workout and access end (warning tones as in the client list).
   - Tapping the nutrition part opens that client's Nutrition tab at the same week, the workouts part their Workouts tab; tapping the name opens the client.
-  - Reads only the week shown per client (`sessions`, `assignedWorkouts`, `foodLogs` by date) plus `targets` and the last few sessions.
+  - Reads only the week shown per client: its stats docs, `assignedWorkouts` by date and the targets in force (see "Trainer reads").
 - Charts use Chart.js, already in the stack.
 
 **Admin view: separate Vite entry in the same repo**
