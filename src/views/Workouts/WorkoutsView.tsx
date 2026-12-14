@@ -17,6 +17,10 @@ import type { SharePayload, ImportPreview } from '../../lib/share';
 import { extractYouTubeId } from '../../lib/youtube';
 import { uid } from '../../lib/ids';
 import type { Workout, WorkoutGroup, WorkoutBlock, Exercise } from '../../types';
+import { FilterChips } from '../../components/FilterChips/FilterChips';
+import { TagInput } from './TagInput';
+import { DuplicateSheet, TagSheet } from './WorkoutSheets';
+import { addTags, blankWorkout, blockCount, duplicates, isEmptyWorkout, removeTags, tagCounts } from './workoutTools';
 import './Workouts.css';
 
 const GROUP_CLASS: Record<string, string> = {
@@ -24,7 +28,16 @@ const GROUP_CLASS: Record<string, string> = {
   main: 'g-main', accessory: 'g-accessory', cardio: 'g-cardio', cooldown: 'g-cooldown',
 };
 
-export function WorkoutsView() {
+/** The same updatedAt on every changed workout (one bulk action). */
+function stampAll(ws: Workout[]): Workout[] {
+  const now = Date.now();
+  return ws.map(w => ({ ...w, updatedAt: now }));
+}
+
+export function WorkoutsView({ onPlanForClients }: {
+  /** Trainers: open the Clients tab's planning sheet with this workout picked. */
+  onPlanForClients?: (workoutId: string) => void;
+} = {}) {
   const [allWorkouts, setAllWorkouts] = useState<Workout[]>([]);
   const summaries = useTrainingSummaries();
   const [loading, setLoading] = useState(true);
@@ -41,23 +54,39 @@ export function WorkoutsView() {
   const [confirmArchive, setConfirmArchive] = useState<string | null>(null);
   const [aiImporting, setAiImporting] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  /** The workout in the editor was just made with "Build manually" (not saved until Save). */
+  const [editingNew, setEditingNew] = useState(false);
+  const [tagFilter, setTagFilter] = useState('');
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [tagSheetOpen, setTagSheetOpen] = useState(false);
+  const [duplicating, setDuplicating] = useState<Workout | null>(null);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const tagList = useMemo(() => tagCounts(allWorkouts), [allWorkouts]);
+  const allTags = useMemo(() => tagList.map(([t]) => t), [tagList]);
+  const emptyWorkouts = useMemo(() => allWorkouts.filter(w => !w.archived && isEmptyWorkout(w)), [allWorkouts]);
+  const selectedWorkouts = allWorkouts.filter(w => selected.has(w.id));
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 3500);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   // Finished sessions per workoutId, all history
   const usageCount = useMemo(() => workoutUsage(summaries ?? []), [summaries]);
 
-  const activeWorkouts = useMemo(() => {
-    const list = allWorkouts.filter(w => !w.archived);
-    if (!search) return list;
+  const matches = useCallback((w: Workout) => {
+    if (tagFilter && !(w.tags ?? []).includes(tagFilter)) return false;
+    if (!search) return true;
     const q = search.toLowerCase();
-    return list.filter(w => w.name.toLowerCase().includes(q));
-  }, [allWorkouts, search]);
+    return w.name.toLowerCase().includes(q) || (w.tags ?? []).some(t => t.includes(q));
+  }, [search, tagFilter]);
 
-  const archivedWorkouts = useMemo(() => {
-    const list = allWorkouts.filter(w => w.archived);
-    if (!search) return list;
-    const q = search.toLowerCase();
-    return list.filter(w => w.name.toLowerCase().includes(q));
-  }, [allWorkouts, search]);
+  const activeWorkouts = useMemo(() => allWorkouts.filter(w => !w.archived && matches(w)), [allWorkouts, matches]);
+  const archivedWorkouts = useMemo(() => allWorkouts.filter(w => w.archived && matches(w)), [allWorkouts, matches]);
 
   const handleArchive = useCallback(async (id: string) => {
     const w = allWorkouts.find(x => x.id === id);
@@ -95,30 +124,78 @@ export function WorkoutsView() {
     });
   }, []);
 
-  async function createWorkout() {
-    const w: Workout = {
-      id: uid('w'),
-      name: 'New Workout',
-      notes: '',
-      groups: [{
-        id: uid('g'),
-        name: 'Main',
-        groupType: 'main',
-        blocks: [],
-      }],
-      archived: false,
-      updatedAt: Date.now(),
-    };
-    await putWorkout(w);
-    setAllWorkouts(prev => [...prev, w]);
-    setEditing(w);
+  // Not saved until the first Save: backing out of an empty one leaves nothing behind.
+  function createWorkout() {
+    setEditing(blankWorkout(uid, Date.now()));
+    setEditingNew(true);
   }
 
   async function saveWorkout(w: Workout) {
     const updated = { ...w, updatedAt: Date.now() };
     await putWorkout(updated);
-    setAllWorkouts(prev => prev.map(x => x.id === updated.id ? updated : x));
+    setAllWorkouts(prev => prev.some(x => x.id === updated.id) ? prev.map(x => x.id === updated.id ? updated : x) : [...prev, updated]);
     setEditing(updated);
+  }
+
+  function closeEditor(view: boolean) {
+    const saved = editing && allWorkouts.find(x => x.id === editing.id);
+    setEditing(null);
+    setEditingNew(false);
+    if (view && saved) setViewing(saved);
+  }
+
+  async function discardNew() {
+    if (editing && allWorkouts.some(x => x.id === editing.id)) {
+      await deleteWorkout(editing.id);
+      setAllWorkouts(prev => prev.filter(x => x.id !== editing.id));
+    }
+    closeEditor(false);
+  }
+
+  /** Saves changed workouts and updates the list. */
+  async function putMany(changed: Workout[]) {
+    const stamped = stampAll(changed);
+    for (const w of stamped) await putWorkout(w);
+    const byId = new Map(stamped.map(w => [w.id, w]));
+    setAllWorkouts(prev => prev.map(w => byId.get(w.id) ?? w));
+  }
+
+  function endSelect() {
+    setSelectMode(false);
+    setSelected(new Set());
+  }
+
+  function toggleSelected(id: string) {
+    setSelected(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
+  async function bulkArchive(archive: boolean) {
+    const n = selectedWorkouts.length;
+    await putMany(selectedWorkouts.map(w => ({ ...w, archived: archive })));
+    setNotice(`${archive ? 'Archived' : 'Unarchived'} ${n} workout${n === 1 ? '' : 's'}`);
+    endSelect();
+  }
+
+  async function bulkDelete() {
+    const ids = [...selected];
+    for (const id of ids) await deleteWorkout(id);
+    setAllWorkouts(prev => prev.filter(w => !selected.has(w.id)));
+    setConfirmBulkDelete(false);
+    setNotice(`Deleted ${ids.length} workout${ids.length === 1 ? '' : 's'}`);
+    endSelect();
+  }
+
+  async function createDuplicates(source: Workout, names: string[]) {
+    const copies = duplicates(source, names, () => uid('w'), Date.now());
+    for (const w of copies) await putWorkout(w);
+    setAllWorkouts(prev => [...prev, ...copies]);
+    setDuplicating(null);
+    setNotice(`Created ${copies.length} cop${copies.length === 1 ? 'y' : 'ies'} of “${source.name}”`);
+    endSelect();
   }
 
   if (editing) {
@@ -126,19 +203,30 @@ export function WorkoutsView() {
       <WorkoutEditor
         workout={editing}
         onSave={saveWorkout}
-        onBack={() => { setEditing(null); setViewing(editing); }}
-        onDiscard={() => setEditing(null)}
+        onBack={() => closeEditor(true)}
+        onDiscard={() => closeEditor(false)}
+        isNew={editingNew}
+        onDiscardNew={discardNew}
+        tagSuggestions={allTags}
       />
     );
   }
 
   if (viewing) {
     return (
-      <WorkoutViewer
-        workout={viewing}
-        onBack={() => setViewing(null)}
-        onEdit={() => { setEditing(viewing); setViewing(null); }}
-      />
+      <>
+        <WorkoutViewer
+          workout={viewing}
+          onBack={() => setViewing(null)}
+          onEdit={() => { setEditing(viewing); setViewing(null); }}
+          onDuplicate={() => setDuplicating(viewing)}
+          onPlanForClients={onPlanForClients && (() => onPlanForClients(viewing.id))}
+        />
+        {duplicating && (
+          <DuplicateSheet source={duplicating} onClose={() => setDuplicating(null)}
+            onCreate={names => { void createDuplicates(duplicating, names).then(() => setViewing(null)); }} />
+        )}
+      </>
     );
   }
 
@@ -148,6 +236,11 @@ export function WorkoutsView() {
         title="Workouts"
         right={
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            {allWorkouts.length > 0 && (
+              <button className="btn ghost btn-sm" onClick={() => (selectMode ? endSelect() : setSelectMode(true))} aria-pressed={selectMode}>
+                {selectMode ? 'Done' : 'Select'}
+              </button>
+            )}
             <button className="icon-btn" onClick={() => setScanning(true)} aria-label="Scan QR code" title="Scan QR code">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <rect x="3" y="3" width="7" height="7" rx="1" />
@@ -295,8 +388,28 @@ export function WorkoutsView() {
 
       {/* Search */}
       <div className="workouts-search">
-        <SearchBar value={search} onChange={setSearch} placeholder="Search workouts…" />
+        <SearchBar value={search} onChange={setSearch} placeholder="Search workouts or tags…" />
       </div>
+      {tagList.length > 0 && (
+        <div className="workouts-tags" aria-label="Filter by tag">
+          <FilterChips
+            options={tagList.map(([t, n]) => ({ value: t, label: `${t} · ${n}` }))}
+            value={tagFilter}
+            onChange={setTagFilter}
+          />
+        </div>
+      )}
+      {emptyWorkouts.length > 0 && !selectMode && (
+        <div className="workouts-empty-note" role="status">
+          <span>
+            {emptyWorkouts.length === 1 ? `“${emptyWorkouts[0].name}” has` : `${emptyWorkouts.length} workouts have`} no exercises.
+            Created by accident?
+          </span>
+          <button className="btn outline btn-sm" onClick={() => { setSelectMode(true); setSelected(new Set(emptyWorkouts.map(w => w.id))); }}>
+            Review
+          </button>
+        </div>
+      )}
 
       <div className="workouts-list">
         {loading ? (
@@ -319,16 +432,28 @@ export function WorkoutsView() {
             )}
             {activeWorkouts.map(w => {
               const count = usageCount.get(w.id) ?? 0;
+              const isOn = selected.has(w.id);
               return (
-                <div key={w.id} className="workout-card" onClick={() => setViewing(w)}>
+                <div
+                  key={w.id}
+                  className={`workout-card${selectMode ? ' workout-card--selectable' : ''}${isOn ? ' is-selected' : ''}`}
+                  onClick={() => (selectMode ? toggleSelected(w.id) : setViewing(w))}
+                  role={selectMode ? 'checkbox' : undefined}
+                  aria-checked={selectMode ? isOn : undefined}
+                >
+                  {selectMode && <span className="workout-card__check" aria-hidden="true">{isOn ? '✓' : ''}</span>}
                   <div className="workout-card__info">
                     <div className="workout-card__name">{w.name}</div>
                     <div className="workout-card__meta">
                       {w.groups.length} group{w.groups.length !== 1 ? 's' : ''} ·{' '}
-                      {w.groups.reduce((a, g) => a + g.blocks.length, 0)} exercises
+                      {blockCount(w) === 0 ? <span className="workout-card__empty">no exercises</span> : `${blockCount(w)} exercises`}
                       {count > 0 && <> · {count} session{count !== 1 ? 's' : ''}</>}
                     </div>
+                    {(w.tags?.length ?? 0) > 0 && (
+                      <div className="workout-card__tags">{w.tags!.map(t => <span key={t} className="tag-chip tag-chip--sm">{t}</span>)}</div>
+                    )}
                   </div>
+                  {!selectMode && <>
                   <button
                     className="icon-btn"
                     aria-label="Share workout"
@@ -361,6 +486,7 @@ export function WorkoutsView() {
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--fg-mute)" strokeWidth="2">
                     <polyline points="9 18 15 12 9 6" />
                   </svg>
+                  </>}
                 </div>
               );
             })}
@@ -382,16 +508,28 @@ export function WorkoutsView() {
                 </button>
                 {showArchived && archivedWorkouts.map(w => {
                   const count = usageCount.get(w.id) ?? 0;
+                  const isOn = selected.has(w.id);
                   return (
-                    <div key={w.id} className="workout-card workout-card--archived" onClick={() => setViewing(w)}>
+                    <div
+                      key={w.id}
+                      className={`workout-card workout-card--archived${selectMode ? ' workout-card--selectable' : ''}${isOn ? ' is-selected' : ''}`}
+                      onClick={() => (selectMode ? toggleSelected(w.id) : setViewing(w))}
+                      role={selectMode ? 'checkbox' : undefined}
+                      aria-checked={selectMode ? isOn : undefined}
+                    >
+                      {selectMode && <span className="workout-card__check" aria-hidden="true">{isOn ? '✓' : ''}</span>}
                       <div className="workout-card__info">
                         <div className="workout-card__name">{w.name}</div>
                         <div className="workout-card__meta">
                           {w.groups.length} group{w.groups.length !== 1 ? 's' : ''} ·{' '}
-                          {w.groups.reduce((a, g) => a + g.blocks.length, 0)} exercises
+                          {blockCount(w)} exercises
                           {count > 0 && <> · {count} session{count !== 1 ? 's' : ''}</>}
                         </div>
+                        {(w.tags?.length ?? 0) > 0 && (
+                          <div className="workout-card__tags">{w.tags!.map(t => <span key={t} className="tag-chip tag-chip--sm">{t}</span>)}</div>
+                        )}
                       </div>
+                      {!selectMode && <>
                       <button
                         className="icon-btn"
                         aria-label="Unarchive workout"
@@ -410,6 +548,7 @@ export function WorkoutsView() {
                           <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/>
                         </svg>
                       </button>
+                      </>}
                     </div>
                   );
                 })}
@@ -418,6 +557,62 @@ export function WorkoutsView() {
           </>
         )}
       </div>
+
+      {selectMode && (() => {
+        const n = selectedWorkouts.length;
+        const allArchived = n > 0 && selectedWorkouts.every(w => w.archived);
+        const visible = [...activeWorkouts, ...(showArchived ? archivedWorkouts : [])];
+        return (
+          <div className="workouts-bulkbar" role="toolbar" aria-label="Selected workouts">
+            <div className="workouts-bulkbar__top">
+              <span className="workouts-bulkbar__count">{n} selected</span>
+              <button className="btn ghost btn-sm" onClick={() => setSelected(new Set(n === visible.length ? [] : visible.map(w => w.id)))}>
+                {n === visible.length && n > 0 ? 'Select none' : 'Select all'}
+              </button>
+            </div>
+            <div className="workouts-bulkbar__actions">
+              <button className="btn outline btn-sm" disabled={!n} onClick={() => setTagSheetOpen(true)}>Tags</button>
+              <button className="btn outline btn-sm" disabled={n !== 1} onClick={() => setDuplicating(selectedWorkouts[0])}>Duplicate</button>
+              {onPlanForClients && (
+                <button className="btn outline btn-sm" disabled={n !== 1} onClick={() => onPlanForClients(selectedWorkouts[0].id)}>Plan for clients</button>
+              )}
+              <button className="btn outline btn-sm" disabled={!n} onClick={() => void bulkArchive(!allArchived)}>{allArchived ? 'Unarchive' : 'Archive'}</button>
+              <button className="btn btn-sm btn-danger" disabled={!n} onClick={() => setConfirmBulkDelete(true)}>Delete</button>
+            </div>
+          </div>
+        );
+      })()}
+
+      <TagSheet
+        open={tagSheetOpen}
+        selected={selectedWorkouts}
+        allTags={allTags}
+        onAdd={tag => void putMany(selectedWorkouts.filter(w => !(w.tags ?? []).includes(tag)).map(w => ({ ...w, tags: addTags(w.tags, [tag]) })))}
+        onRemove={tag => void putMany(selectedWorkouts.filter(w => (w.tags ?? []).includes(tag)).map(w => ({ ...w, tags: removeTags(w.tags, [tag]) })))}
+        onClose={() => setTagSheetOpen(false)}
+      />
+
+      {duplicating && (
+        <DuplicateSheet source={duplicating} onClose={() => setDuplicating(null)} onCreate={names => void createDuplicates(duplicating, names)} />
+      )}
+
+      {confirmBulkDelete && (
+        <div className="confirm-overlay" onClick={() => setConfirmBulkDelete(false)}>
+          <div className="confirm-sheet" role="dialog" aria-label="Delete workouts?" onClick={e => e.stopPropagation()}>
+            <h3>Delete {selectedWorkouts.length} workout{selectedWorkouts.length === 1 ? '' : 's'}?</h3>
+            <p>
+              {selectedWorkouts.slice(0, 5).map(w => `“${w.name}”`).join(', ')}
+              {selectedWorkouts.length > 5 ? ` and ${selectedWorkouts.length - 5} more` : ''} will be permanently removed. This cannot be undone.
+            </p>
+            <div className="confirm-actions">
+              <button className="btn outline btn-full" onClick={() => setConfirmBulkDelete(false)}>Cancel</button>
+              <button className="btn btn-full btn-danger" onClick={() => void bulkDelete()}>Delete</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {notice && <div className="workouts-notice" role="status">{notice}</div>}
 
       {/* Archive confirm sheet */}
       {confirmArchive && (() => {
@@ -480,10 +675,12 @@ export function WorkoutsView() {
 
 // ─── Workout Viewer (read-only) ───────────────────────────────────────────────
 
-function WorkoutViewer({ workout, onBack, onEdit }: {
+function WorkoutViewer({ workout, onBack, onEdit, onDuplicate, onPlanForClients }: {
   workout: Workout;
   onBack: () => void;
   onEdit: () => void;
+  onDuplicate: () => void;
+  onPlanForClients?: () => void;
 }) {
   const [exerciseMap, setExerciseMap] = useState<Map<string, Exercise>>(new Map());
   const [miniVideoUrl, setMiniVideoUrl] = useState<string | null>(null);
@@ -508,6 +705,13 @@ function WorkoutViewer({ workout, onBack, onEdit }: {
       />
 
       <div className="workout-editor__body">
+        <div className="workout-viewer__actions">
+          <button className="btn outline btn-sm" onClick={onDuplicate}>Duplicate…</button>
+          {onPlanForClients && <button className="btn outline btn-sm" onClick={onPlanForClients}>Plan for clients</button>}
+        </div>
+        {(workout.tags?.length ?? 0) > 0 && (
+          <div className="workout-viewer__tags">{workout.tags!.map(t => <span key={t} className="tag-chip tag-chip--sm">{t}</span>)}</div>
+        )}
         {workout.notes && (
           <div style={{ padding: '0 20px 16px', color: 'var(--fg-dim)', fontSize: 14, lineHeight: 1.55 }}>
             {workout.notes}
@@ -708,15 +912,28 @@ function BlockRow({ block, exerciseName, onRemove, onChange }: {
 
 // ─── Workout Editor ───────────────────────────────────────────────────────────
 
-export function WorkoutEditor({ workout, onSave, onBack, onDiscard }: {
+export function WorkoutEditor({ workout, onSave, onBack, onDiscard, isNew = false, onDiscardNew, hint, tagSuggestions }: {
   workout: Workout;
   onSave: (w: Workout) => Promise<void>;
   onBack: () => void;
   onDiscard: () => void;
+  /**
+   * Made just now ("Build manually"). Leaving it with no exercises asks
+   * whether it was made by accident; onDiscardNew then throws it away.
+   */
+  isNew?: boolean;
+  onDiscardNew?: () => void;
+  /** A line under the name, e.g. whose copy is being edited. */
+  hint?: string;
+  /** Tags used on other workouts. Omit to hide tags (e.g. a trainer's planned copy). */
+  tagSuggestions?: string[];
 }) {
   const [name, setName] = useState(workout.name);
   const [notes, setNotes] = useState(workout.notes);
   const [groups, setGroups] = useState<WorkoutGroup[]>(workout.groups);
+  const [tags, setTags] = useState<string[]>(workout.tags ?? []);
+  const [askDiscard, setAskDiscard] = useState(false);
+  const showTags = tagSuggestions !== undefined;
   const [pickerForGroup, setPickerForGroup] = useState<number | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -729,22 +946,29 @@ export function WorkoutEditor({ workout, onSave, onBack, onDiscard }: {
     });
   }, []);
   // Track initial values to detect changes
-  const initialRef = useRef({ name: workout.name, notes: workout.notes, groups: JSON.stringify(workout.groups) });
+  const initialRef = useRef({ name: workout.name, notes: workout.notes, groups: JSON.stringify(workout.groups), tags: JSON.stringify(workout.tags ?? []) });
 
   // Mark dirty whenever state drifts from last-saved snapshot
   useEffect(() => {
     const changed =
       name !== initialRef.current.name ||
       notes !== initialRef.current.notes ||
-      JSON.stringify(groups) !== initialRef.current.groups;
+      JSON.stringify(groups) !== initialRef.current.groups ||
+      JSON.stringify(tags) !== initialRef.current.tags;
     setDirty(changed);
-  }, [name, notes, groups]);
+  }, [name, notes, groups, tags]);
+
+  /** Leaving: an empty new workout was most likely made by accident, so ask first. */
+  function leave(go: () => void) {
+    if (isNew && onDiscardNew && groups.every(g => g.blocks.length === 0)) setAskDiscard(true);
+    else go();
+  }
 
   async function save() {
     setSaving(true);
     try {
-      await onSave({ ...workout, name, notes, groups });
-      initialRef.current = { name, notes, groups: JSON.stringify(groups) };
+      await onSave({ ...workout, name, notes, groups, ...(showTags ? { tags } : {}) });
+      initialRef.current = { name, notes, groups: JSON.stringify(groups), tags: JSON.stringify(tags) };
       setDirty(false);
       showToast('Saved', 'ok');
     } catch (e) {
@@ -804,7 +1028,7 @@ export function WorkoutEditor({ workout, onSave, onBack, onDiscard }: {
     <div className="workout-editor">
       <Topbar
         title={name || 'Workout'}
-        onBack={onBack}
+        onBack={() => leave(onBack)}
         right={dirty ? (
           <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--accent)', letterSpacing: '0.1em' }}>
             UNSAVED
@@ -828,6 +1052,8 @@ export function WorkoutEditor({ workout, onSave, onBack, onDiscard }: {
             placeholder="Notes…"
             style={{ marginTop: 10, resize: 'none' }}
           />
+          {hint && <div className="editor-hint">{hint}</div>}
+          {showTags && <TagInput tags={tags} suggestions={tagSuggestions ?? []} onChange={setTags} />}
         </div>
 
         {groups.map((group, gi) => {
@@ -904,7 +1130,7 @@ export function WorkoutEditor({ workout, onSave, onBack, onDiscard }: {
       </div>
 
       <div className="workout-editor__footer">
-        <button className="btn btn-full" onClick={dirty ? onDiscard : onBack} disabled={saving}>
+        <button className="btn btn-full" onClick={() => leave(dirty ? onDiscard : onBack)} disabled={saving}>
           {dirty ? 'Discard' : 'Done'}
         </button>
         <button
@@ -924,6 +1150,18 @@ export function WorkoutEditor({ workout, onSave, onBack, onDiscard }: {
           if (pickerForGroup !== null) addBlockToGroup(pickerForGroup, ex);
         }}
       />
+      {askDiscard && (
+        <div className="confirm-overlay" onClick={() => setAskDiscard(false)}>
+          <div className="confirm-sheet" role="dialog" aria-label="Discard this workout?" onClick={e => e.stopPropagation()}>
+            <h3>Discard this workout?</h3>
+            <p>“{name || 'New Workout'}” has no exercises yet. It looks like it was created by accident.</p>
+            <div className="confirm-actions">
+              <button className="btn outline btn-full" onClick={() => setAskDiscard(false)}>Keep editing</button>
+              <button className="btn btn-full btn-danger" onClick={() => { setAskDiscard(false); onDiscardNew?.(); }}>Discard</button>
+            </div>
+          </div>
+        </div>
+      )}
       <ToastContainer toasts={toasts} onDismiss={dismiss} />
     </div>
   );

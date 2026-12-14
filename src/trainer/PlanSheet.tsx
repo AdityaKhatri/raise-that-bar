@@ -13,6 +13,8 @@ export interface PlanRequest {
   /** Preselected clients and days; empty = choose in the sheet. */
   clientUids: string[];
   dates: string[];
+  /** Preselected workout (one of the trainer's templates). */
+  workoutId?: string;
 }
 
 interface Props {
@@ -34,7 +36,7 @@ const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 export function PlanSheet({ request, clients, planModules, trainer, library, onClose, onNotice }: Props) {
   const [workouts, setWorkouts] = useState<Workout[] | null>(null);
   const [search, setSearch] = useState('');
-  const [workoutId, setWorkoutId] = useState<string | null>(null);
+  const [workoutId, setWorkoutId] = useState<string | null>(request.workoutId ?? null);
   const [dates, setDates] = useState<Set<string>>(new Set(request.dates));
   const eligible = clients.filter(c => effectiveModules(c, planModules).workout);
   const [chosen, setChosen] = useState<Set<string>>(

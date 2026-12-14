@@ -139,6 +139,7 @@
   }
   :root .plan-day-page__body,
   :root .workouts-search,
+  :root .workouts-tags,
   :root .exercises-search-row,
   :root .exercises-filters,
   :root .session-header,
@@ -225,6 +226,11 @@
   /* Toasts: no bottom nav to clear. */
   :root .toast-container { bottom: 24px; }
   :root .cl-notice { bottom: 24px; }
+  :root .workouts-notice { bottom: 24px; left: auto; right: 24px; min-width: 320px; }
+  :root .workouts-bulkbar {
+    padding-left: calc(20px + max(0px, (100% - var(--page-max, 100%)) / 2));
+    padding-right: calc(20px + max(0px, (100% - var(--page-max, 100%)) / 2));
+  }
   :root .app-toast {
     left: 50% !important;
     right: auto !important;

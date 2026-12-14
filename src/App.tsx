@@ -158,6 +158,9 @@ export function App() {
   const view: ViewId = isViewVisible(requestedView, modules) && (requestedView !== 'clients' || trainer)
     ? requestedView : 'today';
   const [moreOpen, setMoreOpen] = useState(false);
+  /** Trainers: a workout picked in the Workouts tab to plan for clients. */
+  const [planWorkoutId, setPlanWorkoutId] = useState<string | null>(null);
+  const clearPlanWorkout = useCallback(() => setPlanWorkoutId(null), []);
   const [importState, setImportState] = useState<{
     payload: SharePayload;
     preview: ImportPreview;
@@ -254,7 +257,11 @@ export function App() {
             <main style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
               {view === 'today'    && <TodayView />}
               {view === 'plan'     && <PlanView />}
-              {view === 'workouts' && <WorkoutsView />}
+              {view === 'workouts' && (
+                <WorkoutsView onPlanForClients={trainer?.profile && trainer.canWrite && trainer.profile.planModules?.workout
+                  ? id => { setPlanWorkoutId(id); setView('clients'); }
+                  : undefined} />
+              )}
               {view === 'library'  && <ExercisesView onOpenEditor={() => setView('editor')} />}
               {view === 'profile'  && <ProfileView />}
               {view === 'progress' && <ProgressView onBack={() => setView('today')} />}
@@ -262,7 +269,8 @@ export function App() {
               {view === 'editor'   && <ExerciseEditorView onBack={() => setView('library')} />}
               {view === 'clients'  && trainer?.profile && (
                 <Suspense fallback={null}>
-                  <ClientsView uid={trainer.uid} profile={trainer.profile} canWrite={trainer.canWrite} />
+                  <ClientsView uid={trainer.uid} profile={trainer.profile} canWrite={trainer.canWrite}
+                    planWorkoutId={planWorkoutId} onPlanWorkoutHandled={clearPlanWorkout} />
                 </Suspense>
               )}
             </main>

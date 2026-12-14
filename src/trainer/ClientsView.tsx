@@ -20,6 +20,9 @@ interface Props {
   uid: string;
   profile: AccessProfile;
   canWrite: boolean;
+  /** From the Workouts tab: open the planning sheet with this workout picked. */
+  planWorkoutId?: string | null;
+  onPlanWorkoutHandled?: () => void;
 }
 
 export interface Notice {
@@ -32,7 +35,7 @@ export interface Notice {
  * detail side by side on wide screens, one at a time on a phone. Lazy-loaded
  * from App, so only trainers download it (and the Firebase code it uses).
  */
-export default function ClientsView({ uid, profile, canWrite }: Props) {
+export default function ClientsView({ uid, profile, canWrite, planWorkoutId, onPlanWorkoutHandled }: Props) {
   const { clients, loaded, error } = useClients(uid);
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   /** Opened from the dashboard: the tab (and week) to show first. */
@@ -45,6 +48,10 @@ export default function ClientsView({ uid, profile, canWrite }: Props) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [library, setLibrary] = useState<Map<string, Exercise>>(new Map());
   const [editingAssigned, setEditingAssigned] = useState<{ clientUid: string; assigned: AssignedWorkout } | null>(null);
+
+  // Handed over from the Workouts tab ("Plan for clients"): open until the sheet closes.
+  const activePlan: PlanRequest | null = planRequest ?? (planWorkoutId ? { clientUids: [], dates: [], workoutId: planWorkoutId } : null);
+  const closePlan = () => { setPlanRequest(null); onPlanWorkoutHandled?.(); };
 
   useEffect(() => {
     getAllExercises().then(all => setLibrary(new Map(all.map(e => [e.id, e]))));
@@ -116,14 +123,14 @@ export default function ClientsView({ uid, profile, canWrite }: Props) {
         <TrainerInvites uid={uid} profile={profile} canWrite={canWrite} />
       </Modal>
 
-      {planRequest && (
+      {activePlan && (
         <PlanSheet
-          request={planRequest}
+          request={activePlan}
           clients={clients}
           planModules={plan}
           trainer={trainer}
           library={library}
-          onClose={() => setPlanRequest(null)}
+          onClose={closePlan}
           onNotice={setNotice}
         />
       )}
