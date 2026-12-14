@@ -8,7 +8,7 @@ import { uid as newId } from '../lib/ids';
 import { toProfile } from '../access/profile';
 import { inviteErrorMessage } from '../access/invites';
 import type { AccessProfile, Modules } from '../access/types';
-import type { AssignedWorkout, Exercise, Session, SessionComment, Workout } from '../types';
+import type { AssignedWorkout, Exercise, NutritionComment, Session, SessionComment, Workout } from '../types';
 
 // Trainer side of the Clients tab (spec §6a, Phases 6, 7a and 7b). Reads
 // clients' data straight from Firestore (rules: canRead lets the current
@@ -193,6 +193,21 @@ export function saveComment(clientUid: string, c: SessionComment): Promise<void>
 
 export function removeComment(clientUid: string, id: string): Promise<void> {
   return setDoc(doc(db(), 'users', clientUid, 'sessionComments', id), stamped({ deleted: true, updatedAt: Date.now() }));
+}
+
+// ─── Comments on days of eating (nutritionComments) ──────────────────────────
+
+export function newDayComment(date: string, text: string, author: { uid: string; name: string }): NutritionComment {
+  const now = Date.now();
+  return { id: newId('nc'), date, text, authorId: author.uid, authorName: author.name, createdAt: now, updatedAt: now };
+}
+
+export function saveDayComment(clientUid: string, c: NutritionComment): Promise<void> {
+  return setDoc(doc(db(), 'users', clientUid, 'nutritionComments', c.id), stamped(c));
+}
+
+export function removeDayComment(clientUid: string, id: string): Promise<void> {
+  return setDoc(doc(db(), 'users', clientUid, 'nutritionComments', id), stamped({ deleted: true, updatedAt: Date.now() }));
 }
 
 // ─── Managing clients (callables) ────────────────────────────────────────────

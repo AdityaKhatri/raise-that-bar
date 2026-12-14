@@ -527,7 +527,12 @@ button.wk-bars__col:hover .wk-bars__track { outline: 1px solid var(--line-2); }
 .cl-nut__days { display: flex; flex-direction: column; gap: 10px; }
 
 .cl-nday { border: 1px solid var(--line); border-radius: 4px; background: var(--surface); scroll-margin-top: 12px; }
-.cl-nday--empty { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; background: transparent; }
+.cl-nday--empty { padding: 10px 14px; background: transparent; }
+.cl-nday__emptyrow { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.cl-nday--empty .cl-comments--compact { padding-top: 6px; }
+.cl-nday__comments { padding: 8px 14px 12px; border-top: 1px solid var(--line); }
+.cl-comments--compact { margin-top: 0; max-width: none; }
+.cl-comments__open { align-self: flex-start; }
 .cl-nday__head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
 .cl-nday__title { font-weight: 600; font-size: 14px; color: var(--fg); }
 .cl-nday__totals { flex-basis: 100%; font-size: 13px; color: var(--fg-dim); }

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ProgressTabs } from '../views/Progress/ProgressView';
 import type { ProgressData } from '../views/Progress/ProgressView';
 import type { Modules } from '../access/types';
-import type { CalorieGoalLog, Exercise, ProfileRecord, SessionComment, Workout } from '../types';
+import type { AssignedWorkout, CalorieGoalLog, Exercise, NutritionComment, ProfileRecord, SessionComment, Workout } from '../types';
 import { bodyweightFromDocs, daysFromDocs, summariesFromDocs } from '../stats/derive';
 import type { StatsDoc } from '../stats/derive';
 import { clientName, useClientDocs } from './data';
@@ -59,6 +59,7 @@ export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, c
   const targets = useClientDocs<CalorieGoalLog>(client.uid, 'targets');
   const bodyProfile = useClientDocs<ProfileRecord>(client.uid, 'bodyProfile');
   const comments = useClientDocs<SessionComment>(client.uid, 'sessionComments');
+  const dayComments = useClientDocs<NutritionComment>(client.uid, 'nutritionComments');
 
   const summaries = useMemo(() => summariesFromDocs(stats.docs), [stats.docs]);
 
@@ -128,7 +129,15 @@ export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, c
           />
         )}
         {tab === 'nutrition' && (
-          <ClientNutrition clientUid={client.uid} targets={targets.docs} initialWeek={focus?.week} />
+          <ClientNutrition
+            clientUid={client.uid}
+            targets={targets.docs}
+            comments={dayComments.docs}
+            trainer={trainer}
+            canComment={canWrite && modules.nutrition}
+            onNotice={onNotice}
+            initialWeek={focus?.week}
+          />
         )}
         {tab === 'progress' && (
           <div className="cl-progress">

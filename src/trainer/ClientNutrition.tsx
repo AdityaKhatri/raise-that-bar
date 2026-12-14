@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { today } from '../lib/date';
-import type { CalorieGoalLog, NutritionLog } from '../types';
-import { useClientDocsBetween } from './data';
+import type { CalorieGoalLog, NutritionComment, NutritionLog } from '../types';
+import { newDayComment, removeDayComment, saveDayComment, useClientDocsBetween } from './data';
+import { CommentThread } from './CommentThread';
+import type { Notice } from './ClientsView';
 import { addDays, adherenceOf, nutritionDays, weekDates, weekLabel, weekStart } from './model';
 import type { DayStatus, NutritionDay } from './model';
 import { NutritionBars, WeekNav } from './WeekCharts';
@@ -24,9 +26,18 @@ const STATUS_BADGE: Record<DayStatus, { text: string; tone: string } | null> = {
  * meal as they entered it, with each day's totals against the target in force.
  * Reads only the week shown; read-only for the trainer.
  */
-export function ClientNutrition({ clientUid, targets, initialWeek }: {
+interface CommentProps {
   clientUid: string;
+  trainer: { uid: string; name: string };
+  /** Rules: an active trainer, and the client's Nutrition module on. */
+  canComment: boolean;
+  onNotice: (n: Notice) => void;
+}
+
+export function ClientNutrition({ clientUid, targets, comments, trainer, canComment, onNotice, initialWeek }: CommentProps & {
   targets: CalorieGoalLog[];
+  /** The trainer's comments on the client's days (all of them; few). */
+  comments: NutritionComment[];
   initialWeek?: string;
 }) {
   const todayStr = today();
@@ -71,7 +82,18 @@ export function ClientNutrition({ clientUid, targets, initialWeek }: {
           {meals === 0 && <div className="cl-hint">No meals logged this week.</div>}
 
           <div className="cl-nut__days">
-            {shown.map(d => <Day key={d.date} day={d} isToday={d.date === todayStr} />)}
+            {shown.map(d => (
+              <Day
+                key={d.date}
+                day={d}
+                isToday={d.date === todayStr}
+                comments={comments.filter(c => c.date === d.date)}
+                clientUid={clientUid}
+                trainer={trainer}
+                canComment={canComment}
+                onNotice={onNotice}
+              />
+            ))}
           </div>
         </>
       )}
@@ -88,7 +110,26 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Day({ day, isToday }: { day: NutritionDay; isToday: boolean }) {
+function DayComments({ date, comments, clientUid, trainer, canComment, onNotice }: CommentProps & { date: string; comments: NutritionComment[] }) {
+  return (
+    <CommentThread
+      comments={comments}
+      trainerUid={trainer.uid}
+      canComment={canComment}
+      compact
+      title="Your comments"
+      addLabel="Comment on this day"
+      emptyText=""
+      placeholder="A note for your client on this day's food…"
+      onAdd={text => saveDayComment(clientUid, newDayComment(date, text, trainer))}
+      onSave={(c, text) => saveDayComment(clientUid, { ...c, text, updatedAt: Date.now() })}
+      onRemove={c => removeDayComment(clientUid, c.id)}
+      onNotice={onNotice}
+    />
+  );
+}
+
+function Day({ day, isToday, comments, ...commentProps }: CommentProps & { day: NutritionDay; isToday: boolean; comments: NutritionComment[] }) {
   const title = new Date(`${day.date}T00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' });
   // Under target is not a verdict yet while the day is still going.
   const badge = isToday && day.status === 'partial' ? { text: 'So far today', tone: 'note' } : STATUS_BADGE[day.status];
@@ -96,8 +137,11 @@ function Day({ day, isToday }: { day: NutritionDay; isToday: boolean }) {
   if (day.meals.length === 0) {
     return (
       <div className="cl-nday cl-nday--empty" id={`cl-nday-${day.date}`}>
-        <span className="cl-nday__title">{title}</span>
-        <span className="cl-row__meta">Nothing logged</span>
+        <div className="cl-nday__emptyrow">
+          <span className="cl-nday__title">{title}</span>
+          <span className="cl-row__meta">Nothing logged</span>
+        </div>
+        <DayComments date={day.date} comments={comments} {...commentProps} />
       </div>
     );
   }
@@ -117,6 +161,9 @@ function Day({ day, isToday }: { day: NutritionDay; isToday: boolean }) {
       <ul className="cl-meals">
         {day.meals.map(m => <Meal key={m.id} meal={m} />)}
       </ul>
+      <div className="cl-nday__comments">
+        <DayComments date={day.date} comments={comments} {...commentProps} />
+      </div>
     </section>
   );
 }
