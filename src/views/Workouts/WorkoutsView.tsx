@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getAllWorkouts, putWorkout, deleteWorkout } from '../../db/workouts';
+import { useDataChanged } from '../../hooks/useDataChanged';
 import { getAllExercises } from '../../db/exercises';
 import { useTrainingSummaries } from '../../hooks/useStats';
 import { workoutUsage } from '../../stats/derive';
@@ -123,6 +124,8 @@ export function WorkoutsView({ onPlanForClients }: {
       setLoading(false);
     });
   }, []);
+  // Workouts made, changed or deleted on another device.
+  useDataChanged(['workouts'], () => { getAllWorkouts().then(setAllWorkouts); });
 
   // Not saved until the first Save: backing out of an empty one leaves nothing behind.
   function createWorkout() {
