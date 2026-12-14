@@ -4,7 +4,8 @@ import { usePlanDay } from '../../hooks/usePlanDay';
 import { useAssignedForDate } from '../../hooks/useAssignedWorkouts';
 import { LogoMark } from '../../components/Logo/Logo';
 import { deleteSession, putSession } from '../../db/sessions';
-import { getWorkout, getAllWorkouts, putWorkout } from '../../db/workouts';
+import { deleteWorkout, getWorkout, getAllWorkouts, putWorkout } from '../../db/workouts';
+import { blankWorkout } from '../Workouts/workoutTools';
 import { WorkoutEditor } from '../Workouts/WorkoutsView';
 import { AIImportSheet } from '../../components/AIImportSheet/AIImportSheet';
 import { getSessionsByDate } from '../../db/sessions';
@@ -2074,6 +2075,7 @@ function WorkoutPickerModal({ open, onClose, onPick }: {
   const [createChoiceOpen, setCreateChoiceOpen] = useState(false);
   const [aiImporting, setAiImporting] = useState(false);
   const [editingWorkout, setEditingWorkout] = useState<Workout | null>(null);
+  const [editingNew, setEditingNew] = useState(false);
 
   useEffect(() => {
     if (open) getAllWorkouts().then(all => setWorkouts(all.filter(w => !w.archived)));
@@ -2083,30 +2085,28 @@ function WorkoutPickerModal({ open, onClose, onPick }: {
     .filter(w => !search || w.name.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => b.updatedAt - a.updatedAt);
 
-  async function createNewWorkout() {
-    const w: Workout = {
-      id: uid('w'),
-      name: 'New Workout',
-      notes: '',
-      groups: [{
-        id: uid('g'),
-        name: 'Main',
-        groupType: 'main',
-        blocks: [],
-      }],
-      archived: false,
-      updatedAt: Date.now(),
-    };
-    await putWorkout(w);
-    setWorkouts(prev => [...prev, w]);
+  function createNewWorkout() {
+    // Not saved until the first Save (see discardNewWorkout).
+    const w = blankWorkout(uid, Date.now());
+    setEditingNew(true);
     setEditingWorkout(w);
   }
 
   async function saveEditingWorkout(w: Workout) {
     const updated = { ...w, updatedAt: Date.now() };
     await putWorkout(updated);
-    setWorkouts(prev => prev.map(x => x.id === updated.id ? updated : x));
+    setWorkouts(prev => prev.some(x => x.id === updated.id) ? prev.map(x => x.id === updated.id ? updated : x) : [...prev, updated]);
     setEditingWorkout(updated);
+  }
+
+  // A workout made with "Build manually" left without exercises: thrown away (deleted if it was saved).
+  async function discardNewWorkout() {
+    if (editingWorkout && workouts.some(x => x.id === editingWorkout.id)) {
+      await deleteWorkout(editingWorkout.id);
+      setWorkouts(prev => prev.filter(x => x.id !== editingWorkout.id));
+    }
+    setEditingWorkout(null);
+    setEditingNew(false);
   }
 
   if (editingWorkout) {
@@ -2114,8 +2114,10 @@ function WorkoutPickerModal({ open, onClose, onPick }: {
       <WorkoutEditor
         workout={editingWorkout}
         onSave={saveEditingWorkout}
-        onBack={() => setEditingWorkout(null)}
-        onDiscard={() => setEditingWorkout(null)}
+        onBack={() => { setEditingWorkout(null); setEditingNew(false); }}
+        onDiscard={() => { setEditingWorkout(null); setEditingNew(false); }}
+        isNew={editingNew}
+        onDiscardNew={discardNewWorkout}
       />
     );
   }
