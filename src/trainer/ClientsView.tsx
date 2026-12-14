@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { Modal } from '../components/Modal/Modal';
 import { getAllExercises } from '../db/exercises';
 import type { AccessProfile, Modules } from '../access/types';
-import type { Exercise } from '../types';
-import { useClients } from './data';
+import type { AssignedWorkout, Exercise } from '../types';
+import { clientName, useClients } from './data';
+import { AssignedEditor } from './AssignedEditor';
 import { ClientList } from './ClientList';
 import { ClientDetail } from './ClientDetail';
 import type { ClientFocus } from './ClientDetail';
@@ -43,6 +44,7 @@ export default function ClientsView({ uid, profile, canWrite }: Props) {
   const [copyRequest, setCopyRequest] = useState<CopyWeekRequest | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [library, setLibrary] = useState<Map<string, Exercise>>(new Map());
+  const [editingAssigned, setEditingAssigned] = useState<{ clientUid: string; assigned: AssignedWorkout } | null>(null);
 
   useEffect(() => {
     getAllExercises().then(all => setLibrary(new Map(all.map(e => [e.id, e]))));
@@ -89,6 +91,7 @@ export default function ClientsView({ uid, profile, canWrite }: Props) {
             library={library}
             onBack={() => { setSelectedUid(null); setFocus(undefined); }}
             onPlan={dates => setPlanRequest({ clientUids: [client.uid], dates })}
+            onEditAssigned={a => setEditingAssigned({ clientUid: client.uid, assigned: a })}
             onCopyWeek={start => setCopyRequest({ sourceUid: client.uid, weekStart: start })}
             onNotice={setNotice}
           />
@@ -121,6 +124,18 @@ export default function ClientsView({ uid, profile, canWrite }: Props) {
           trainer={trainer}
           library={library}
           onClose={() => setPlanRequest(null)}
+          onNotice={setNotice}
+        />
+      )}
+
+      {editingAssigned && (
+        <AssignedEditor
+          key={editingAssigned.assigned.id}
+          clientUid={editingAssigned.clientUid}
+          clientName={clientName(clients.find(c => c.uid === editingAssigned.clientUid) ?? { displayName: '', email: '' })}
+          assigned={editingAssigned.assigned}
+          library={library}
+          onClose={() => setEditingAssigned(null)}
           onNotice={setNotice}
         />
       )}

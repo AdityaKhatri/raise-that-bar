@@ -560,3 +560,19 @@ button.wk-bars__col:hover .wk-bars__track { outline: 1px solid var(--line-2); }
 .cl-meal__nums { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; white-space: nowrap; }
 .cl-meal__kcal { font-family: var(--mono); color: var(--fg); }
 .cl-meal__macros { display: flex; gap: 8px; font-family: var(--mono); font-size: 11px; color: var(--fg-dim); }
+
+/* ── Planned workout detail and editor (PlanDetails.tsx, AssignedEditor.tsx) ── */
+
+.cl-item__chevron { color: var(--fg-mute); font-size: 18px; line-height: 1; padding-left: 4px; }
+.cl-planned__actions { margin: 12px 0 4px; }
+.cl-planned__target { font-family: var(--mono); font-size: 12px; color: var(--fg-dim); margin-top: 2px; }
+.cl-editor-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 450;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  padding-top: var(--safe-top);
+}
+.cl-editor-layer > .workout-editor { flex: 1; min-height: 0; }

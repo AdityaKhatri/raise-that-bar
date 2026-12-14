@@ -33,11 +33,12 @@ interface Props {
   library: Map<string, Exercise>;
   onBack: () => void;
   onPlan: (dates: string[]) => void;
+  onEditAssigned: (a: AssignedWorkout) => void;
   onCopyWeek: (weekStart: string) => void;
   onNotice: (n: Notice) => void;
 }
 
-export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, canWrite, focus, library, onBack, onPlan, onCopyWeek, onNotice }: Props) {
+export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, canWrite, focus, library, onBack, onPlan, onEditAssigned, onCopyWeek, onNotice }: Props) {
   const modules = effectiveModules(client, planModules);
   const tabs: { id: Tab; label: string }[] = [
     ...(modules.workout ? [{ id: 'plan' as const, label: 'Plan' }, { id: 'workouts' as const, label: 'Workouts' }] : []),
@@ -114,7 +115,11 @@ export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, c
             ownWorkouts={workouts.docs}
             summaries={summaries}
             canPlan={canWrite}
+            comments={comments.docs}
+            trainer={trainer}
+            canComment={canWrite && modules.workout}
             onPlan={onPlan}
+            onEditAssigned={onEditAssigned}
             onCopyWeek={onCopyWeek}
             onNotice={onNotice}
           />

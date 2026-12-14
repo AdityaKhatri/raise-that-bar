@@ -86,6 +86,22 @@ export function useClientDocsBetween<T>(clientUid: string, coll: string, from: s
   return { docs: current?.docs ?? [], loaded: !!current, error: current?.error ?? null };
 }
 
+/** One of a client's docs, live; null while loading, or when missing or tombstoned. */
+export function useClientDoc<T>(clientUid: string, coll: string, id: string): { doc: T | null; loaded: boolean } {
+  const key = `${clientUid}/${coll}/${id}`;
+  const [state, setState] = useState<{ key: string; doc: T | null } | null>(null);
+  useEffect(() => onSnapshot(
+    doc(db(), 'users', clientUid, coll, id),
+    snap => {
+      const d = snap.data() as Rec | undefined;
+      setState({ key, doc: d && d.deleted !== true ? d as T : null });
+    },
+    () => setState({ key, doc: null }),
+  ), [clientUid, coll, id, key]);
+  const current = state?.key === key ? state : null;
+  return { doc: current?.doc ?? null, loaded: !!current };
+}
+
 /**
  * A client's most recent finished sessions, newest first: the last `count`
  * sessions by date (unfinished ones are dropped, so a few less may come back).
@@ -174,6 +190,36 @@ export async function writeAssigned(clientUids: string[], docsFor: (clientUid: s
 
 export function moveAssigned(clientUid: string, a: AssignedWorkout, date: string): Promise<void> {
   return setDoc(doc(db(), 'users', clientUid, 'assignedWorkouts', a.id), stamped({ ...a, date, updatedAt: Date.now() }));
+}
+
+/**
+ * A planned workout with its content replaced by the edited workout: same id,
+ * day, note and template reference. Blocks carry exercise names (from the
+ * trainer's library, else the name the block had) and the custom exercises
+ * used are snapshotted, as when planning.
+ */
+export function editedAssigned(a: AssignedWorkout, w: Pick<Workout, 'name' | 'notes' | 'groups'>, library: Map<string, Exercise>, now: number): AssignedWorkout {
+  const before = new Map(a.workout.groups.flatMap(g => g.blocks).map(b => [b.exerciseId, b.exerciseName]));
+  const custom = new Map<string, Exercise>(a.exercises.map(e => [e.id, e]));
+  const groups = w.groups.map(g => ({
+    ...g,
+    blocks: g.blocks.map(b => {
+      const ex = library.get(b.exerciseId);
+      if (ex?.source === 'custom') custom.set(ex.id, ex);
+      return { ...b, exerciseName: ex?.name ?? before.get(b.exerciseId) ?? b.exerciseId };
+    }),
+  }));
+  const used = new Set(groups.flatMap(g => g.blocks.map(b => b.exerciseId)));
+  return {
+    ...a,
+    workout: { name: w.name.trim() || a.workout.name, notes: w.notes ?? '', groups },
+    exercises: [...custom.values()].filter(e => used.has(e.id)),
+    updatedAt: now,
+  };
+}
+
+export function saveAssigned(clientUid: string, a: AssignedWorkout): Promise<void> {
+  return setDoc(doc(db(), 'users', clientUid, 'assignedWorkouts', a.id), stamped(a));
 }
 
 export function removeAssigned(clientUid: string, id: string): Promise<void> {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  accessSummary, addDays, adherence, copyWeek, effectiveModules, formatSet, monthCells, nutritionDays, sessionVolume, shiftMonth,
+  accessSummary, addDays, adherence, copyWeek, effectiveModules, formatSet, formatTarget, monthCells, nutritionDays, sessionVolume, shiftMonth,
   sortMeals, targetOn, weekDates, weekStart, workoutDays,
 } from './model';
 import type { AssignedWorkout, CalorieGoalLog, NutritionLog, Session } from '../types';
@@ -159,5 +159,20 @@ describe('workoutDays', () => {
       ['11', 'planned', 0, 1, 0, 0],  // today: not missed yet
       ['12', 'planned', 0, 1, 0, 0],
     ]);
+  });
+});
+
+describe('formatTarget', () => {
+  const b = (o: Partial<Parameters<typeof formatTarget>[0]>) => ({
+    targetSets: null, targetReps: null, targetWeight: null, targetTime: null, targetDistance: null, restSec: null, ...o,
+  });
+  it('reads like a coach writes it', () => {
+    expect(formatTarget(b({ targetSets: 4, targetReps: '6-8', targetWeight: 60, restSec: 90 }))).toBe('4 × 6-8 reps · 60 kg · rest 90 s');
+    expect(formatTarget(b({ targetSets: 3, targetReps: 'AMRAP' }))).toBe('3 × AMRAP');
+    expect(formatTarget(b({ targetSets: 3, targetTime: 45 }))).toBe('3 × 45 s');
+    expect(formatTarget(b({ targetTime: 300 }))).toBe('300 s');
+    expect(formatTarget(b({ targetSets: 1 }))).toBe('1 set');
+    expect(formatTarget(b({ targetDistance: 2500 }))).toBe('2.5 km');
+    expect(formatTarget(b({}))).toBe('No targets');
   });
 });

@@ -4,7 +4,7 @@ import { addDays, getDaysInMonth, getFirstDayOfMonth } from '../lib/date';
 import type { AccessProfile, Modules } from '../access/types';
 import { GRACE_MS } from '../access/computeAccess';
 import { kcalStatus } from '../lib/calories';
-import type { AssignedWorkout, CalorieGoalLog, NutritionLog, Session } from '../types';
+import type { AssignedWorkout, CalorieGoalLog, NutritionLog, Session, WorkoutBlock } from '../types';
 
 const DAY = 24 * 60 * 60 * 1000;
 export const EXPIRY_WARNING_DAYS = 14;
@@ -88,6 +88,20 @@ export function formatSet(st: Session['groups'][number]['blocks'][number]['sets'
   if (st.distance != null) parts.push(st.distance >= 1000 ? `${(st.distance / 1000).toFixed(1)} km` : `${st.distance} m`);
   if (st.rpe != null) parts.push(`RPE ${st.rpe}`);
   return parts.join(' · ') || '—';
+}
+
+/** A planned block's targets as one short line: "4 × 6-8 · 60 kg · rest 90 s". */
+export function formatTarget(b: Pick<WorkoutBlock, 'targetSets' | 'targetReps' | 'targetWeight' | 'targetTime' | 'targetDistance' | 'restSec'>): string {
+  const parts: string[] = [];
+  const sets = b.targetSets ? `${b.targetSets} ×` : '';
+  if (b.targetReps) parts.push(`${sets} ${b.targetReps}${/^\d/.test(b.targetReps) ? ' reps' : ''}`.trim());
+  else if (b.targetTime) parts.push(`${sets} ${b.targetTime} s`.trim());
+  else if (b.targetSets) parts.push(`${b.targetSets} set${b.targetSets === 1 ? '' : 's'}`);
+  if (b.targetReps && b.targetTime) parts.push(`${b.targetTime} s`);
+  if (b.targetWeight != null) parts.push(`${b.targetWeight} kg`);
+  if (b.targetDistance != null) parts.push(b.targetDistance >= 1000 ? `${(b.targetDistance / 1000).toFixed(1)} km` : `${b.targetDistance} m`);
+  if (b.restSec) parts.push(`rest ${b.restSec} s`);
+  return parts.join(' · ') || 'No targets';
 }
 
 export function formatDay(ms: number): string {
