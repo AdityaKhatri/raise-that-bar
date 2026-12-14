@@ -23,6 +23,7 @@ export interface SampleOptions {
 
 export const SUBCOLLECTIONS = [
   'sessions', 'workouts', 'plan', 'exercises', 'bodyweight', 'bodyProfile', 'foodLogs', 'targets', 'assignedWorkouts', 'sessionComments',
+  'nutritionComments',
 ];
 
 /** A trainee profile linked to the trainer, as acceptInvite writes it (functions/src/invites.ts). */
@@ -125,6 +126,22 @@ const MEALS = [
     ['Paneer with roti', 610, 28, 55, 'paneer curry with 2 roti'],
   ] },
 ] as const;
+
+/** A trainer's own workout templates, tagged, to plan from and to try the Workouts tab with. */
+export function trainerTemplateDocs(now = Date.now()): ClientDoc[] {
+  const tags: Record<string, string[]> = { w_sample_upper: ['upper', 'strength'], w_sample_lower: ['lower', 'strength'] };
+  return TEMPLATES.map(t => ({
+    coll: 'workouts',
+    id: t.id,
+    data: {
+      id: t.id, name: t.name, notes: '', archived: false, tags: tags[t.id] ?? [], updatedAt: now,
+      groups: [{ id: 'g1', name: 'Main', groupType: 'main', blocks: t.blocks.map(b => ({
+        id: b.id, exerciseId: b.exerciseId, targetSets: b.sets, targetReps: b.reps === null ? null : String(b.reps),
+        targetWeight: null, targetTime: b.time, targetDistance: null, restSec: 90, notes: '',
+      })) }],
+    },
+  }));
+}
 
 export function sampleClientDocs(o: SampleOptions): ClientDoc[] {
   const now = Date.now();
@@ -273,6 +290,15 @@ export function sampleClientDocs(o: SampleOptions): ClientDoc[] {
           ...(ai ? { aiDescription: typed } : {}),
           estimateState: ai ? 'ai-triggered' : 'user-updated', createdAt: at.toISOString(), updatedAt: at.getTime(),
         });
+      });
+    }
+    if (o.trainer) {
+      // The trainer's comment on a day of eating, shown to the client on Today.
+      const date = iso(dayAt(-2));
+      const at = dayAt(-1, 9, 30).getTime();
+      put('nutritionComments', `nc_sample_${date}`, {
+        id: `nc_sample_${date}`, date, text: 'Good protein spread today. Try adding some vegetables at dinner.',
+        authorId: o.trainer.uid, authorName: o.trainer.name, createdAt: at, updatedAt: at,
       });
     }
   }

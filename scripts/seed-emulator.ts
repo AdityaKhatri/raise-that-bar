@@ -14,7 +14,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import type { DocumentData } from 'firebase-admin/firestore';
-import { countDocs, sampleClientDocs, traineeProfile, writeClient } from './sample-client.ts';
+import { countDocs, sampleClientDocs, trainerTemplateDocs, traineeProfile, writeClient } from './sample-client.ts';
 import type { Modules } from './sample-client.ts';
 
 // firebase-admin reads these when the app is initialized below.
@@ -83,6 +83,10 @@ await db.doc(`users/${TRAINER.uid}/bodyProfile/profile`).set({
   id: 'profile', name: TRAINER.name, dateOfBirth: null, heightCm: null, sex: null,
   activityLevel: null, unit: 'kg', goalWeight: null, updatedAt: Date.now(), syncedAt: FieldValue.serverTimestamp(),
 });
+// Subina's own templates (tagged), to plan from and to try the Workouts tab with.
+for (const d of trainerTemplateDocs()) {
+  await db.doc(`users/${TRAINER.uid}/${d.coll}/${d.id}`).set({ ...d.data, syncedAt: FieldValue.serverTimestamp() });
+}
 
 for (const c of CLIENTS) {
   const docs = sampleClientDocs({ uid: c.uid, name: c.name, modules: c.modules, sex: c.sex, bodyweight: c.bodyweight, strength: c.strength,
