@@ -2,7 +2,7 @@ import { checkWrite, emitChange, hasWriteHooks } from './changes';
 
 // Keep legacy name to preserve existing user data across the rename
 export const DB_NAME = 'iron-log';
-export const DB_VERSION = 6;
+export const DB_VERSION = 7;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -54,6 +54,11 @@ function createStores(db: IDBDatabase): void {
   // v6: per-user stats the server keeps (account mode, pulled only)
   if (!db.objectStoreNames.contains('stats')) {
     db.createObjectStore('stats', { keyPath: 'id' });
+  }
+  // v7: the trainer's comments on days of eating (account mode, pulled only)
+  if (!db.objectStoreNames.contains('nutritionComments')) {
+    const ncStore = db.createObjectStore('nutritionComments', { keyPath: 'id' });
+    ncStore.createIndex('date', 'date');
   }
 }
 

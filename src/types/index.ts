@@ -56,6 +56,8 @@ export interface Workout {
   notes: string;
   groups: WorkoutGroup[];
   archived: boolean;
+  /** Free-form labels ("push", "week 1"), lower-cased, ≤ 10, each ≤ 40 chars. */
+  tags?: string[];
   updatedAt: number;
 }
 
@@ -87,6 +89,17 @@ export interface AssignedWorkout {
 export interface SessionComment {
   id: string;                  // 'sc_<random>'
   sessionId: string;
+  text: string;
+  authorId: string;            // trainer uid
+  authorName: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** A trainer's comment on one day of this user's eating (nutritionComments). Written only by the trainer. */
+export interface NutritionComment {
+  id: string;                  // 'nc_<random>'
+  date: string;                // "YYYY-MM-DD"
   text: string;
   authorId: string;            // trainer uid
   authorName: string;
