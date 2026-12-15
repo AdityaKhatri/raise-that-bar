@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-11
 - Deciders: Aditya
+- Amended by: [ADR 0004](0004-admin-changes-trainer-role.md) (clients of a trainer who becomes a personal user get a 7-day trial)
 - Supersedes: in [ADR 0001](0001-firebase-multi-tenant-subscriptions.md), "Access rules (summary)": the trainee row (no grace), and the pending state for self-signups
 
 ## Context and Problem Statement
