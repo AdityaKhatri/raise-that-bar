@@ -65,6 +65,8 @@ Meal estimation is **always batched**: `estimateMeals([{ id, description }])` se
 
 Today shows a pending banner (count across all dates). Each tap sends up to `MAX_MEALS_PER_REQUEST` (50) pending meals in one request — never-tried meals first, then oldest — and the button reads "Estimate 50 of 153" when there are more; the user taps again for the next batch (no automatic looping). Progress excludes days with pending meals from averages and energy balance. `nutritionLog` records carry `updatedAt` so sync merges correctly.
 
+**Daily limit.** At most `DAILY_AI_ESTIMATES` (30) meals a day get an AI estimate (`src/lib/aiQuota.ts`: counted per meal sent, per local day, per device in IndexedDB `meta.aiEstimateUsage`; a failed request is not counted). `estimateMeals` applies it: it sends only what is left and returns the rest as `{ ok: false, limited: true, error: AI_LIMIT_MESSAGE }` without a request. Limited meals stay pending with no `estimateError`. Once the limit is reached, the add-meal sheet turns "Calculate from AI" off, and both it and the pending banner (button "Tomorrow") show "That's too many estimates in a day. Don't worry, you'll be able to do this in bulk tomorrow." with a link to the meal help.
+
 Proxy contract: `POST <PROXY_URL>` with `{ "prompt": string }` → raw Gemini API JSON. The client builds the prompt and parses the response. On failure, `estimateMeals` returns per-meal `{ ok: false, error }` (never throws) — show the error / "AI unavailable — try again or enter manually", never an auth prompt.
 
 ### Accounts & subscriptions (Firebase)
@@ -334,6 +336,11 @@ function extractYouTubeId(url) {
 - Weekly consistency bar chart (last 12 weeks).
 - Bodyweight trend chart.
 - PRs list across all exercises.
+
+### Help
+- `src/help/`: help topics in a sheet from the bottom (centred dialog on wide screens), dismissed by the backdrop, Escape or ×. Open one with `<HelpButton topic label />` (ⓘ icon) or `<HelpLink topic>text</HelpLink>`; the sheet and its content load lazily.
+- Topics are Markdown files in `src/help/topics/` registered in `topics/index.ts` with their images and videos imported as assets (bundled, so the service worker caches them). `src/help/markdown.ts` is a small parser (no dependency) rendered as React elements, never HTML: headings, paragraphs, lists, quotes, `**bold**`, `*italic*`, `` `code` ``, links (`help:<topic>` opens another topic), `:::do` / `:::dont` / `:::tip` boxes, and media on a line of its own: `![alt](file "caption")` for an image, a video file (.mp4/.webm/.mov) or a YouTube link (youtube-nocookie embed). Only http(s), same-site, `mailto:` and `help:` URLs are kept.
+- Topic `meals` ("How to add a meal": dos and don'ts, example screenshots): ⓘ in the add-meal sheet, after a "too vague" error, and in the daily-limit note.
 
 ### Exercises
 - Searchable, filterable by category/muscle/equipment.

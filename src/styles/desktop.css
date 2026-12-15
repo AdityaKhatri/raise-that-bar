@@ -206,6 +206,7 @@
 
   :root .bottom-sheet-backdrop { justify-content: center; align-items: center; }
   :root .bottom-sheet { width: 440px; border-radius: 10px; padding-bottom: 8px; }
+  :root .bottom-sheet.help-sheet { width: 600px; max-height: 84vh; }
 
   :root .confirm-overlay { align-items: center; justify-content: center; }
   :root .confirm-sheet { max-width: 440px; }

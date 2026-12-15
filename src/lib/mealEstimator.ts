@@ -2,6 +2,10 @@
 // Meals go out as ONE array in ONE request (up to MAX_MEALS_PER_REQUEST), so each
 // "Estimate" tap costs a single call against the proxy's rate limit.
 
+import { aiEstimatesLeft, DAILY_AI_ESTIMATES, recordAiEstimates } from './aiQuota';
+
+export { DAILY_AI_ESTIMATES };
+
 const GEMINI_PROXY_URL = import.meta.env.VITE_GEMINI_PROXY_URL as string;
 
 /** Most meals sent in one request. Callers slice; users tap again for the next batch. */
@@ -47,7 +51,10 @@ export interface MealEstimateInput {
 
 export type MealEstimateResult =
   | { id: string; ok: true; title: string; kcal: number; protein: number | null; carbs: number | null }
-  | { id: string; ok: false; error: string };
+  | { id: string; ok: false; error: string; /** Not sent: the day's AI estimates are used up. */ limited?: true };
+
+/** Shown when the day's estimates are used up; the meal stays pending for a bulk estimate tomorrow. */
+export const AI_LIMIT_MESSAGE = "That's too many estimates in a day. Don't worry, you'll be able to do this in bulk tomorrow.";
 
 const BATCH_PROMPT = (meals: MealEstimateInput[]) =>
   `You are a nutrition estimator. You will receive a JSON array of meals a person ate, each with an "id" and a "description".
@@ -94,14 +101,24 @@ async function requestEstimates(meals: MealEstimateInput[]): Promise<MealEstimat
 
 /**
  * Estimate many meals in a single request. Never throws — each meal gets its own result.
- * If the request fails (offline, proxy down, rate-limited), every meal gets that error and stays pending.
+ * At most the day's remaining AI estimates (DAILY_AI_ESTIMATES) are sent, in the order
+ * given; the rest come back `limited` without a request. If the request fails (offline,
+ * proxy down, rate-limited), every sent meal gets that error and stays pending, and
+ * nothing is counted.
  */
 export async function estimateMeals(meals: MealEstimateInput[]): Promise<MealEstimateResult[]> {
   if (meals.length === 0) return [];
+  const left = await aiEstimatesLeft().catch(() => DAILY_AI_ESTIMATES);
+  const send = meals.slice(0, left);
+  const over: MealEstimateResult[] = meals.slice(send.length)
+    .map(m => ({ id: m.id, ok: false as const, error: AI_LIMIT_MESSAGE, limited: true as const }));
+  if (send.length === 0) return over;
   try {
-    return await requestEstimates(meals);
+    const results = await requestEstimates(send);
+    await recordAiEstimates(send.length).catch(() => {});
+    return [...results, ...over];
   } catch (e) {
     const error = e instanceof Error ? e.message : 'AI unavailable — try again or enter manually.';
-    return meals.map(m => ({ id: m.id, ok: false as const, error }));
+    return [...send.map(m => ({ id: m.id, ok: false as const, error })), ...over];
   }
 }

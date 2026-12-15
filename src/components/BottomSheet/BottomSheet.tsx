@@ -5,10 +5,12 @@ interface BottomSheetProps {
   open: boolean;
   onClose: () => void;
   title?: string;
+  /** Extra class on the sheet, e.g. for a taller, scrolling sheet. */
+  className?: string;
   children: React.ReactNode;
 }
 
-export function BottomSheet({ open, onClose, title, children }: BottomSheetProps) {
+export function BottomSheet({ open, onClose, title, className, children }: BottomSheetProps) {
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -22,7 +24,7 @@ export function BottomSheet({ open, onClose, title, children }: BottomSheetProps
 
   return (
     <div className="bottom-sheet-backdrop" onClick={onClose}>
-      <div className="bottom-sheet" onClick={e => e.stopPropagation()}>
+      <div className={`bottom-sheet${className ? ` ${className}` : ''}`} role="dialog" aria-modal="true" aria-label={title} onClick={e => e.stopPropagation()}>
         <div className="bottom-sheet__header">
           {title && <span className="bottom-sheet__title">{title}</span>}
           <button className="sheet-close-btn" style={{ position: 'static' }} onClick={onClose} aria-label="Close">
