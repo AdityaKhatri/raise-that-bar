@@ -803,6 +803,7 @@ function NutritionSection({ logs, comments, goal, proteinGoalG, pendingTotal, ai
     <div className="nutrition-section">
       <div className="nutrition-header">
         <span className="plan-section-label" style={{ marginBottom: 0 }}>Nutrition</span>
+        <HelpButton topic="meals" label="How to add a meal" />
         <button className="btn outline btn-sm" onClick={onAdd} style={{ marginLeft: 'auto' }}>
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
             <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />

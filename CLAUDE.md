@@ -340,7 +340,7 @@ function extractYouTubeId(url) {
 ### Help
 - `src/help/`: help topics in a sheet from the bottom (centred dialog on wide screens), dismissed by the backdrop, Escape or ×. Open one with `<HelpButton topic label />` (ⓘ icon) or `<HelpLink topic>text</HelpLink>`; the sheet and its content load lazily.
 - Topics are Markdown files in `src/help/topics/` registered in `topics/index.ts` with their images and videos imported as assets (bundled, so the service worker caches them). `src/help/markdown.ts` is a small parser (no dependency) rendered as React elements, never HTML: headings, paragraphs, lists, quotes, `**bold**`, `*italic*`, `` `code` ``, links (`help:<topic>` opens another topic), `:::do` / `:::dont` / `:::tip` boxes, and media on a line of its own: `![alt](file "caption")` for an image, a video file (.mp4/.webm/.mov) or a YouTube link (youtube-nocookie embed). Only http(s), same-site, `mailto:` and `help:` URLs are kept.
-- Topic `meals` ("How to add a meal": dos and don'ts, example screenshots): ⓘ in the add-meal sheet, after a "too vague" error, and in the daily-limit note.
+- Topic `meals` ("How to add a meal": dos and don'ts, example screenshots): ⓘ next to the Nutrition heading on Today and in the add-meal sheet, after a "too vague" error, and in the daily-limit note.
 
 ### Exercises
 - Searchable, filterable by category/muscle/equipment.
