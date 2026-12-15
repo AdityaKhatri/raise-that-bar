@@ -257,6 +257,110 @@ describe('adminUpdate', () => {
   });
 });
 
+describe('adminChangeRole', () => {
+  const both = { workout: true, nutrition: true };
+  const db = () => getAdminDb(admin);
+
+  async function seedTrainee(trainerUid: string, over: Record<string, unknown> = {}) {
+    const uid = `trainee_${seq++}`;
+    await db().collection('users').doc(uid).set({
+      email: `${uid}@example.com`, displayName: 'Trainee', role: 'trainee', status: 'active',
+      expiresAt: AdminTimestamp.fromMillis(Date.now() + 200 * DAY), modules: { workout: true, nutrition: false },
+      trainerId: trainerUid, trainerName: 'Coach', trainerStatus: 'active', trainerExpiresAt: AdminTimestamp.fromMillis(Date.now() + 300 * DAY),
+      trainerPlanModules: both, targetsSetBy: 'trainer', source: 'invite', createdAt: AdminTimestamp.now(), ...over,
+    });
+    return uid;
+  }
+
+  it('rejects non-admins', async () => {
+    const u = await createUser();
+    const c = await client(u);
+    await c.call('requestAccess', { legacy: false });
+    await expectCode(c.call('adminChangeRole', { uid: u.uid, role: 'trainer', expiresAt: Date.now() + DAY, planModules: both, seatLimit: 3 }), 'permission-denied');
+  });
+
+  it('makes a personal user on a trial a trainer, ending the trial', async () => {
+    const u = await createUser();
+    await (await client(u)).call('requestAccess', { legacy: false });
+    const a = await client(await createUser({ admin: true }));
+    const expiresAt = Date.now() + 90 * DAY;
+    const res = await a.call<{ profile: Record<string, unknown> }>('adminChangeRole', { uid: u.uid, role: 'trainer', expiresAt, planModules: { workout: true, nutrition: false }, seatLimit: 4 });
+    expect(res.profile).toMatchObject({ role: 'trainer', status: 'active', expiresAt, seatLimit: 4, planModules: { workout: true, nutrition: false }, modules: { workout: true, nutrition: false } });
+    expect((await profileOf(u.uid))!.trial).toBeUndefined();
+  });
+
+  it('makes a trainee a trainer: they leave their trainer', async () => {
+    const a = await client(await createUser({ admin: true }));
+    const traineeUid = await seedTrainee('someone_else');
+    await a.call('adminChangeRole', { uid: traineeUid, role: 'trainer', expiresAt: Date.now() + 30 * DAY, planModules: both, seatLimit: 2 });
+    const p = await profileOf(traineeUid);
+    expect(p).toMatchObject({ role: 'trainer', status: 'active' });
+    for (const f of ['trainerId', 'trainerName', 'trainerStatus', 'trainerExpiresAt', 'trainerPlanModules', 'targetsSetBy']) expect(p![f]).toBeUndefined();
+  });
+
+  it('refuses pending users, admins and trainers, and validates input', async () => {
+    const a = await client(await createUser({ admin: true }));
+    const pending = await createUser();
+    await (await client(pending)).call('requestAccess', { legacy: true });
+    const args = { role: 'trainer', expiresAt: Date.now() + DAY, planModules: both, seatLimit: 1 };
+    await expectCode(a.call('adminChangeRole', { ...args, uid: pending.uid }), 'failed-precondition');
+    const other = await createUser({ admin: true });
+    await expectCode(a.call('adminChangeRole', { ...args, uid: other.uid }), 'failed-precondition');
+    await expectCode(a.call('adminChangeRole', { ...args, uid: 'nobody' }), 'not-found');
+    await expectCode(a.call('adminChangeRole', { ...args, uid: 'x', role: 'trainee' }), 'invalid-argument');
+    await expectCode(a.call('adminChangeRole', { ...args, uid: 'x', expiresAt: Date.now() - DAY }), 'invalid-argument');
+    await expectCode(a.call('adminChangeRole', { ...args, uid: 'x', planModules: { workout: false, nutrition: false } }), 'invalid-argument');
+    await expectCode(a.call('adminChangeRole', { uid: other.uid, role: 'personal' }), 'failed-precondition');
+  });
+
+  it('makes a trainer a personal user: clients start a 7-day trial, open invites are revoked', async () => {
+    const t = await createUser();
+    await (await client(t)).call('requestAccess', { legacy: true });
+    const a = await client(await createUser({ admin: true }));
+    const trainerExpiry = Date.now() + 120 * DAY;
+    await a.call('adminApprove', { uid: t.uid, role: 'trainer', expiresAt: trainerExpiry, planModules: both, seatLimit: 5 });
+    const active = await seedTrainee(t.uid);
+    const disabled = await seedTrainee(t.uid, { status: 'disabled' });
+    const bystander = await seedTrainee('another_trainer');
+    const inv = (id: string, status: string) => db().collection('invites').doc(id).set({
+      role: 'trainee', invitedBy: t.uid, trainerId: t.uid, modules: both, status, tokenHash: 'x',
+      accessExpiresAt: AdminTimestamp.fromMillis(Date.now() + 30 * DAY), linkExpiresAt: AdminTimestamp.fromMillis(Date.now() + DAY), createdAt: AdminTimestamp.now(),
+    });
+    const openId = `inv_open_${seq++}`, acceptedId = `inv_acc_${seq++}`;
+    await inv(openId, 'open');
+    await inv(acceptedId, 'accepted');
+
+    const before = Date.now();
+    const res = await a.call<{ profile: Record<string, unknown>; clientsConverted: number; invitesRevoked: number }>('adminChangeRole', { uid: t.uid, role: 'personal' });
+    expect(res).toMatchObject({ clientsConverted: 2, invitesRevoked: 1 });
+
+    const tp = await profileOf(t.uid);
+    expect(tp).toMatchObject({ role: 'personal', status: 'active' });
+    expect(tp!.expiresAt.toMillis()).toBe(trainerExpiry);
+    expect(tp!.planModules).toBeUndefined();
+    expect(tp!.seatLimit).toBeUndefined();
+
+    for (const [uid, status] of [[active, 'active'], [disabled, 'disabled']] as const) {
+      const c = await profileOf(uid);
+      expect(c).toMatchObject({ role: 'personal', status, trial: true, modules: both });
+      expect(c!.trainerId).toBeUndefined();
+      expect(c!.targetsSetBy).toBeUndefined();
+      const ends = c!.expiresAt.toMillis() - before;
+      expect(ends).toBeGreaterThanOrEqual(7 * DAY - 5000);
+      expect(ends).toBeLessThanOrEqual(7 * DAY + 60000);
+    }
+    // The 7-day trial: writing now, read-only after it, with no grace.
+    const c = await profileOf(active);
+    const asAccess = { ...c, expiresAt: c!.expiresAt.toMillis() } as unknown as AccessProfile;
+    expect(computeAccess(asAccess, null, Date.now()).state).toBe('active');
+    expect(computeAccess(asAccess, null, Date.now() + 8 * DAY).state).toBe('read-only');
+
+    expect((await profileOf(bystander))!.role).toBe('trainee');
+    expect((await db().collection('invites').doc(openId).get()).data()!.status).toBe('revoked');
+    expect((await db().collection('invites').doc(acceptedId).get()).data()!.status).toBe('accepted');
+  });
+});
+
 describe('client writes to profiles', () => {
   it('are rejected by rules', async () => {
     const u = await createUser();

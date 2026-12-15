@@ -232,3 +232,40 @@ export function buildUpdate(p: AdminProfile, f: EditForm): UpdatePayload | null 
   }
   return Object.keys(out).length === 1 ? null : out;
 }
+
+// ─── Role changes (adminChangeRole, ADR 0004) ───────────────────────────────
+
+export type ChangeRolePayload =
+  | { uid: string; role: 'trainer'; expiresAt: number; planModules: Modules; seatLimit: number }
+  | { uid: string; role: 'personal' };
+
+/** Who the admin can move between personal user and trainer: not pending (use Approve), not an admin. */
+export function roleChangeFor(p: AdminProfile): 'to-trainer' | 'to-personal' | null {
+  if (p.status === 'pending') return null;
+  if (p.role === 'trainer') return 'to-personal';
+  if (p.role === 'personal' || p.role === 'trainee') return 'to-trainer';
+  return null;
+}
+
+export interface MakeTrainerForm {
+  until: string;
+  planModules: Modules;
+  seatLimit: number;
+}
+
+/** Starts from the user's paid end date when there is one ahead; a trial or ended access starts at a month. */
+export function makeTrainerFormFor(p: AdminProfile, now: number): MakeTrainerForm {
+  const keep = !p.trial && p.expiresAt !== null && p.expiresAt > now;
+  return {
+    until: keep ? dateInputFromExpiry(p.expiresAt!) : addMonthsInput(null, 1, now),
+    planModules: { workout: true, nutrition: true },
+    seatLimit: 10,
+  };
+}
+
+/** Same checks as approving a trainer. Returns the payload, or an error message for the form. */
+export function buildMakeTrainer(uid: string, f: MakeTrainerForm, now: number): ChangeRolePayload | string {
+  const r = buildApprove(uid, { role: 'trainer', until: f.until, modules: f.planModules, seatLimit: f.seatLimit }, now);
+  if (typeof r === 'string') return r;
+  return r.role === 'trainer' ? r : 'Something went wrong. Try again.';
+}

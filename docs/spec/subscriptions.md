@@ -139,10 +139,10 @@ All use the Admin SDK and validate the caller.
 - `requestAccess({ legacy: boolean })`: called after first sign-in when there is no invite in the URL. Rejects unless `token.email_verified`.
   - No profile, self-signup: start the free trial (ADR 0003): `role: personal`, `status: active`, `expiresAt` = now + 14 days (`TRIAL_DAYS`), both modules on, `trial: true`, `source: self-signup`.
   - No profile, legacy claim: `role: personal`, `status: pending`, `source: legacy-claim` (approved by the admin; migration in Phase 8).
-  - `adminUpdate` setting `expiresAt`, `adminApprove` and `acceptInvite` clear `trial`.
+  - `adminUpdate` setting `expiresAt`, `adminApprove`, `acceptInvite` and `adminChangeRole` to trainer clear `trial`. `adminChangeRole` to personal starts a 7-day trial for the trainer's clients (ADR 0004).
   - Profile already exists: no-op, return it.
 - `previewInvite({ inviteId, token })`: returns inviter name, role, modules and access expiry for the accept screen. Fails if the token hash doesn't match, or the invite is not open or past `linkExpiresAt`.
-- `acceptInvite({ inviteId, token })`: the only way to become a trainer, trainee or invited personal user. In one transaction: verifies the token, re-checks seat limit and trainer status for trainee invites, creates or updates the profile (`status: active`), marks the invite `accepted` with `acceptedBy` and `acceptedEmail`.
+- `acceptInvite({ inviteId, token })`: the only way to become a trainee or an invited personal user (trainers also come from `adminApprove` and `adminChangeRole`). In one transaction: verifies the token, re-checks seat limit and trainer status for trainee invites, creates or updates the profile (`status: active`), marks the invite `accepted` with `acceptedBy` and `acceptedEmail`.
   - Rejects a trainee invite if the caller already has a trainer (they must leave first; see open items).
 - `declineInvite({ inviteId, token })`.
 - `listMyInvites()`: fallback list of open invites whose `emailHint` matches the caller's verified email.
@@ -153,6 +153,11 @@ All use the Admin SDK and validate the caller.
 - `adminApprove({ uid, role, expiresAt, modules | planModules, seatLimit? })`
 - `adminUpdate({ uid, expiresAt?, modules?, planModules?, seatLimit?, status? })`
   - Reducing a trainer's `planModules` also turns those modules off on their trainees.
+- `adminChangeRole({ uid, role: 'trainer', expiresAt, planModules, seatLimit })` (ADR 0004): an active or disabled personal user or trainee becomes an active trainer with that end date, plan and seats; own modules follow the plan; `trial` and the trainee fields are cleared (a trainee leaves their trainer). Pending profiles use `adminApprove`; admins and trainers are refused.
+- `adminChangeRole({ uid, role: 'personal' })` (ADR 0004): a trainer becomes a personal user, keeping their end date, modules and status; the trainer fields are cleared. In the same transaction:
+  - every client of theirs becomes `role: personal` on a 7-day trial (`CLIENT_TRIAL_DAYS`): `expiresAt` = now + 7 days, both modules on, `trial: true`, trainee fields cleared, status `active` (a disabled client stays disabled). Their data stays; the trainer loses read access.
+  - the trainer's open invites are revoked.
+  - Returns `{ profile, clientsConverted, invitesRevoked }`.
 
 **Trainer** (active, not expired)
 - `trainerInvite({ modules, accessExpiresAt, linkDays?, emailHint? })`: returns `{ inviteId, token, linkExpiresAt }`.
@@ -496,6 +501,7 @@ A trainer reads clients' data straight from Firestore (no IndexedDB copy), so ev
 - Built to `/admin/` (`admin/index.html`, `src/admin/`) from the same codebase, sharing Firebase setup, types and `computeAccess`.
 - Not in the PWA manifest or the service worker cache, so it is never installed or cached on user devices.
 - Desktop-only layout: users table with filters (role, status, expiring soon), pending approvals, invite links, bulk expiry edits, trainer seat limits and plan modules.
+- User panel, "Change role" (`adminChangeRole`): "Make trainer" for a personal user or trainee (end date, plan modules, seats), and "Make personal user" for a trainer, which says how many clients move to a 7-day trial and how many open invites are revoked, and asks to confirm.
 - Shows profiles only, never user logs (enforced by rules, not by the UI).
 
 ## 7. Build order
@@ -512,6 +518,7 @@ Phases keep their original numbers; they are built in the order listed (reordere
 - **Phase 7b.** Trainer client view, write side, rest: `trainerSetTargets`, session comments, copying a week between clients, overview across clients, `leaveTrainer` for trainees, `listMyInvites`. **Done.** Trainers set a client's calorie target from Manage (then only the trainer can change it; the client's Profile shows "Set by <trainer>"), comment on sessions (clients see them on Today and the session page), copy a planned week to another week and other clients from the Plan tab, and see every client's week when no client is picked ("This week" on phones). Trainees can leave their trainer from Profile. Invites take an optional email; the pending screen lists invites sent to the user's email and opens them without the link. Tested on the emulators, not deployed to production yet. Still open from §6a: adjusting dates or sets across selected clients in bulk.
 - **Trainer workout details, editing planned workouts, nutrition comments, Workouts tab rework**, added 2026-12-14 at the user's request (§6a, §2 "Nutrition comments" and "Workout tags"). Adds the `nutritionComments` collection and `tags` on workouts (rules change: deploy the rules before the app).
 - **Trainer dashboard and client nutrition log**, added 2026-12-14 at the user's request (§6a): the overview becomes a dashboard with workout and nutrition bars per client and week navigation, and the client view gets a Nutrition tab with every meal the client logged. Read-only for the trainer; no rules or functions change.
+- **Admin role changes** (ADR 0004), added 2026-12-15 at the user's request: personal user or trainee to trainer, and trainer to personal user with their clients moved to a 7-day trial. New callable `adminChangeRole`; no rules change.
 - **Phase 3b.** Change-only sync and per-user stats (§5, "Change-only sync" and "Per-user stats"), added 2026-12-11 to keep reads and listener costs down. **Done.** Tested on the emulators, not deployed to production yet.
 - **Free trial and trainee grace** (ADR 0003), added 2026-12-11. **Done.** Self-signups start a 14-day trial; the app shows the days left, then read-only with the contact email (`VITE_CONTACT_EMAIL`); the admin view has a Trials tab. Trainees get the 7-day grace. Tested on the emulators, not deployed to production yet.
 - **Phase 2.** Sync adapter refactor: move existing Drive code behind `SyncAdapter`. No behavior change. Moved later: account and legacy installs never sync both ways, so Phase 3 does not need it; it is done together with Phase 8, where Drive data flows into Firestore.

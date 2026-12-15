@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addMonthsInput, applyFilters, buildApprove, buildUpdate, canBulkExpire, dateInputFromExpiry,
   DEFAULT_FILTERS, editFormFor, expiryFromDateInput, isExpiringSoon, relativeDays, seatsUsed,
-  sortProfiles, DAY_MS,
+  sortProfiles, DAY_MS, buildMakeTrainer, makeTrainerFormFor, roleChangeFor,
 } from './model';
 import type { AdminProfile } from './model';
 
@@ -192,5 +192,32 @@ describe('buildUpdate', () => {
   it('rejects an empty date for non-admins', () => {
     const p = profile();
     expect(buildUpdate(p, { ...editFormFor(p), until: '' })).toMatch(/Pick/);
+  });
+});
+
+describe('role changes', () => {
+  it('offers trainer to personal users and trainees, personal to trainers, nothing to pending users or admins', () => {
+    expect(roleChangeFor(profile())).toBe('to-trainer');
+    expect(roleChangeFor(profile({ role: 'trainee' }))).toBe('to-trainer');
+    expect(roleChangeFor(profile({ status: 'disabled' }))).toBe('to-trainer');
+    expect(roleChangeFor(profile({ role: 'trainer' }))).toBe('to-personal');
+    expect(roleChangeFor(profile({ status: 'pending' }))).toBeNull();
+    expect(roleChangeFor(profile({ role: 'admin', expiresAt: null }))).toBeNull();
+  });
+
+  it('keeps a paid end date ahead, starts a trial or ended access at a month', () => {
+    expect(makeTrainerFormFor(profile(), NOW).until).toBe('2026-12-31');
+    expect(makeTrainerFormFor(profile({ trial: true, expiresAt: midnight(2026, 12, 20) }), NOW).until).toBe('2027-01-10');
+    expect(makeTrainerFormFor(profile({ expiresAt: midnight(2026, 12, 1) }), NOW).until).toBe('2027-01-10');
+  });
+
+  it('builds the trainer payload with the approve checks', () => {
+    const form = { until: '2027-03-31', planModules: { workout: true, nutrition: false }, seatLimit: 4 };
+    expect(buildMakeTrainer('u1', form, NOW)).toEqual({
+      uid: 'u1', role: 'trainer', expiresAt: midnight(2027, 4, 1), planModules: { workout: true, nutrition: false }, seatLimit: 4,
+    });
+    expect(buildMakeTrainer('u1', { ...form, until: '2026-12-01' }, NOW)).toBe('The last day of access is in the past.');
+    expect(buildMakeTrainer('u1', { ...form, planModules: { workout: false, nutrition: false } }, NOW)).toBe('Turn on at least one module.');
+    expect(typeof buildMakeTrainer('u1', { ...form, seatLimit: -1 }, NOW)).toBe('string');
   });
 });

@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { approve, update } from './data';
+import { approve, changeRole, update } from './data';
 import {
-  addMonthsInput, buildApprove, buildUpdate, editFormFor, formatDate, formatExpiry, relativeDays,
-  seatsUsed, traineesOf,
+  addMonthsInput, buildApprove, buildMakeTrainer, buildUpdate, editFormFor, formatDate, formatExpiry,
+  makeTrainerFormFor, relativeDays, roleChangeFor, seatsUsed, traineesOf,
 } from './model';
-import type { AdminProfile, ApproveForm, EditForm } from './model';
+import type { AdminProfile, ApproveForm, EditForm, MakeTrainerForm } from './model';
 import type { Modules, ProfileStatus } from '../access/types';
 import { ModuleChips, StateBadge } from './Badges';
 
@@ -78,6 +78,11 @@ export function UserPanel({ p, profiles, now, onSelect }: {
         ? <ApproveSection p={p} now={now} onDone={setSaved} />
         : <EditSection key={formKey} p={p} now={now} onDone={setSaved} />}
 
+      {roleChangeFor(p) === 'to-trainer' && <MakeTrainerSection key={`${p.uid}:${p.role}`} p={p} now={now} onDone={setSaved} />}
+      {roleChangeFor(p) === 'to-personal' && (
+        <MakePersonalSection key={`${p.uid}:${p.role}`} p={p} clients={trainees.length} onDone={setSaved} />
+      )}
+
       {p.role === 'trainer' && (
         <section className="adm-section">
           <h3 className="adm-section__title">Trainees ({trainees.length})</h3>
@@ -110,7 +115,8 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 // ─── Shared inputs ───────────────────────────────────────────────────────────
 
-export function UntilField({ value, onChange, current, now }: {
+export function UntilField({ value, onChange, current, now, id = 'adm-until' }: {
+  id?: string;
   value: string;
   onChange: (v: string) => void;
   current: number | null;
@@ -118,8 +124,8 @@ export function UntilField({ value, onChange, current, now }: {
 }) {
   return (
     <div className="adm-field">
-      <label className="adm-label" htmlFor="adm-until">Last day of access</label>
-      <input id="adm-until" className="adm-input" type="date" value={value} onChange={e => onChange(e.target.value)} />
+      <label className="adm-label" htmlFor={id}>Last day of access</label>
+      <input id={id} className="adm-input" type="date" value={value} onChange={e => onChange(e.target.value)} />
       <div className="adm-quick">
         {[1, 3, 12].map(m => (
           <button key={m} type="button" className="btn outline btn-sm" onClick={() => onChange(addMonthsInput(current, m, now))}>
@@ -156,12 +162,12 @@ export function ModulesField({ label, value, onChange, hint }: {
   );
 }
 
-export function SeatField({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+export function SeatField({ value, onChange, id = 'adm-seats' }: { value: number; onChange: (n: number) => void; id?: string }) {
   return (
     <div className="adm-field">
-      <label className="adm-label" htmlFor="adm-seats">Seat limit</label>
+      <label className="adm-label" htmlFor={id}>Seat limit</label>
       <input
-        id="adm-seats"
+        id={id}
         className="adm-input adm-input--narrow"
         type="number"
         min={0}
@@ -310,6 +316,113 @@ function EditSection({ p, now, onDone }: { p: AdminProfile; now: number; onDone:
           Reset
         </button>
       </div>
+    </section>
+  );
+}
+
+// ─── Change role (ADR 0004) ─────────────────────────────────────────────────
+
+function MakeTrainerSection({ p, now, onDone }: { p: AdminProfile; now: number; onDone: (msg: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState<MakeTrainerForm>(() => makeTrainerFormFor(p, now));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit() {
+    const payload = buildMakeTrainer(p.uid, form, Date.now());
+    if (typeof payload === 'string') { setError(payload); return; }
+    setError(null);
+    setBusy(true);
+    try {
+      await changeRole(payload);
+      onDone(`${p.displayName || p.email} is now a trainer.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="adm-section">
+      <h3 className="adm-section__title">Change role</h3>
+      {!open ? (
+        <div className="adm-actions">
+          <button className="btn outline btn-sm" onClick={() => setOpen(true)}>Make trainer…</button>
+          <span className="adm-hint">They can then invite clients and plan for them.</span>
+        </div>
+      ) : (
+        <>
+          {p.role === 'trainee' && (
+            <p className="adm-dim">They leave their trainer{p.trainerName ? `, ${p.trainerName}` : ''}, who can no longer see their data.</p>
+          )}
+          {p.trial && <p className="adm-dim">Their free trial ends; access runs to the date below.</p>}
+          <UntilField id="adm-role-until" value={form.until} onChange={until => setForm(f => ({ ...f, until }))} current={p.trial ? null : p.expiresAt} now={now} />
+          <ModulesField
+            label="Plan modules"
+            value={form.planModules}
+            onChange={planModules => setForm(f => ({ ...f, planModules }))}
+            hint="What the trainer can use and give to clients."
+          />
+          <SeatField id="adm-role-seats" value={form.seatLimit} onChange={seatLimit => setForm(f => ({ ...f, seatLimit }))} />
+          {error && <div className="gate-error" role="alert">{error}</div>}
+          <div className="adm-actions">
+            <button className="btn btn-primary" disabled={busy} onClick={submit}>
+              {busy ? 'Saving…' : 'Make trainer'}
+            </button>
+            <button className="btn ghost btn-sm" disabled={busy} onClick={() => { setOpen(false); setError(null); }}>Cancel</button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function MakePersonalSection({ p, clients, onDone }: { p: AdminProfile; clients: number; onDone: (msg: string) => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit() {
+    setError(null);
+    setBusy(true);
+    try {
+      const r = await changeRole({ uid: p.uid, role: 'personal' });
+      const parts = [`${p.displayName || p.email} is now a personal user.`];
+      if (r.clientsConverted > 0) parts.push(`${r.clientsConverted} ${r.clientsConverted === 1 ? 'client is' : 'clients are'} on a 7-day free trial.`);
+      if (r.invitesRevoked > 0) parts.push(`${r.invitesRevoked} open ${r.invitesRevoked === 1 ? 'invite' : 'invites'} revoked.`);
+      onDone(parts.join(' '));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  }
+
+  const clientText = clients === 0
+    ? 'They have no clients.'
+    : `Their ${clients === 1 ? 'client becomes a personal user' : `${clients} clients become personal users`} on a 7-day free trial, keeping all their data. After the trial they are read-only until you give them access.`;
+
+  return (
+    <section className="adm-section">
+      <h3 className="adm-section__title">Change role</h3>
+      {!confirming ? (
+        <div className="adm-actions">
+          <button className="btn outline btn-sm" onClick={() => setConfirming(true)}>Make personal user…</button>
+          <span className="adm-hint">Ends their trainer plan; they keep their own access.</span>
+        </div>
+      ) : (
+        <>
+          <p className="adm-dim">
+            {p.displayName || p.email} keeps their own access to {p.expiresAt ? formatExpiry(p.expiresAt) : '—'} and loses the Clients tab. {clientText} Their open invites are revoked.
+          </p>
+          {error && <div className="gate-error" role="alert">{error}</div>}
+          <div className="adm-actions">
+            <button className="btn btn-primary" disabled={busy} onClick={submit}>
+              {busy ? 'Saving…' : 'Make personal user'}
+            </button>
+            <button className="btn ghost btn-sm" disabled={busy} onClick={() => { setConfirming(false); setError(null); }}>Cancel</button>
+          </div>
+        </>
+      )}
     </section>
   );
 }

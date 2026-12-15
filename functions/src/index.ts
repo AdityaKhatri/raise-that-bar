@@ -15,6 +15,7 @@ export {
 } from './invites.js';
 export { trainerUpdateTrainee, trainerRemoveTrainee, trainerSetTargets, leaveTrainer } from './trainer.js';
 export { statsOnSession, statsOnFoodLog, statsOnBodyweight } from './stats.js';
+export { adminChangeRole } from './roles.js';
 const userRef = (uid: string) => db.collection('users').doc(uid);
 
 function toJson(p: Profile): ProfileJson {
