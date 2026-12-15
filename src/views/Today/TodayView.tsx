@@ -11,7 +11,9 @@ import { AIImportSheet } from '../../components/AIImportSheet/AIImportSheet';
 import { getSessionsByDate } from '../../db/sessions';
 import { getAllExercises } from '../../db/exercises';
 import { getAllNutritionLogs, getNutritionLogsByDate, addNutritionLog, deleteNutritionLog, updateNutritionLog, updateNutritionLogs } from '../../db/nutritionLog';
-import { estimateMeals, isDescriptionDetailed, MAX_MEALS_PER_REQUEST, MIN_DESC_WORDS } from '../../lib/mealEstimator';
+import { AI_LIMIT_MESSAGE, estimateMeals, isDescriptionDetailed, MAX_MEALS_PER_REQUEST, MIN_DESC_WORDS } from '../../lib/mealEstimator';
+import { aiEstimatesLeft } from '../../lib/aiQuota';
+import { HelpButton, HelpLink } from '../../help/HelpButton';
 import { getAllBodyweight } from '../../db/bodyweight';
 import { getActiveGoalForDate, getAllCalorieGoals } from '../../db/calorieGoalLog';
 import { kcalStatus } from '../../lib/calories';
@@ -114,6 +116,8 @@ export function TodayView() {
   const [pendingLogs, setPendingLogs] = useState<NutritionLog[]>([]);
   const [estimatingAll, setEstimatingAll] = useState(false);
   const [estimateSummary, setEstimateSummary] = useState<string | null>(null);
+  // AI estimates left today (DAILY_AI_ESTIMATES a day); null until read.
+  const [aiLeft, setAiLeft] = useState<number | null>(null);
   const online = useOnline();
   const [allGoals, setAllGoals] = useState<CalorieGoalLog[]>([]);
   const [calorieGoal, setCalorieGoal] = useState<CalorieGoalLog | null>(null);
@@ -174,6 +178,15 @@ export function TodayView() {
   useEffect(loadPending, [loadPending, nutritionVersion]);
   useDataChanged(['nutritionLog'], loadPending);
 
+  // Re-read after estimating (nutritionVersion) and when the app comes back to the front (a new day resets it).
+  useEffect(() => {
+    const read = () => { aiEstimatesLeft().then(setAiLeft).catch(() => {}); };
+    read();
+    const onVisible = () => { if (document.visibilityState === 'visible') read(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [nutritionVersion]);
+
   function replaceLogs(updated: NutritionLog[]) {
     const byId = new Map(updated.map(l => [l.id, l]));
     setNutritionLogs(prev =>
@@ -183,11 +196,15 @@ export function TodayView() {
 
   async function estimateAllPending() {
     if (pendingLogs.length === 0) return;
-    // One request per tap, capped. Never-tried meals go first (so meals that already failed
-    // as "too vague" can't hog every batch), then oldest first.
+    // One request per tap, capped by the request size and the day's AI estimates left.
+    // Never-tried meals go first (so meals that already failed as "too vague" can't hog
+    // every batch), then oldest first.
+    const left = await aiEstimatesLeft();
+    setAiLeft(left);
+    if (left === 0) { setEstimateSummary(AI_LIMIT_MESSAGE); return; }
     const batch = [...pendingLogs]
       .sort((a, b) => Number(!!a.estimateError) - Number(!!b.estimateError) || a.createdAt.localeCompare(b.createdAt))
-      .slice(0, MAX_MEALS_PER_REQUEST);
+      .slice(0, Math.min(MAX_MEALS_PER_REQUEST, left));
     const remainingAfter = pendingLogs.length - batch.length;
     setEstimatingAll(true);
     setEstimateSummary(null);
@@ -198,7 +215,7 @@ export function TodayView() {
       const resultById = new Map(results.map(r => [r.id, r]));
       const changed: NutritionLog[] = batch.map(l => {
         const r = resultById.get(l.id);
-        if (!r) return l;
+        if (!r || (!r.ok && r.limited)) return l;
         if (!r.ok) return { ...l, estimateError: r.error };
         return {
           ...l,
@@ -497,6 +514,7 @@ export function TodayView() {
             goal={calorieGoal}
             proteinGoalG={proteinGoalG}
             pendingTotal={pendingLogs.length}
+            aiLeft={aiLeft}
             estimatingAll={estimatingAll}
             estimateSummary={estimateSummary}
             online={online}
@@ -739,13 +757,14 @@ const CATEGORY_DISPLAY: Record<MealCategory, string> = {
   misc: 'Misc',
 };
 
-function NutritionSection({ logs, comments, goal, proteinGoalG, pendingTotal, estimatingAll, estimateSummary, online, onEstimateAll, onAdd, onEdit, onDelete }: {
+function NutritionSection({ logs, comments, goal, proteinGoalG, pendingTotal, aiLeft, estimatingAll, estimateSummary, online, onEstimateAll, onAdd, onEdit, onDelete }: {
   logs: NutritionLog[];
   /** The trainer's comments on this day of eating. */
   comments: NutritionComment[];
   goal: CalorieGoalLog | null;
   proteinGoalG: number | null;
   pendingTotal: number;            // pending meals across ALL dates
+  aiLeft: number | null;           // AI estimates left today
   estimatingAll: boolean;
   estimateSummary: string | null;
   online: boolean;
@@ -767,6 +786,9 @@ function NutritionSection({ logs, comments, goal, proteinGoalG, pendingTotal, es
   const hasCarbsData = logs.some(l => l.carbs != null);
   const pendingToday = logs.filter(l => l.estimateState === 'pending').length;
   const pendingElsewhere = pendingTotal - pendingToday;
+  // Meals one tap sends: the request cap, or fewer when today's AI estimates run low.
+  const perTap = Math.min(MAX_MEALS_PER_REQUEST, aiLeft ?? MAX_MEALS_PER_REQUEST);
+  const limitReached = aiLeft === 0;
 
   const grouped = new Map<MealCategory, NutritionLog[]>();
   for (const log of logs) {
@@ -828,10 +850,14 @@ function NutritionSection({ logs, comments, goal, proteinGoalG, pendingTotal, es
                 <span className="nutrition-pending__sub">
                   {!online
                     ? "You're offline — estimate when you're back online"
-                    : estimateSummary
-                      ?? (pendingTotal > MAX_MEALS_PER_REQUEST
-                        ? `${MAX_MEALS_PER_REQUEST} per tap — tap again for the rest`
-                        : pendingElsewhere > 0 ? `${pendingElsewhere} from other days` : 'Sent to AI together in one go')}
+                    : limitReached
+                      ? <AiLimitNote />
+                      : estimateSummary
+                        ?? (pendingTotal > perTap
+                          ? perTap < MAX_MEALS_PER_REQUEST
+                            ? `${perTap} AI estimate${perTap === 1 ? '' : 's'} left today — the rest tomorrow`
+                            : `${perTap} per tap — tap again for the rest`
+                          : pendingElsewhere > 0 ? `${pendingElsewhere} from other days` : 'Sent to AI together in one go')}
                 </span>
               </>
             ) : (
@@ -842,13 +868,15 @@ function NutritionSection({ logs, comments, goal, proteinGoalG, pendingTotal, es
             <button
               className="btn primary btn-sm nutrition-pending__btn"
               onClick={onEstimateAll}
-              disabled={estimatingAll || !online}
+              disabled={estimatingAll || !online || limitReached}
             >
               {estimatingAll
                 ? <><span className="meal-ai-spinner" /> Estimating…</>
-                : pendingTotal > MAX_MEALS_PER_REQUEST
-                  ? `Estimate ${MAX_MEALS_PER_REQUEST} of ${pendingTotal}`
-                  : 'Estimate all'}
+                : limitReached
+                  ? 'Tomorrow'
+                  : pendingTotal > perTap
+                    ? `Estimate ${perTap} of ${pendingTotal}`
+                    : 'Estimate all'}
             </button>
           )}
         </div>
@@ -954,7 +982,17 @@ const MEAL_CATEGORIES = [
   { value: 'snack' as const, label: 'Snack' },
 ];
 
-type AiState = 'idle' | 'loading' | 'success' | 'error';
+type AiState = 'idle' | 'loading' | 'success' | 'error' | 'limit';
+
+/** The day's AI estimates are used up (DAILY_AI_ESTIMATES), with a pointer to the meal help. */
+function AiLimitNote() {
+  return (
+    <>
+      {AI_LIMIT_MESSAGE}{' '}
+      If you are confused about how to add meals, <HelpLink topic="meals">look at this description</HelpLink>.
+    </>
+  );
+}
 
 interface MealEntry {
   name: string;
@@ -988,6 +1026,10 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
   const [notes, setNotes] = useState(initialLog?.notes ?? '');
   const [aiState, setAiState] = useState<AiState>('idle');
   const [aiError, setAiError] = useState('');
+  // AI estimates left today; null until read.
+  const [aiLeft, setAiLeft] = useState<number | null>(null);
+  useEffect(() => { aiEstimatesLeft().then(setAiLeft).catch(() => {}); }, []);
+  const limitReached = aiLeft === 0;
   // Numbers as last filled by AI — if the user leaves them untouched, the log stays 'ai-triggered'
   const [aiFilled, setAiFilled] = useState<{ kcal: string; protein: number | null; carbs: number | null } | null>(
     initialLog?.estimateState === 'ai-triggered'
@@ -998,7 +1040,7 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
 
   const descDetailed = isDescriptionDetailed(description);
   const hasNumbers = Number(kcal) > 0;
-  const canCalculate = descDetailed && online;
+  const canCalculate = descDetailed && online && !limitReached;
   // With numbers: need some label. Without: need a description detailed enough for AI to estimate later.
   const canSave = hasNumbers ? !!(name.trim() || description.trim()) : descDetailed;
 
@@ -1006,6 +1048,12 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
     setAiState('loading');
     setAiError('');
     const [r] = await estimateMeals([{ id: 'meal', description: description.trim() }]);
+    if (!r.ok && r.limited) {
+      setAiLeft(0);
+      setAiState('limit');
+      return;
+    }
+    if (r.ok) setAiLeft(n => (n === null ? n : Math.max(0, n - 1)));
     if (!r.ok) {
       setAiState('error');
       setAiError(r.error);
@@ -1045,6 +1093,8 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
       <div className="meal-sheet" onClick={e => e.stopPropagation()}>
         <div className="meal-sheet__header">
           <span className="meal-sheet__title">{initialLog ? 'Edit meal' : 'Add meal'}</span>
+          <span className="meal-sheet__spacer" />
+          <HelpButton topic="meals" label="How to add a meal" />
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
@@ -1102,7 +1152,15 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
 
         {/* AI error / offline / detail hints */}
         {aiState === 'error' && (
-          <div className="meal-ai-error">{aiError}</div>
+          <div className="meal-ai-error">
+            {aiError}
+            {/vague|detail/i.test(aiError) && <> <HelpLink topic="meals">How to describe a meal</HelpLink></>}
+          </div>
+        )}
+        {limitReached && online && (
+          <div className="meal-ai-hint meal-ai-hint--limit" role="status">
+            <AiLimitNote /> Save the description now and it waits as pending.
+          </div>
         )}
         {!online && aiState !== 'error' && (
           <div className="meal-ai-hint">Offline — save the description now and estimate later from Today.</div>
@@ -1133,23 +1191,23 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
           />
           <span className="meal-kcal-unit">kcal</span>
           <input
-            className="input meal-kcal-input"
+            className="input meal-kcal-input meal-macro-input"
             type="number"
             inputMode="numeric"
             placeholder="–"
+            aria-label="Protein (g)"
             value={protein ?? ''}
             onChange={e => setProtein(e.target.value ? Math.round(Number(e.target.value)) : null)}
-            style={{ maxWidth: 56 }}
           />
           <span className="meal-kcal-unit">g prot</span>
           <input
-            className="input meal-kcal-input"
+            className="input meal-kcal-input meal-macro-input"
             type="number"
             inputMode="numeric"
             placeholder="–"
+            aria-label="Carbs (g)"
             value={carbs ?? ''}
             onChange={e => setCarbs(e.target.value ? Math.round(Number(e.target.value)) : null)}
-            style={{ maxWidth: 56 }}
           />
           <span className="meal-kcal-unit">g carb</span>
         </div>
@@ -1157,11 +1215,11 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
         {/* Time + Notes */}
         <div className="meal-field meal-kcal-row">
           <input
-            className="input"
+            className="input meal-time-input"
             type="time"
+            aria-label="Time"
             value={time}
             onChange={e => setTime(e.target.value)}
-            style={{ maxWidth: 110 }}
           />
           <input
             className="input"

@@ -260,6 +260,7 @@
   padding-top: 16px;
   border-top: 1px solid var(--line);
 }
+.adm-section > p.adm-dim { margin: 0; font-size: 13px; line-height: 1.5; }
 .adm-section__title {
   margin: 0;
   font-family: var(--body);
