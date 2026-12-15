@@ -6,7 +6,7 @@ import { httpsCallable } from 'firebase/functions';
 import { FirebaseError } from 'firebase/app';
 import { firebase } from '../lib/firebase';
 import { toProfile } from '../access/profile';
-import type { AdminProfile, ApprovePayload, UpdatePayload } from './model';
+import type { AdminProfile, ApprovePayload, ChangeRolePayload, UpdatePayload } from './model';
 
 export type AdminAuth =
   | { kind: 'loading' }
@@ -87,6 +87,22 @@ export async function update(payload: UpdatePayload): Promise<number> {
   try {
     const r = await httpsCallable<UpdatePayload, { traineesUpdated?: number }>(firebase().functions, 'adminUpdate')(payload);
     return r.data.traineesUpdated ?? 0;
+  } catch (e) {
+    throw new Error(errorMessage(e), { cause: e });
+  }
+}
+
+export interface ChangeRoleResult {
+  /** Clients of a former trainer moved to a personal trial. */
+  clientsConverted: number;
+  invitesRevoked: number;
+}
+
+/** adminChangeRole (ADR 0004): personal user or trainee to trainer, or trainer to personal user. */
+export async function changeRole(payload: ChangeRolePayload): Promise<ChangeRoleResult> {
+  try {
+    const r = await httpsCallable<ChangeRolePayload, Partial<ChangeRoleResult>>(firebase().functions, 'adminChangeRole')(payload);
+    return { clientsConverted: r.data.clientsConverted ?? 0, invitesRevoked: r.data.invitesRevoked ?? 0 };
   } catch (e) {
     throw new Error(errorMessage(e), { cause: e });
   }
