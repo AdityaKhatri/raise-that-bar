@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { AccessProfile, AccessState, Modules } from './types';
+import type { AccessProfile, AccessState, Modules, OrgDoc } from './types';
 
 // What the app needs to know about the signed-in account. Provided by
 // AccountSync (account mode only); legacy installs have no provider, so
@@ -11,6 +11,8 @@ export interface AccountInfo {
   canWrite: boolean;
   modules: Modules;
   profile: AccessProfile | null;
+  /** The org of a coach or client (ADR 0005). */
+  org: OrgDoc | null;
   /** Changes the server refused, kept locally until access allows them. */
   unsynced: number;
   syncError: string | null;
@@ -23,6 +25,11 @@ const ALL_MODULES: Modules = { workout: true, nutrition: true };
 /** null in legacy mode. */
 export function useAccount(): AccountInfo | null {
   return useContext(AccountContext);
+}
+
+/** The signed-in coach's or client's organization; null otherwise and in legacy mode. */
+export function useOrg(): OrgDoc | null {
+  return useContext(AccountContext)?.org ?? null;
 }
 
 /** Modules the user can see. All on in legacy mode. */

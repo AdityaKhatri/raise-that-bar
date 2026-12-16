@@ -5,6 +5,7 @@ import { Shell, SignOutButton } from './GateScreens';
 import { acceptInvite, declineInvite, previewInvite } from './invites';
 import type { InvitePreview } from './invites';
 import type { AccessProfile, Modules } from './types';
+import { OrgLogo } from '../components/OrgLogo/OrgLogo';
 
 interface Props {
   invite: PendingInvite;
@@ -83,16 +84,26 @@ export function InviteScreen({ invite, email, profile, onDone }: Props) {
   return (
     <Shell>
       <div className="gate-panel">
+        {p.orgName && (
+          <div className="gate-org">
+            <OrgLogo org={{ name: p.orgName, logo: p.orgLogo }} size={48} />
+            <span className="gate-org__name">{p.orgName}</span>
+          </div>
+        )}
         <span className="gate-title">{headline(p)}</span>
         <p className="gate-text">{details(p)}</p>
         <ul className="gate-facts">
-          <li>Access until {formatDate(p.accessExpiresAt)}</li>
-          <li>{modulesText(p.role === 'trainer' ? p.planModules ?? p.modules : p.modules)}</li>
-          {p.role === 'trainer' && p.seatLimit !== null && <li>{p.seatLimit} client seat{p.seatLimit === 1 ? '' : 's'}</li>}
+          <li>{p.role === 'trainer' ? 'Team subscription' : 'Access'} until {formatDate(p.accessExpiresAt)}</li>
+          <li>{modulesText(p.modules)}</li>
         </ul>
         {p.role === 'trainee' && (
           <p className="gate-note">
-            {p.inviterName} will be able to see your workouts, meals and body data while you train with them.
+            The coaches of {p.orgName ?? 'the team'} will be able to see your workouts, meals and body data while you train with them.
+          </p>
+        )}
+        {p.role === 'trainer' && (
+          <p className="gate-note">
+            You will see and coach every client of {p.orgName ?? 'the team'}{p.orgRole === 'manager' ? ', and manage the team and its coaches' : ''}.
           </p>
         )}
         {profile?.status === 'active' && p.role !== 'trainee' && (
@@ -116,15 +127,15 @@ export function InviteScreen({ invite, email, profile, onDone }: Props) {
 
 function headline(p: InvitePreview): string {
   switch (p.role) {
-    case 'trainee': return `${p.inviterName} invited you to train with them`;
-    case 'trainer': return 'You are invited to join as a trainer';
+    case 'trainee': return `${p.inviterName} invited you to train with ${p.orgName ?? 'them'}`;
+    case 'trainer': return `You are invited to join ${p.orgName ?? 'a team'} as a ${p.orgRole === 'manager' ? 'manager' : 'coach'}`;
     default: return 'You are invited to Raise That Bar';
   }
 }
 
 function details(p: InvitePreview): string {
   switch (p.role) {
-    case 'trainee': return 'Accept to start logging. Your trainer can follow your progress and plan with you.';
+    case 'trainee': return 'Accept to start logging. Your coaches can follow your progress and plan with you.';
     case 'trainer': return `${p.inviterName} invited you to coach clients on Raise That Bar.`;
     default: return `${p.inviterName} invited you. Accept to start logging straight away.`;
   }

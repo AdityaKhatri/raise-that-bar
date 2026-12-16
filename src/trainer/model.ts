@@ -4,7 +4,7 @@ import { addDays, getDaysInMonth, getFirstDayOfMonth } from '../lib/date';
 import type { AccessProfile, Modules } from '../access/types';
 import { GRACE_MS } from '../access/computeAccess';
 import { kcalStatus } from '../lib/calories';
-import type { AssignedWorkout, CalorieGoalLog, NutritionLog, Session, WorkoutBlock } from '../types';
+import type { AssignedWorkout, CalorieGoalLog, Exercise, NutritionLog, Session, Workout, WorkoutBlock } from '../types';
 import type { DaySummary } from '../stats/derive';
 import { nutritionDocId, trainingDocId } from '../../functions/src/shared/stats';
 
@@ -19,12 +19,12 @@ export interface AccessSummary {
   long: string;
 }
 
-/** A client's access as the trainer should read it. */
-export function accessSummary(c: Pick<AccessProfile, 'status' | 'expiresAt' | 'trainerExpiresAt'>, now: number): AccessSummary {
+/** A client's access as a coach should read it; `orgExpiresAt` is the org's end date (ADR 0005). */
+export function accessSummary(c: Pick<AccessProfile, 'status' | 'expiresAt'>, orgExpiresAt: number | null, now: number): AccessSummary {
   if (c.status === 'disabled') return { tone: 'off', short: 'Disabled', long: 'Account disabled by the admin' };
   if (c.expiresAt === null) return { tone: 'warn', short: 'No end date', long: 'No access end date set' };
-  // Access ends at the earlier of the client's end and the trainer's own (copied onto the client).
-  const end = c.trainerExpiresAt != null ? Math.min(c.expiresAt, c.trainerExpiresAt) : c.expiresAt;
+  // Access ends at the earlier of the client's end and the org's.
+  const end = orgExpiresAt != null ? Math.min(c.expiresAt, orgExpiresAt) : c.expiresAt;
   const until = formatDay(end - 1);
   if (end <= now && now < end + GRACE_MS) {
     // Trainees keep logging for 7 days after their access ends.
@@ -140,8 +140,9 @@ export function weekLabel(start: string): string {
 }
 
 /**
- * Copies of the trainer's own planned workouts in the source week, moved by
- * whole weeks: same weekday, new id, stamped as the trainer's now.
+ * Copies of the planned workouts in the source week, by any coach of the team
+ * (ADR 0005), moved by whole weeks: same weekday, new id, stamped as the
+ * copying coach's now (no `updatedBy` of the original).
  */
 export function copyWeek(
   source: AssignedWorkout[],
@@ -154,9 +155,14 @@ export function copyWeek(
   const days = weekDates(fromStart);
   const shift = daysBetween(fromStart, toStart);
   return source
-    .filter(a => a.assignedBy === trainer.uid && days.includes(a.date))
+    .filter(a => days.includes(a.date))
     .sort((a, b) => a.date.localeCompare(b.date) || a.workout.name.localeCompare(b.workout.name))
-    .map(a => ({ ...a, id: newId(), date: addDays(a.date, shift), assignedBy: trainer.uid, assignedByName: trainer.name, updatedAt: now }));
+    .map(a => {
+      const copy: AssignedWorkout = { ...a, id: newId(), date: addDays(a.date, shift), assignedBy: trainer.uid, assignedByName: trainer.name, updatedAt: now };
+      delete copy.updatedBy;
+      delete copy.updatedByName;
+      return copy;
+    });
 }
 
 // ─── Nutrition adherence ─────────────────────────────────────────────────────
@@ -316,4 +322,56 @@ export function nutritionDocIds(from: string, to: string): string[] {
   const ids: string[] = [];
   for (let y = Number(from.slice(0, 4)); y <= Number(to.slice(0, 4)); y++) ids.push(nutritionDocId(`${y}-01-01`));
   return ids;
+}
+
+// ─── Team workouts (orgs/{orgId}/workouts, ADR 0005) ─────────────────────────
+
+/** A workout template shared by a team's coaches: snapshots of its custom exercises and who saved it last. */
+export interface TeamWorkout extends Workout {
+  exercises: Exercise[];
+  updatedBy: string;
+  updatedByName: string;
+}
+
+/**
+ * A workout as a team workout: the custom exercises its blocks use are
+ * snapshotted from the coach's library, else kept from the previous snapshot
+ * (another coach's exercise the editing coach does not have).
+ */
+export function toTeamWorkout(
+  w: Workout, library: Map<string, Exercise>, previous: readonly Exercise[], by: { uid: string; name: string }, now: number,
+): TeamWorkout {
+  const before = new Map(previous.map(e => [e.id, e]));
+  const custom = new Map<string, Exercise>();
+  for (const b of w.groups.flatMap(g => g.blocks)) {
+    const ex = library.get(b.exerciseId);
+    const snap = ex?.source === 'custom' ? ex : ex ? undefined : before.get(b.exerciseId);
+    if (snap) custom.set(snap.id, snap);
+  }
+  return {
+    id: w.id,
+    name: w.name,
+    notes: w.notes ?? '',
+    groups: w.groups,
+    archived: false,
+    ...(w.tags?.length ? { tags: w.tags } : {}),
+    exercises: [...custom.values()].slice(0, 100),
+    updatedBy: by.uid,
+    updatedByName: by.name,
+    updatedAt: now,
+  };
+}
+
+/** The custom exercises of a team workout the coach's library lacks: added to it to edit or copy the workout. */
+export function missingExercises(t: Pick<TeamWorkout, 'exercises'>, library: Map<string, Exercise>): Exercise[] {
+  return t.exercises.filter(e => !library.has(e.id));
+}
+
+/** A team workout as one of the coach's own: a new id, no team fields. */
+export function ownCopy(t: TeamWorkout, id: string, now: number): Workout {
+  return {
+    id, name: t.name, notes: t.notes ?? '', groups: t.groups, archived: false,
+    ...(t.tags?.length ? { tags: t.tags } : {}),
+    updatedAt: now,
+  };
 }

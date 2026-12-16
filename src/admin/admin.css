@@ -339,3 +339,15 @@ fieldset.adm-field .adm-hint { width: 100%; }
 }
 .adm-body--single .adm-main { border-right: 0; overflow-y: auto; }
 .adm-invites { padding: 20px 24px 32px; }
+
+/* ─── Organizations (ADR 0005) ────────────────────────────────────────────── */
+
+.adm-toolbar--page { padding-bottom: 0; }
+.adm-toolbar--row { justify-content: flex-start; }
+.adm-count--warn { color: var(--grp-activation); }
+.adm-banner--warn { border-color: rgba(212, 161, 60, 0.45); flex-wrap: wrap; }
+.adm-org { display: flex; align-items: center; gap: 10px; }
+.adm-list li.adm-coach { flex-wrap: wrap; justify-content: flex-start; }
+.adm-coach .adm-actions { margin-left: auto; }
+.adm-subform { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px solid var(--line-2); border-radius: 8px; }
+.adm-field input + input { margin-top: 6px; }

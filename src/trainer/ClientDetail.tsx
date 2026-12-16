@@ -26,7 +26,10 @@ interface Props {
   client: Client;
   planModules: Modules;
   trainer: { uid: string; name: string };
-  trainerExpiresAt: number | null;
+  /** The org's end date: clients' access ends at it at the latest (ADR 0005). */
+  orgExpiresAt: number | null;
+  /** The org's coaches, for the lead coach. */
+  coaches: Client[];
   canWrite: boolean;
   focus?: ClientFocus;
   /** The trainer's local exercise library (names, units, custom exercises). */
@@ -38,7 +41,7 @@ interface Props {
   onNotice: (n: Notice) => void;
 }
 
-export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, canWrite, focus, library, onBack, onPlan, onEditAssigned, onCopyWeek, onNotice }: Props) {
+export function ClientDetail({ client, planModules, trainer, orgExpiresAt, coaches, canWrite, focus, library, onBack, onPlan, onEditAssigned, onCopyWeek, onNotice }: Props) {
   const modules = effectiveModules(client, planModules);
   const tabs: { id: Tab; label: string }[] = [
     ...(modules.workout ? [{ id: 'plan' as const, label: 'Plan' }, { id: 'workouts' as const, label: 'Workouts' }] : []),
@@ -50,10 +53,10 @@ export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, c
   const [now] = useState(() => Date.now());
   const tab = tabs.some(t => t.id === requested) ? requested : tabs[0].id;
 
-  // Each tab reads only what it shows (rules let the current trainer read it):
+  // Each tab reads only what it shows (rules let the org's coaches read it):
   // the Plan tab the month on screen, Workouts a page of sessions, Nutrition
   // the week, Progress the server's stats docs, Manage the target in force.
-  const access = accessSummary(client, now);
+  const access = accessSummary(client, orgExpiresAt, now);
 
   return (
     <div className="cl-client">
@@ -65,7 +68,10 @@ export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, c
         </button>
         <div className="cl-client__who">
           <span className="cl-client__name">{clientName(client)}</span>
-          <span className="cl-client__email">{client.email}</span>
+          <span className="cl-client__email">
+            {client.email}
+            {client.leadCoachId && ` · Lead coach: ${client.leadCoachId === trainer.uid ? 'you' : client.leadCoachName || 'a coach'}`}
+          </span>
         </div>
         <span className={`cl-badge cl-badge--${access.tone}`} title={access.long}>{access.long}</span>
       </div>
@@ -115,7 +121,9 @@ export function ClientDetail({ client, planModules, trainer, trainerExpiresAt, c
           <ClientManage
             client={client}
             planModules={planModules}
-            trainerExpiresAt={trainerExpiresAt}
+            orgExpiresAt={orgExpiresAt}
+            coaches={coaches}
+            me={trainer.uid}
             canWrite={canWrite}
             nutrition={modules.nutrition}
             onNotice={onNotice}

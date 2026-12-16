@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Modal } from '../components/Modal/Modal';
 import { getAllExercises } from '../db/exercises';
-import type { AccessProfile, Modules } from '../access/types';
+import { useOrg } from '../access/accountContext';
+import type { AccessProfile, Modules, OrgDoc } from '../access/types';
 import type { AssignedWorkout, Exercise } from '../types';
-import { clientName, useClients } from './data';
+import { clientName, useOrgMembers } from './data';
 import { AssignedEditor } from './AssignedEditor';
 import { ClientList } from './ClientList';
 import { ClientDetail } from './ClientDetail';
@@ -14,6 +15,7 @@ import type { PlanRequest } from './PlanSheet';
 import { CopyWeekSheet } from './CopyWeekSheet';
 import type { CopyWeekRequest } from './CopyWeekSheet';
 import TrainerInvites from './TrainerInvites';
+import { TeamView } from './TeamView';
 import './Clients.css';
 
 interface Props {
@@ -31,12 +33,29 @@ export interface Notice {
 }
 
 /**
- * The trainer's Clients tab (spec §6a, Phases 6 and 7a): client list | client
- * detail side by side on wide screens, one at a time on a phone. Lazy-loaded
- * from App, so only trainers download it (and the Firebase code it uses).
+ * The coach's Clients tab (spec §6a, Phases 6 and 7a, ADR 0005): every client
+ * of their team, list | detail side by side on wide screens, one at a time on
+ * a phone. Lazy-loaded from App, so only trainers download it (and the
+ * Firebase code it uses).
  */
-export default function ClientsView({ uid, profile, canWrite, planWorkoutId, onPlanWorkoutHandled }: Props) {
-  const { clients, loaded, error } = useClients(uid);
+export default function ClientsView(props: Props) {
+  const org = useOrg();
+  if (!props.profile.orgId || !org || org.id !== props.profile.orgId) {
+    return (
+      <div className="cl-placeholder">
+        {props.profile.orgId
+          ? 'Loading your team…'
+          : 'You are not in a team yet. The admin is moving trainers into teams; your clients will show here once that is done.'}
+      </div>
+    );
+  }
+  return <TeamClients {...props} org={org} />;
+}
+
+function TeamClients({ uid, profile, canWrite, planWorkoutId, onPlanWorkoutHandled, org }: Props & { org: OrgDoc }) {
+  const { clients, coaches, loaded, error } = useOrgMembers(org.id);
+  const isManager = profile.orgRole === 'manager';
+  const [teamOpen, setTeamOpen] = useState(false);
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   /** Opened from the dashboard: the tab (and week) to show first. */
   const [focus, setFocus] = useState<ClientFocus | undefined>(undefined);
@@ -63,7 +82,7 @@ export default function ClientsView({ uid, profile, canWrite, planWorkoutId, onP
     return () => clearTimeout(t);
   }, [notice]);
 
-  const plan: Modules = profile.planModules ?? { workout: false, nutrition: false };
+  const plan: Modules = org.planModules;
   const trainer = { uid, name: profile.displayName || profile.email };
   const client = clients.find(c => c.uid === selectedUid) ?? null;
 
@@ -74,7 +93,11 @@ export default function ClientsView({ uid, profile, canWrite, planWorkoutId, onP
           clients={clients}
           loaded={loaded}
           error={error}
-          seatLimit={profile.seatLimit ?? 0}
+          seatLimit={org.seatLimit}
+          me={uid}
+          orgExpiresAt={org.expiresAt}
+          teamName={org.name}
+          onTeam={() => setTeamOpen(true)}
           selectedUid={client?.uid ?? null}
           canWrite={canWrite}
           canPlan={canWrite && plan.workout}
@@ -93,7 +116,8 @@ export default function ClientsView({ uid, profile, canWrite, planWorkoutId, onP
             focus={focus}
             planModules={plan}
             trainer={trainer}
-            trainerExpiresAt={profile.expiresAt}
+            orgExpiresAt={org.expiresAt}
+            coaches={coaches}
             canWrite={canWrite}
             library={library}
             onBack={() => { setSelectedUid(null); setFocus(undefined); }}
@@ -106,6 +130,7 @@ export default function ClientsView({ uid, profile, canWrite, planWorkoutId, onP
           <ClientsOverview
             clients={clients}
             planModules={plan}
+            orgExpiresAt={org.expiresAt}
             onOpen={(uid, f) => { setSelectedUid(uid); setFocus(f); setOverviewOpen(false); }}
             onBack={() => setOverviewOpen(false)}
           />
@@ -120,12 +145,25 @@ export default function ClientsView({ uid, profile, canWrite, planWorkoutId, onP
       )}
 
       <Modal open={inviteOpen} onClose={() => setInviteOpen(false)} title="Invite a client" size="md">
-        <TrainerInvites uid={uid} profile={profile} canWrite={canWrite} />
+        <TrainerInvites uid={uid} org={org} clientCount={loaded ? clients.length : null} canWrite={canWrite} isManager={isManager} />
+      </Modal>
+
+      <Modal open={teamOpen} onClose={() => setTeamOpen(false)} title="Your team" size="md">
+        <TeamView
+          org={org}
+          me={uid}
+          isManager={isManager}
+          coaches={coaches}
+          clientCount={clients.length}
+          canWrite={canWrite}
+          onNotice={setNotice}
+        />
       </Modal>
 
       {activePlan && (
         <PlanSheet
           request={activePlan}
+          orgId={org.id}
           clients={clients}
           planModules={plan}
           trainer={trainer}
@@ -140,6 +178,7 @@ export default function ClientsView({ uid, profile, canWrite, planWorkoutId, onP
           key={editingAssigned.assigned.id}
           clientUid={editingAssigned.clientUid}
           clientName={clientName(clients.find(c => c.uid === editingAssigned.clientUid) ?? { displayName: '', email: '' })}
+          coach={trainer}
           assigned={editingAssigned.assigned}
           library={library}
           onClose={() => setEditingAssigned(null)}

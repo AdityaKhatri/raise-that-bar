@@ -9,6 +9,12 @@ interface Props {
   loaded: boolean;
   error: string | null;
   seatLimit: number;
+  /** The signed-in coach: "My clients" are those they lead. */
+  me: string;
+  /** The org's end date (ADR 0005). */
+  orgExpiresAt: number | null;
+  teamName: string;
+  onTeam: () => void;
   selectedUid: string | null;
   canWrite: boolean;
   canPlan: boolean;
@@ -19,14 +25,18 @@ interface Props {
 }
 
 export function ClientList({
-  clients, loaded, error, seatLimit, selectedUid, canWrite, canPlan, onSelect, onOverview, onInvite, onPlan,
+  clients, loaded, error, seatLimit, me, orgExpiresAt, teamName, onTeam, selectedUid, canWrite, canPlan, onSelect, onOverview, onInvite, onPlan,
 }: Props) {
   const [now] = useState(() => Date.now());
+  const [mine, setMine] = useState(false);
+  const led = clients.filter(c => c.leadCoachId === me);
+  const shown = mine ? led : clients;
   return (
     <>
       <div className="cl-list__head">
         <div>
           <div className="cl-title">Clients</div>
+          <button className="cl-team-link" onClick={onTeam}>{teamName}</button>
           <div className="cl-sub">{clients.length} of {seatLimit} seat{seatLimit === 1 ? '' : 's'} used</div>
         </div>
         <div className="cl-list__actions">
@@ -39,14 +49,28 @@ export function ClientList({
       </div>
 
       {!canWrite && (
-        <div className="cl-hint">Your subscription has ended: you can see your clients, but not plan or change anything.</div>
+        <div className="cl-hint">Your team's subscription has ended: you can see your clients, but not plan or change anything.</div>
       )}
       {error && <div className="cl-hint cl-hint--error">{error}</div>}
 
+      {clients.length > 0 && (
+        <div className="cl-filter" role="group" aria-label="Show">
+          <button className={`chip${!mine ? ' active' : ''}`} aria-pressed={!mine} onClick={() => setMine(false)}>All clients</button>
+          <button className={`chip${mine ? ' active' : ''}`} aria-pressed={mine} onClick={() => setMine(true)}>
+            My clients{led.length ? ` (${led.length})` : ''}
+          </button>
+        </div>
+      )}
+
       <div className="cl-rows">
-        {clients.map(c => (
-          <ClientRow key={c.uid} client={c} now={now} selected={c.uid === selectedUid} onSelect={() => onSelect(c.uid)} />
+        {shown.map(c => (
+          <ClientRow key={c.uid} client={c} me={me} orgExpiresAt={orgExpiresAt} now={now} selected={c.uid === selectedUid} onSelect={() => onSelect(c.uid)} />
         ))}
+        {loaded && mine && clients.length > 0 && led.length === 0 && (
+          <div className="cl-empty">
+            <p>You are not the lead coach of anyone yet. Pick a client, then Manage → Lead coach.</p>
+          </div>
+        )}
         {loaded && clients.length === 0 && (
           <div className="cl-empty">
             <p>No clients yet.</p>
@@ -60,9 +84,12 @@ export function ClientList({
   );
 }
 
-function ClientRow({ client, now, selected, onSelect }: { client: Client; now: number; selected: boolean; onSelect: () => void }) {
+function ClientRow({ client, me, orgExpiresAt, now, selected, onSelect }: {
+  client: Client; me: string; orgExpiresAt: number | null; now: number; selected: boolean; onSelect: () => void;
+}) {
   const recent = useLastWorkout(client.uid, toISODate(new Date(now)));
-  const access = accessSummary(client, now);
+  const access = accessSummary(client, orgExpiresAt, now);
+  const lead = client.leadCoachId ? (client.leadCoachId === me ? 'You' : client.leadCoachName || 'A coach') : null;
   const lastWeek = recent?.lastWeek ?? 0;
   const last = recent?.last ? { date: recent.last } : null;
 
@@ -75,6 +102,7 @@ function ClientRow({ client, now, selected, onSelect }: { client: Client; now: n
           {recent === null ? '…' : last ? `Last workout ${formatDisplayDate(last.date)}` : 'No workouts yet'}
           {lastWeek > 0 ? ` · ${lastWeek} in the last 7 days` : ''}
         </span>
+        {lead && <span className="cl-row__meta">Lead coach: {lead}</span>}
       </div>
       <span className={`cl-badge cl-badge--${access.tone}`}>{access.short}</span>
     </button>

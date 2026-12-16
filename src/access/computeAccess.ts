@@ -1,4 +1,4 @@
-import type { AccessProfile, AccessState, Modules, Role, TrainerInfo } from './types';
+import type { AccessProfile, AccessState, Modules, OrgInfo, Role } from './types';
 
 /**
  * Personal users and trainees keep write access for 7 days after their access
@@ -12,7 +12,7 @@ export interface Access {
   /** pending | active | grace | read-only | disabled. (signed-out and legacy are decided before a profile exists.) */
   state: AccessState;
   role: Role | null;
-  /** Modules the user can see, after trainer plan layering. */
+  /** Modules the user can see, after the org's plan layering. */
   modules: Modules;
   /** The user's own subscription expiry, epoch ms. */
   expiresAt: number | null;
@@ -24,15 +24,14 @@ export interface Access {
 /**
  * Pure mirror of `canWrite` and `moduleOn` in firestore.rules (spec §4–5).
  *
- * `trainer` is the trainee's trainer. Trainees cannot read their trainer's
- * profile, so when it is null the copies on the trainee's own profile
- * (`trainerStatus`, `trainerExpiresAt`, `trainerPlanModules`) are used.
+ * `org` is the org of a coach or client (ADR 0005); null when they have none
+ * or it has not loaded, which reads as no access.
  *
  * Expiry is exclusive, as in the rules: access ends at `expiresAt`, not after it.
  */
 export function computeAccess(
   profile: AccessProfile | null,
-  trainer: TrainerInfo | null,
+  org: OrgInfo | null,
   now: number,
 ): Access {
   if (!profile) return closed('pending', null, null);
@@ -51,27 +50,23 @@ export function computeAccess(
     }
 
     case 'trainer': {
-      if (own !== null && now < own) return open('active', profile, profile.modules, own);
-      return readOnly(profile, profile.modules);
+      // A coach writes while their org is active and before its end date; no grace.
+      if (profile.orgId && org && org.status === 'active' && now < org.expiresAt) {
+        return { ...open('active', profile, profile.modules, org.expiresAt), expiresAt: org.expiresAt };
+      }
+      return { ...readOnly(profile, profile.modules), expiresAt: org?.expiresAt ?? null };
     }
 
     case 'trainee': {
-      const t: TrainerInfo | null = trainer ?? (profile.trainerStatus
-        ? {
-            status: profile.trainerStatus,
-            expiresAt: profile.trainerExpiresAt ?? null,
-            planModules: profile.trainerPlanModules,
-          }
-        : null);
-      const plan = t?.planModules ?? NO_MODULES;
+      const plan = (profile.orgId && org?.planModules) || NO_MODULES;
       const modules: Modules = {
         workout: profile.modules.workout && plan.workout,
         nutrition: profile.modules.nutrition && plan.nutrition,
       };
-      // Access ends at the earlier of the trainee's and the trainer's end date
-      // (a disabled trainer ends it at once), then the grace.
-      if (own === null || !t || t.status !== 'active' || t.expiresAt === null) return readOnly(profile, modules);
-      return byExpiry(profile, modules, Math.min(own, t.expiresAt), GRACE_MS, now);
+      // Access ends at the earlier of the client's and the org's end date
+      // (a disabled or closed org ends it at once), then the grace.
+      if (own === null || !profile.orgId || !org || org.status !== 'active') return readOnly(profile, modules);
+      return byExpiry(profile, modules, Math.min(own, org.expiresAt), GRACE_MS, now);
     }
   }
 }

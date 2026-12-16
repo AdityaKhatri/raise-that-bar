@@ -3,7 +3,10 @@
 // unit-tested; AccountSync shows it as a banner and Profile in the Account card.
 
 import { GRACE_MS, computeAccess } from './computeAccess';
-import type { AccessProfile } from './types';
+import type { AccessProfile, OrgDoc } from './types';
+
+/** What a notice needs of the org (ADR 0005). */
+export type NoticeOrg = Pick<OrgDoc, 'name' | 'contactName' | 'contactEmail' | 'contactPhone' | 'status' | 'expiresAt' | 'planModules'>;
 
 const DAY = 24 * 60 * 60 * 1000;
 /** Paid personal access: say it is ending this many days before. */
@@ -15,10 +18,11 @@ export interface AccessNotice {
   /** One or two sentences, without the contact line. */
   text: string;
   /**
-   * The user should email the app's owner: 'keep' (to keep using the app after
-   * a trial) or 'renew'. null when someone else renews it (a trainee's trainer).
+   * Who to contact: the app's owner by email, 'keep' (to keep using the app
+   * after a trial) or 'renew'; or 'org', the client's organization (its contact
+   * person). null when there is nobody to name.
    */
-  contact: 'keep' | 'renew' | null;
+  contact: 'keep' | 'renew' | 'org' | null;
   /** Short form for the Profile screen. */
   short: string;
 }
@@ -29,12 +33,37 @@ export function formatDay(ms: number): string {
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-/** null when there is nothing to say (paid access running, admin, pending, disabled). */
-export function accessNotice(profile: AccessProfile | null, now: number, fmt: (ms: number) => string = formatDay): AccessNotice | null {
+/**
+ * null when there is nothing to say (paid access running, admin, pending,
+ * disabled). `org` is the org of a coach or client.
+ */
+export function accessNotice(
+  profile: AccessProfile | null, org: NoticeOrg | null, now: number, fmt: (ms: number) => string = formatDay,
+): AccessNotice | null {
   if (!profile) return null;
-  const access = computeAccess(profile, null, now);
+  const access = computeAccess(profile, org, now);
   const trainee = profile.role === 'trainee';
-  const trainer = profile.trainerName || 'your trainer';
+  const team = org?.name || 'your team';
+  const who = org?.contactName || team;
+  const orgContact = org && (org.contactEmail || org.contactPhone) ? 'org' as const : null;
+
+  if (profile.role === 'trainer' && org && access.state === 'active' && org.expiresAt - now <= EXPIRING_DAYS * DAY) {
+    const days = Math.max(1, Math.ceil((org.expiresAt - now) / DAY));
+    return {
+      kind: 'expiring', tone: 'info', contact: 'renew',
+      text: `${team}'s subscription ends on ${fmt(org.expiresAt - 1)} (${plural(days, 'day')} left).`,
+      short: `Until ${fmt(org.expiresAt - 1)}, ${plural(days, 'day')} left`,
+    };
+  }
+  if (profile.role === 'trainer' && access.state === 'read-only') {
+    return {
+      kind: 'ended', tone: 'info', contact: 'renew',
+      text: org && org.status === 'active'
+        ? `Read-only: ${team}'s subscription ended on ${fmt(org.expiresAt - 1)}. Your clients' history stays visible.`
+        : `Read-only: ${team} is not active. Your clients' history stays visible.`,
+      short: 'Ended (read-only)',
+    };
+  }
 
   if (profile.role === 'personal' && profile.trial === true && profile.expiresAt !== null) {
     if (access.state === 'active') {
@@ -70,8 +99,8 @@ export function accessNotice(profile: AccessProfile | null, now: number, fmt: (m
     const until = fmt(access.writableUntil - 1);
     return trainee
       ? {
-          kind: 'grace', tone: 'warn', contact: null,
-          text: `Your access through ${trainer} ended on ${ended}. You can keep logging until ${until}. Ask ${trainer} to renew it.`,
+          kind: 'grace', tone: 'warn', contact: orgContact,
+          text: `Your access through ${team} ended on ${ended}. You can keep logging until ${until}. Ask ${who} to renew it.`,
           short: `Ended ${ended}, logging until ${until}`,
         }
       : {
@@ -84,8 +113,8 @@ export function accessNotice(profile: AccessProfile | null, now: number, fmt: (m
   if (access.state === 'read-only') {
     return trainee
       ? {
-          kind: 'ended', tone: 'info', contact: null,
-          text: `Read-only: your access through ${trainer} has ended. Ask ${trainer} to renew it. Your history stays visible.`,
+          kind: 'ended', tone: 'info', contact: orgContact,
+          text: `Read-only: your access through ${team} has ended. Ask ${who} to renew it. Your history stays visible.`,
           short: 'Ended (read-only)',
         }
       : {

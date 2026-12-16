@@ -73,6 +73,7 @@ export function ClientPlan({ clientUid, canPlan, trainer, canComment, onPlan, on
       return (
         <AssignedDetail
           clientUid={clientUid}
+          coach={trainer}
           assigned={a}
           doneSessionId={sessionOf(a.id)}
           canPlan={canPlan}

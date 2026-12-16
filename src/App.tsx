@@ -258,9 +258,17 @@ export function App() {
               {view === 'today'    && <TodayView />}
               {view === 'plan'     && <PlanView />}
               {view === 'workouts' && (
-                <WorkoutsView onPlanForClients={trainer?.profile && trainer.canWrite && trainer.profile.planModules?.workout
-                  ? id => { setPlanWorkoutId(id); setView('clients'); }
-                  : undefined} />
+                <WorkoutsView
+                  onPlanForClients={trainer?.org && trainer.canWrite && trainer.org.planModules.workout
+                    ? id => { setPlanWorkoutId(id); setView('clients'); }
+                    : undefined}
+                  team={trainer?.org && trainer.profile ? {
+                    orgId: trainer.org.id,
+                    teamName: trainer.org.name,
+                    coach: { uid: trainer.uid, name: trainer.profile.displayName || trainer.profile.email || 'A coach' },
+                    canWrite: trainer.canWrite,
+                  } : undefined}
+                />
               )}
               {view === 'library'  && <ExercisesView onOpenEditor={() => setView('editor')} />}
               {view === 'profile'  && <ProfileView />}

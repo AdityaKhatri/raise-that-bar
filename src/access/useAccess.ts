@@ -4,8 +4,8 @@ import type { User } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { firebase } from '../lib/firebase';
 import { computeAccess } from './computeAccess';
-import { toProfile } from './profile';
-import type { AccessProfile, AccessState, Modules, Role } from './types';
+import { toOrg, toProfile } from './profile';
+import type { AccessProfile, AccessState, Modules, OrgDoc, Role } from './types';
 
 export interface AccessResult {
   state: AccessState;
@@ -17,7 +17,9 @@ export interface AccessResult {
   /** undefined while Firebase Auth restores the session. */
   user: User | null | undefined;
   profile: AccessProfile | null;
-  /** A profile snapshot (cached or server) has arrived for the current user. */
+  /** The org of a coach or client (ADR 0005); null otherwise or until it loads. */
+  org: OrgDoc | null;
+  /** A profile snapshot (cached or server) has arrived for the current user, and their org's when they have one. */
   profileLoaded: boolean;
   /** The server confirmed there is no profile doc yet: call requestAccess. */
   profileMissing: boolean;
@@ -34,14 +36,19 @@ interface Snap {
   error: string | null;
 }
 
+interface OrgSnap {
+  id: string;
+  org: OrgDoc | null;
+}
+
 const NO_MODULES: Modules = { workout: false, nutrition: false };
 const TICK_MS = 60_000;
 
-/** Firestore Timestamps to epoch ms, so the profile is plain data for computeAccess. */
 /**
- * Subscribes to the signed-in user's `users/{uid}` profile and derives the
- * access state (spec §5). Re-evaluates every minute so expiry takes effect
- * without a reload, and immediately when the profile changes (e.g. approval).
+ * Subscribes to the signed-in user's `users/{uid}` profile, and to their
+ * `orgs/{orgId}` when they are a coach or client, and derives the access state
+ * (spec §5). Re-evaluates every minute so expiry takes effect without a
+ * reload, and immediately when the profile or org changes (e.g. approval).
  */
 export function useAccess(): AccessResult {
   const { auth, db } = firebase();
@@ -71,12 +78,25 @@ export function useAccess(): AccessResult {
   const current = snap && snap.uid === uid ? snap : null;
   const profile = current?.profile ?? null;
 
-  const access = useMemo(() => computeAccess(profile, null, now), [profile, now]);
+  const orgId = profile && (profile.role === 'trainer' || profile.role === 'trainee') ? profile.orgId ?? null : null;
+  const [orgSnap, setOrgSnap] = useState<OrgSnap | null>(null);
+  useEffect(() => {
+    if (!orgId) return;
+    return onSnapshot(
+      doc(db, 'orgs', orgId),
+      s => setOrgSnap({ id: orgId, org: s.exists() ? toOrg(s.id, s.data()) : null }),
+      () => setOrgSnap({ id: orgId, org: null }),
+    );
+  }, [db, orgId]);
+  const orgCurrent = orgId && orgSnap?.id === orgId ? orgSnap : null;
+  const org = orgCurrent?.org ?? null;
+
+  const access = useMemo(() => computeAccess(profile, org, now), [profile, org, now]);
 
   if (!user) {
     return {
       state: 'signed-out', role: null, modules: NO_MODULES, expiresAt: null, canWrite: false, writableUntil: null,
-      user, profile: null, profileLoaded: false, profileMissing: false, fromCache: false, error: null,
+      user, profile: null, org: null, profileLoaded: false, profileMissing: false, fromCache: false, error: null,
     };
   }
 
@@ -84,7 +104,8 @@ export function useAccess(): AccessResult {
     ...access,
     user,
     profile,
-    profileLoaded: !!current && !current.error,
+    org,
+    profileLoaded: !!current && !current.error && (!orgId || !!orgCurrent),
     profileMissing: !!current && !current.error && !current.profile && !current.fromCache,
     fromCache: current?.fromCache ?? false,
     error: current?.error ?? null,

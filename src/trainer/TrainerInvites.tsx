@@ -1,30 +1,35 @@
-import { useEffect, useState } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
-import { firebase } from '../lib/firebase';
+import { useState } from 'react';
 import { buildInviteUrl } from '../lib/invite';
 import { InviteLink } from '../components/InviteLink/InviteLink';
 import { addMonthsInput, dateInputFromExpiry, expiryFromDateInput, todayInput } from '../admin/model';
-import { inviteState, looksLikeEmail, trainerInvite, trainerRevokeInvite, useOpenTraineeInvites, useSentInvites } from '../access/invites';
+import { inviteState, looksLikeEmail, trainerInvite, trainerRevokeInvite, useOpenOrgInvites, useSentInvites } from '../access/invites';
 import type { CreatedInvite, SentInvite } from '../access/invites';
-import type { AccessProfile, Modules } from '../access/types';
+import type { Modules, OrgDoc } from '../access/types';
 
 interface Props {
   uid: string;
-  profile: AccessProfile;
+  org: OrgDoc;
+  /** Clients in the org now; null while loading. */
+  clientCount: number | null;
   canWrite: boolean;
+  isManager: boolean;
 }
 
-/** Trainer: invite clients (Phase 4). Shown in the Clients tab's invite dialog. */
-export default function TrainerInvites({ uid, profile, canWrite }: Props) {
-  const plan: Modules = profile.planModules ?? { workout: false, nutrition: false };
-  const ownExpiry = profile.expiresAt ?? 0;
+/**
+ * Coach: invite clients into the org (Phase 4, ADR 0005). Shown in the Clients
+ * tab's invite dialog, with every client invite of the org.
+ */
+export default function TrainerInvites({ uid, org, clientCount, canWrite, isManager }: Props) {
+  const plan: Modules = org.planModules;
+  const ownExpiry = org.expiresAt;
   const [now] = useState(() => Date.now());
-  const sent = useSentInvites(uid);
-  const { items: invites, loaded, error: listError } = sent;
-  const trainees = useTraineeCount(uid);
+  const sent = useSentInvites({ orgId: org.id });
+  const { loaded, error: listError } = sent;
+  const invites = sent.items.filter(i => i.role === 'trainee');
+  const trainees = clientCount;
 
-  const openInvites = useOpenTraineeInvites(uid, now) ?? 0;
-  const seatLimit = profile.seatLimit ?? 0;
+  const openInvites = useOpenOrgInvites(org.id, now)?.clients ?? 0;
+  const seatLimit = org.seatLimit;
   const seatsUsed = (trainees ?? 0) + openInvites;
   const seatsFree = Math.max(0, seatLimit - seatsUsed);
 
@@ -67,9 +72,11 @@ export default function TrainerInvites({ uid, profile, canWrite }: Props) {
         {created ? (
           <InviteLink url={buildInviteUrl(created.inviteId, created.token)} expiresAt={created.linkExpiresAt} onDone={() => setCreated(null)} />
         ) : !canWrite ? (
-          <div className="profile-field-hint">Renew your subscription to invite clients.</div>
+          <div className="profile-field-hint">Your team's subscription is not active, so you can't invite clients.</div>
         ) : seatsFree === 0 ? (
-          <div className="profile-field-hint">All seats are in use. Revoke an open invite, or ask the admin for more seats.</div>
+          <div className="profile-field-hint">
+            All seats are in use. Revoke an open invite, or ask {isManager ? 'the admin' : 'your manager'} for more seats.
+          </div>
         ) : (
           <>
             <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
@@ -85,7 +92,7 @@ export default function TrainerInvites({ uid, profile, canWrite }: Props) {
               ))}
             </div>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-              <span className="profile-field-hint">Client access until (at most your own: {dateInputFromExpiry(ownExpiry)})</span>
+              <span className="profile-field-hint">Client access until (at most your team's: {dateInputFromExpiry(ownExpiry)})</span>
               <input
                 type="date"
                 value={until}
@@ -126,7 +133,7 @@ export default function TrainerInvites({ uid, profile, canWrite }: Props) {
         <div className="profile-card" style={{ marginTop: 12 }}>
           {listError && <div className="profile-field"><span className="profile-field-hint">{listError}</span></div>}
           {loaded && invites.map((i, idx) => (
-            <InviteRow key={i.id} invite={i} now={now} last={idx === invites.length - 1 && !sent.more} />
+            <InviteRow key={i.id} invite={i} me={uid} now={now} last={idx === invites.length - 1 && !sent.more} />
           ))}
           {(sent.more || sent.loadingMore) && (
             <div className="profile-field">
@@ -141,7 +148,7 @@ export default function TrainerInvites({ uid, profile, canWrite }: Props) {
   );
 }
 
-function InviteRow({ invite, now, last }: { invite: SentInvite; now: number; last: boolean }) {
+function InviteRow({ invite, me, now, last }: { invite: SentInvite; me: string; now: number; last: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const state = inviteState(invite, now);
@@ -164,7 +171,9 @@ function InviteRow({ invite, now, last }: { invite: SentInvite; now: number; las
           {state === 'accepted' ? invite.acceptedEmail ?? 'Accepted' : stateLabel(state)}
         </span>
         <span className="profile-field-hint">
-          Sent {new Date(invite.createdAt).toLocaleDateString()} · access until {new Date(invite.accessExpiresAt - 1).toLocaleDateString()}
+          Sent {new Date(invite.createdAt).toLocaleDateString()}
+          {' by '}{invite.invitedBy === me ? 'you' : invite.invitedByName || 'a coach'}
+          {' · access until '}{new Date(invite.accessExpiresAt - 1).toLocaleDateString()}
         </span>
         {error && <span className="profile-field-hint" style={{ color: 'var(--accent)' }}>{error}</span>}
       </div>
@@ -185,20 +194,9 @@ function stateLabel(state: ReturnType<typeof inviteState>): string {
   }
 }
 
-/** One month from now, but never past the trainer's own expiry. */
+/** One month from now, but never past the org's end date. */
 function defaultUntil(ownExpiry: number, now: number): string {
   const month = addMonthsInput(null, 1, now);
   const own = dateInputFromExpiry(ownExpiry);
   return month < own ? month : own;
-}
-
-/** Active trainees of this trainer (rules allow the filtered list). null while loading. */
-function useTraineeCount(uid: string): number | null {
-  const [count, setCount] = useState<{ uid: string; n: number } | null>(null);
-  useEffect(() => onSnapshot(
-    query(collection(firebase().db, 'users'), where('role', '==', 'trainee'), where('trainerId', '==', uid)),
-    s => setCount({ uid, n: s.size }),
-    () => setCount({ uid, n: 0 }),
-  ), [uid]);
-  return count && count.uid === uid ? count.n : null;
 }

@@ -36,6 +36,7 @@
   gap: 12px;
   padding: calc(var(--safe-top) + 18px) 16px 12px;
 }
+.cl-list__head { flex-wrap: wrap; }
 .cl-list__actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 
 .cl-title {
@@ -52,6 +53,23 @@
   font-size: 11px;
   color: var(--fg-mute);
 }
+
+.cl-team-link {
+  display: block;
+  white-space: nowrap;
+  margin-top: 2px;
+  padding: 0;
+  background: none;
+  border: 0;
+  font-family: var(--body);
+  font-size: 12px;
+  color: var(--accent);
+  cursor: pointer;
+  text-align: left;
+}
+.cl-team-link:hover { text-decoration: underline; }
+.cl-filter { display: flex; gap: 6px; padding: 0 16px 10px; }
+.cl-select { width: auto; min-width: 0; }
 
 .cl-rows { display: flex; flex-direction: column; padding: 0 8px; }
 
@@ -339,6 +357,25 @@
 .cl-checks--col { flex-direction: column; gap: 8px; }
 .cl-check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--fg); cursor: pointer; }
 .cl-check.is-off { color: var(--fg-mute); cursor: default; }
+
+/* ── Team ───────────────────────────────────────────────────────────────── */
+
+.cl-team { display: flex; flex-direction: column; gap: 14px; }
+.cl-team__head { display: flex; align-items: center; gap: 12px; }
+.cl-team__who { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cl-team__seats { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--fg-dim); }
+.cl-team__logo-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cl-team__coaches { display: flex; flex-direction: column; }
+.cl-team__coach {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.cl-team__coach:last-child { border-bottom: 0; }
+.btn.is-disabled { opacity: 0.5; pointer-events: none; }
 
 /* ── Plan sheet ───────────────────────────────────────────────────────────── */
 

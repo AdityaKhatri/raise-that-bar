@@ -10,9 +10,11 @@ import type { Notice } from './ClientsView';
  * templates. Saving rewrites that assignedWorkouts doc only: the template and
  * other clients' copies stay as they are. Full screen, over the Clients tab.
  */
-export function AssignedEditor({ clientUid, clientName, assigned, library, onClose, onNotice }: {
+export function AssignedEditor({ clientUid, clientName, coach, assigned, library, onClose, onNotice }: {
   clientUid: string;
   clientName: string;
+  /** The coach saving (any coach of the org may edit; ADR 0005). */
+  coach: { uid: string; name: string };
   assigned: AssignedWorkout;
   library: Map<string, Exercise>;
   onClose: () => void;
@@ -30,7 +32,7 @@ export function AssignedEditor({ clientUid, clientName, assigned, library, onClo
   const latest = useRef(assigned);
 
   async function save(w: Workout) {
-    latest.current = editedAssigned(latest.current, w, library, Date.now());
+    latest.current = editedAssigned(latest.current, w, library, Date.now(), coach);
     // Shows at once through the local cache; a refusal comes back as a notice.
     saveAssigned(clientUid, latest.current).catch((e: Error) => onNotice({ text: `Not saved: ${e.message}`, error: true }));
   }
@@ -42,7 +44,7 @@ export function AssignedEditor({ clientUid, clientName, assigned, library, onClo
         onSave={save}
         onBack={onClose}
         onDiscard={onClose}
-        hint={`${clientName}'s workout on ${formatDisplayDate(assigned.date)}. Changes apply to this day only, not to your template.`}
+        hint={`${clientName}'s workout on ${formatDisplayDate(assigned.date)}. Changes apply to this day only, not to the template.`}
       />
     </div>
   );

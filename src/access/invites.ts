@@ -7,7 +7,7 @@ import type { Paged } from '../lib/pagedQuery';
 import type { Timestamp } from 'firebase/firestore';
 import { firebase } from '../lib/firebase';
 import type { PendingInvite } from '../lib/invite';
-import type { Modules, Role } from './types';
+import type { Modules, OrgRole, Role } from './types';
 
 // Client side of the invite callables (spec §3) and the inviter's live list.
 // Firebase is imported here, so only account-mode code loads this module.
@@ -19,9 +19,11 @@ export interface InvitePreview {
   role: InviteRole;
   inviterName: string;
   inviterRole: Role | null;
+  /** The org a coach or client invite joins (ADR 0005). */
+  orgName: string | null;
+  orgLogo: string | null;
+  orgRole: OrgRole | null;
   modules: Modules;
-  planModules: Modules | null;
-  seatLimit: number | null;
   accessExpiresAt: number;
   linkExpiresAt: number;
 }
@@ -38,9 +40,10 @@ export interface SentInvite {
   role: InviteRole;
   status: InviteStatus;
   invitedBy: string;
+  invitedByName?: string;
+  orgId?: string;
+  orgRole?: OrgRole;
   modules: Modules;
-  planModules?: Modules;
-  seatLimit?: number;
   accessExpiresAt: number;
   linkExpiresAt: number;
   createdAt: number;
@@ -75,6 +78,8 @@ export interface MyInvite {
   inviteId: string;
   role: InviteRole;
   inviterName: string;
+  /** The team a coach or client invite joins (ADR 0005). */
+  orgName: string | null;
   modules: Modules | null;
   accessExpiresAt: number;
   linkExpiresAt: number;
@@ -86,19 +91,18 @@ export const trainerInvite = (data: { modules: Modules; accessExpiresAt: number;
   call<CreatedInvite>('trainerInvite', data);
 export const trainerRevokeInvite = (inviteId: string) => call<{ ok: true }>('trainerRevokeInvite', { inviteId });
 
-export const adminInvite = (data: {
-  role: 'trainer' | 'personal';
-  accessExpiresAt: number;
-  modules?: Modules;
-  planModules?: Modules;
-  seatLimit?: number;
-  linkDays?: number;
-  emailHint?: string;
-}) => call<CreatedInvite>('adminInvite', data);
+export const adminInvite = (data: (
+  | { role: 'personal'; accessExpiresAt: number; modules: Modules }
+  | { role: 'trainer'; orgId: string; orgRole: OrgRole }
+) & { linkDays?: number; emailHint?: string }) => call<CreatedInvite>('adminInvite', data);
+
+/** Manager (or admin, with orgId): invite a coach into the org. */
+export const orgInviteCoach = (data: { orgRole: OrgRole; orgId?: string; linkDays?: number; emailHint?: string }) =>
+  call<CreatedInvite>('orgInviteCoach', data);
 
 /** Loose check before sending; the callable validates for real. */
 export const looksLikeEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
-/** A trainee ends the link to their trainer; the account goes back to waiting for approval. */
+/** A client leaves their org; the account goes back to waiting for approval. */
 export const leaveTrainer = () => call<{ ok: true }>('leaveTrainer', {});
 
 export const adminRevokeInvite = (inviteId: string) => call<{ ok: true }>('adminRevokeInvite', { inviteId });
@@ -112,9 +116,10 @@ function toSentInvite(id: string, d: Record<string, unknown>): SentInvite {
     role: d.role as InviteRole,
     status: d.status as InviteStatus,
     invitedBy: d.invitedBy as string,
+    invitedByName: d.invitedByName as string | undefined,
+    orgId: d.orgId as string | undefined,
+    orgRole: d.orgRole as OrgRole | undefined,
     modules: d.modules as Modules,
-    planModules: d.planModules as Modules | undefined,
-    seatLimit: d.seatLimit as number | undefined,
     accessExpiresAt: ms(d.accessExpiresAt) ?? 0,
     linkExpiresAt: ms(d.linkExpiresAt) ?? 0,
     createdAt: ms(d.createdAt) ?? 0,
@@ -129,36 +134,43 @@ export const INVITES_PAGE = 20;
 
 export type SentInvitesState = Paged<SentInvite>;
 
+/** Whose invites a list shows: one sender's, one org's (its coaches see them all), or every invite (admins). */
+export type InviteScope = { sender: string } | { orgId: string } | null;
+
 /**
- * The sent invites, newest first, a page at a time (live). `sender` set: that
- * user's invites (rules require the filter; needs the invitedBy + createdAt
- * index in firestore.indexes.json). null: every invite (admins only).
+ * The sent invites, newest first, a page at a time (live). The rules require
+ * the filter; each needs its index in firestore.indexes.json (invitedBy or
+ * orgId, with createdAt).
  */
-export function useSentInvites(sender: string | null, enabled = true): SentInvitesState {
+export function useSentInvites(scope: InviteScope, enabled = true): SentInvitesState {
   const coll = () => collection(firebase().db, 'invites');
+  const key = !scope ? '*' : 'sender' in scope ? `by/${scope.sender}` : `org/${scope.orgId}`;
   return usePagedQuery<SentInvite>(
-    enabled ? `invites/${sender ?? '*'}` : null,
-    () => (sender
-      ? query(coll(), where('invitedBy', '==', sender), orderBy('createdAt', 'desc'))
-      : query(coll(), orderBy('createdAt', 'desc'))),
+    enabled ? `invites/${key}` : null,
+    () => (!scope
+      ? query(coll(), orderBy('createdAt', 'desc'))
+      : 'sender' in scope
+        ? query(coll(), where('invitedBy', '==', scope.sender), orderBy('createdAt', 'desc'))
+        : query(coll(), where('orgId', '==', scope.orgId), orderBy('createdAt', 'desc'))),
     INVITES_PAGE,
     (d, id) => toSentInvite(id, d),
   );
 }
 
 /**
- * How many of `sender`'s trainee invites are still open (they hold a seat
- * until used, revoked or expired). Reads only the open ones, not the history.
+ * How many of an org's client and coach invites are still open (they hold a
+ * seat until used, revoked or expired). Reads only the open ones.
  */
-export function useOpenTraineeInvites(sender: string, now: number): number | null {
-  const [state, setState] = useState<{ sender: string; invites: SentInvite[] } | null>(null);
+export function useOpenOrgInvites(orgId: string, now: number): { clients: number; coaches: number } | null {
+  const [state, setState] = useState<{ orgId: string; invites: SentInvite[] } | null>(null);
   useEffect(() => onSnapshot(
-    query(collection(firebase().db, 'invites'), where('invitedBy', '==', sender), where('status', '==', 'open')),
-    snap => setState({ sender, invites: snap.docs.map(d => toSentInvite(d.id, d.data())) }),
-    () => setState({ sender, invites: [] }),
-  ), [sender]);
-  if (state?.sender !== sender) return null;
-  return state.invites.filter(i => i.role === 'trainee' && inviteState(i, now) === 'open').length;
+    query(collection(firebase().db, 'invites'), where('orgId', '==', orgId), where('status', '==', 'open')),
+    snap => setState({ orgId, invites: snap.docs.map(d => toSentInvite(d.id, d.data())) }),
+    () => setState({ orgId, invites: [] }),
+  ), [orgId]);
+  if (state?.orgId !== orgId) return null;
+  const open = state.invites.filter(i => inviteState(i, now) === 'open');
+  return { clients: open.filter(i => i.role === 'trainee').length, coaches: open.filter(i => i.role === 'trainer').length };
 }
 
 /** What to show for an invite's state; an open invite past its link expiry reads as expired. */

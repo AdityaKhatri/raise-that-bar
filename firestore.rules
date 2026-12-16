@@ -8,12 +8,23 @@ rules_version = '2';
 //
 // Collection: users            Document ID: Firebase Auth uid
 //   Written only by Cloud Functions or in the console (role, status, expiresAt,
-//   modules, trial, trainerId, planModules, targetsSetBy, ...). See spec §2.
+//   modules, trial, orgId, orgRole, leadCoachId, targetsSetBy, ...). See spec §2.
 //   Clients never write it, so no client can change its own role or access.
+//   Read by the owner, the admin, and the coaches of the same org (its clients
+//   and fellow coaches; ADR 0005).
+//
+// Collection: orgs             Written only by Cloud Functions (spec §2b).
+//   name, contact, logo, status ('active'|'disabled'|'closed'), expiresAt
+//   (timestamp), planModules, seatLimit, coachLimit. Read by the admin, its
+//   coaches and its clients. A coach's access, and a client's, come from it.
+//   orgs/{orgId}/workouts/{id}: shared workout templates, read and written by
+//   the org's coaches while they may write (shape of workouts/{id} plus
+//   exercises: list (<= 100), updatedBy (== the writing coach), updatedByName).
 //
 // Collection: invites          Written only by Cloud Functions (spec §2).
-//   Read by an admin, or by the user who sent it (invitedBy) so they can see
-//   its status and who accepted. Holds only a hash of the link token.
+//   Read by an admin, the user who sent it (invitedBy), and the coaches of the
+//   invite's org, so they see its status and who accepted. Holds only a hash
+//   of the link token.
 //
 // Per-user data: subcollections of users/{uid}. Mirrors the IndexedDB stores
 // (spec "FirestoreSync design"). Each doc id is the local key. Every live doc
@@ -33,21 +44,22 @@ rules_version = '2';
 //   - unplanned: bool, notes: string (<= 5000), estimatedKcal: number|null (optional)
 //   - assignedId: string|null (<= 100) (optional) - the assignedWorkouts doc it was started from
 //
-// assignedWorkouts/{id}   (workout module; written by the current trainer only)
+// assignedWorkouts/{id}   (workout module; written by the coaches of the client's org)
 //   - id (== doc id), date (YYYY-MM-DD), updatedAt (required)
 //   - workout: map (required) { name: string (1..200), groups: list (<= 50), notes: string (<= 5000, optional) }
-//   - assignedBy: string (required, == the writing trainer's uid; immutable per doc)
+//   - assignedBy: string (required, == the creating coach's uid on create; immutable per doc)
+//   - updatedBy: string (required on update, == the writing coach's uid)
 //   - exercises: list (<= 100), sourceWorkoutId: string|null (<= 100), note: string (<= 1000),
-//     assignedByName: string (<= 200) (optional)
+//     assignedByName, updatedByName: string (<= 200) (optional)
 //
-// sessionComments/{id}    (workout module; written by the current trainer only)
+// sessionComments/{id}    (workout module; written by the coaches of the client's org)
 //   A trainer's comment on one of the client's sessions; the client reads it.
 //   - id (== doc id), sessionId: string (1..100), text: string (1..2000),
 //     authorId (== the writing trainer's uid; immutable per doc), authorName: string (<= 200),
 //     createdAt: number (epoch ms), updatedAt (all required)
 //   - sessionId and createdAt never change once written
 //
-// nutritionComments/{id}  (nutrition module; written by the current trainer only)
+// nutritionComments/{id}  (nutrition module; written by the coaches of the client's org)
 //   A trainer's comment on one day of the client's eating; the client reads it.
 //   - id (== doc id), date: string (YYYY-MM-DD), text: string (1..2000),
 //     authorId (== the writing trainer's uid; immutable per doc), authorName: string (<= 200),
@@ -89,7 +101,7 @@ rules_version = '2';
 //   - id (== doc id), date (effective from), targetCalories: number (0..20000),
 //     setBy == caller uid, setByRole == 'self', updatedAt (required)
 //   - calculatedMaintenance / weightAtTime: number|null, note: string (<= 1000) (optional)
-//   Trainer-set targets are written by trainerSetTargets (Admin SDK), never here.
+//   Coach-set targets are written by trainerSetTargets (Admin SDK, with setByName), never here.
 //
 // stats/{id}              (read by owner and trainer; written only by Cloud Functions)
 //   Per-user stats derived from sessions, foodLogs and bodyweight
@@ -137,37 +149,41 @@ service cloud.firestore {
           && profile(request.auth.uid).status == 'active';
     }
 
+    function orgPath(id) { return /databases/$(db)/documents/orgs/$(id); }
+    function org(id) { return get(orgPath(id)).data; }
+
     // ----- Access (mirrors src/access/computeAccess.ts) -----
 
     // Personal users and trainees keep writing for 7 days after their access
-    // ends (the grace). A free trial (trial: true) has none. Trainers have none.
+    // ends (the grace). A free trial (trial: true) has none. Coaches have none.
     function inGrace(t) {
       return t is timestamp && request.time < t + duration.value(7, 'd');
     }
 
-    // A trainee's trainer is active, and their subscription has not ended more
-    // than the grace ago.
-    function trainerOk(p) {
-      let t = profile(p.trainerId);
-      return t.status == 'active' && inGrace(t.expiresAt);
+    // Profile p (a coach or client) belongs to an org that exists.
+    function hasOrg(p) {
+      return p.get('orgId', '') is string && p.get('orgId', '') != '' && exists(orgPath(p.orgId));
     }
 
-    // Can the owner of profile p write their own data right now?
+    // Can the owner of profile p write their own data right now? A coach's
+    // access is their org's; a client's is theirs and the org's (ADR 0005).
     function canWrite(p) {
       return p.status == 'active' && (
         p.role == 'admin' ||
         (p.role == 'personal' && p.get('trial', false) == true
             && p.expiresAt is timestamp && request.time < p.expiresAt) ||
         (p.role == 'personal' && p.get('trial', false) != true && inGrace(p.expiresAt)) ||
-        (p.role == 'trainer' && p.expiresAt is timestamp && request.time < p.expiresAt) ||
-        (p.role == 'trainee' && inGrace(p.expiresAt) && trainerOk(p))
+        (p.role == 'trainer' && hasOrg(p) && org(p.orgId).status == 'active'
+            && request.time < org(p.orgId).expiresAt) ||
+        (p.role == 'trainee' && inGrace(p.expiresAt) && hasOrg(p)
+            && org(p.orgId).status == 'active' && inGrace(org(p.orgId).expiresAt))
       );
     }
 
-    // Module m is on for profile p (trainees: also on in the trainer's plan).
+    // Module m is on for profile p (clients: also on in the org's plan).
     function moduleOn(p, m) {
       return p.modules[m] == true
-          && (p.role != 'trainee' || profile(p.trainerId).planModules[m] == true);
+          && (p.role != 'trainee' || (hasOrg(p) && org(p.orgId).planModules[m] == true));
     }
 
     // The owner may write their data now, with module m on ('' = always-on data).
@@ -177,20 +193,27 @@ service cloud.firestore {
           && (m == '' || moduleOn(profile(uid), m));
     }
 
-    // The caller is the current, active trainer of user uid.
-    function isTrainerOf(uid) {
-      let p = profile(uid);
-      return isAuthenticated() && p.role == 'trainee' && p.trainerId == request.auth.uid
-          && profile(request.auth.uid).status == 'active';
+    // The caller is an active coach of org orgId.
+    function isCoachIn(orgId) {
+      return isAuthenticated() && exists(userPath(request.auth.uid))
+          && profile(request.auth.uid).role == 'trainer'
+          && profile(request.auth.uid).status == 'active'
+          && profile(request.auth.uid).get('orgId', '') == orgId;
     }
 
-    // User data: owner and their current trainer only. Admin is deliberately excluded.
+    // User uid is a client, and the caller an active coach of the same org.
+    function isTrainerOf(uid) {
+      let p = profile(uid);
+      return p.role == 'trainee' && p.get('orgId', '') != '' && isCoachIn(p.orgId);
+    }
+
+    // User data: the owner and the coaches of their org. Admin is deliberately excluded.
     function canRead(uid) {
       return isOwner(uid) || (isAuthenticated() && exists(userPath(uid)) && isTrainerOf(uid));
     }
 
-    // The caller is uid's current trainer, may write right now (active, not
-    // expired), and uid's workout module is on: may plan workouts for uid and
+    // The caller coaches uid (same org), may write right now (org active, not
+    // ended), and uid's workout module is on: may plan workouts for uid and
     // comment on their sessions.
     function trainerCanPlan(uid) {
       return isAuthenticated() && exists(userPath(uid)) && isTrainerOf(uid)
@@ -287,14 +310,37 @@ service cloud.firestore {
               && tagAt(d.tags, 5) && tagAt(d.tags, 6) && tagAt(d.tags, 7) && tagAt(d.tags, 8) && tagAt(d.tags, 9));
     }
 
-    // A trainer-planned workout: written only by the trainer, as themselves.
+    // A shared org workout: a workout template plus the custom exercises it
+    // uses, saved by a coach as themselves.
+    function isValidOrgWorkout(d, id) {
+      return d.keys().hasOnly(['id', 'name', 'notes', 'groups', 'archived', 'tags', 'exercises',
+                               'updatedBy', 'updatedByName', 'updatedAt'])
+          && d.keys().hasAll(['id', 'name', 'groups', 'updatedBy', 'updatedAt'])
+          && d.id == id && str(d, 'id', 100)
+          && str(d, 'name', 200) && d.name.size() > 0
+          && d.groups is list && d.groups.size() <= 50
+          && d.updatedBy == request.auth.uid
+          && optStr(d, 'updatedByName', 200)
+          && optList(d, 'exercises', 100)
+          && validUpdatedAt(d)
+          && optStr(d, 'notes', 5000)
+          && optBool(d, 'archived')
+          && validTags(d);
+    }
+
+    // A coach-planned workout.
+    // assignedBy is the coach who created it (checked by the create and update
+    // rules); updatedBy, when present, the coach writing now.
     function isValidAssignedWorkout(d, id) {
       return d.keys().hasOnly(['id', 'date', 'workout', 'exercises', 'sourceWorkoutId', 'note',
-                               'assignedBy', 'assignedByName', 'updatedAt', 'syncedAt'])
+                               'assignedBy', 'assignedByName', 'updatedBy', 'updatedByName',
+                               'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['id', 'date', 'workout', 'assignedBy', 'updatedAt'])
           && d.id == id && str(d, 'id', 100)
           && isDate(d.date)
-          && d.assignedBy == request.auth.uid
+          && str(d, 'assignedBy', 128)
+          && (!('updatedBy' in d) || d.updatedBy == request.auth.uid)
+          && optStr(d, 'updatedByName', 200)
           && d.workout is map
           && d.workout.keys().hasOnly(['name', 'notes', 'groups'])
           && d.workout.keys().hasAll(['name', 'groups'])
@@ -446,12 +492,12 @@ service cloud.firestore {
     // ===============================================================
 
     match /users/{uid} {
-      // Owner, admin, or current trainer. Uses resource.data so a trainer can
-      // list their trainees; the query must filter on both
-      // role == 'trainee' and trainerId == <own uid>, or rules deny it.
+      // Owner, admin, or a coach of the same org (its clients and fellow
+      // coaches). Uses resource.data so a coach can list them; the query must
+      // filter on orgId == <own org>, or rules deny it.
       allow read: if isOwner(uid) || isAdmin()
-                  || (isAuthenticated() && resource.data.role == 'trainee'
-                      && resource.data.trainerId == request.auth.uid);
+                  || (isAuthenticated() && resource.data.get('orgId', '') != ''
+                      && isCoachIn(resource.data.orgId));
       allow write: if false;   // Cloud Functions only
 
       // Each data collection: read by owner or current trainer; created and
@@ -485,21 +531,26 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // Trainer-planned workouts: written only by the current trainer (while
-      // they may write and the client's workout module is on), never over a
-      // doc another trainer assigned. The client only reads them.
+      // Coach-planned workouts: written by any coach of the client's org (while
+      // they may write and the client's workout module is on). assignedBy is the
+      // creator and never changes; updatedBy is whoever saves. The client only reads.
       match /assignedWorkouts/{id} {
         allow read: if canRead(uid);
         allow create: if stamped() && trainerCanPlan(uid)
-                      && (isValidAssignedWorkout(request.resource.data, id) || isTombstone(request.resource.data));
+                      && (isTombstone(request.resource.data)
+                          || (isValidAssignedWorkout(request.resource.data, id)
+                              && request.resource.data.assignedBy == request.auth.uid));
         allow update: if stamped() && trainerCanPlan(uid) && notOlder()
-                      && resource.data.get('assignedBy', request.auth.uid) == request.auth.uid
-                      && (isValidAssignedWorkout(request.resource.data, id) || isTombstone(request.resource.data));
+                      && (isTombstone(request.resource.data)
+                          || (isValidAssignedWorkout(request.resource.data, id)
+                              && request.resource.data.get('updatedBy', '') == request.auth.uid
+                              && request.resource.data.assignedBy
+                                 == resource.data.get('assignedBy', request.resource.data.assignedBy)));
         allow delete: if false;
       }
 
-      // Trainer comments on sessions: same writer as assignedWorkouts (the current,
-      // writable trainer, client's workout module on), only over their own docs.
+      // Coach comments on sessions: same writers as assignedWorkouts (a writable
+      // coach of the client's org, workout module on), each only over their own docs.
       match /sessionComments/{id} {
         allow read: if canRead(uid);
         allow create: if stamped() && trainerCanPlan(uid)
@@ -511,8 +562,8 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // Trainer comments on days of eating: the current, writable trainer, client's
-      // nutrition module on, only over their own docs. The client only reads them.
+      // Coach comments on days of eating: a writable coach of the client's org,
+      // nutrition module on, each only over their own docs. The client only reads them.
       match /nutritionComments/{id} {
         allow read: if canRead(uid);
         allow create: if stamped() && trainerCanCoachNutrition(uid)
@@ -585,10 +636,30 @@ service cloud.firestore {
       }
     }
 
-    match /invites/{inviteId} {
-      // Uses resource.data so the inviter's list query (where invitedBy == me) passes.
+    // Organizations (ADR 0005): read by the admin, its coaches and its clients.
+    match /orgs/{orgId} {
       allow read: if isAdmin()
-                  || (isAuthenticated() && resource.data.invitedBy == request.auth.uid);
+                  || (isAuthenticated() && exists(userPath(request.auth.uid))
+                      && profile(request.auth.uid).get('orgId', '') == orgId);
+      allow write: if false;   // Cloud Functions only
+
+      // Shared workout templates: the org's coaches, while they may write.
+      // Not synced, so a real delete is allowed.
+      match /workouts/{id} {
+        allow read: if isCoachIn(orgId);
+        allow create, update: if isCoachIn(orgId) && canWrite(profile(request.auth.uid))
+                              && isValidOrgWorkout(request.resource.data, id);
+        allow delete: if isCoachIn(orgId) && canWrite(profile(request.auth.uid));
+      }
+    }
+
+    match /invites/{inviteId} {
+      // Uses resource.data so list queries pass: the inviter's (where invitedBy
+      // == me) and a coach's (where orgId == my org).
+      allow read: if isAdmin()
+                  || (isAuthenticated() && resource.data.invitedBy == request.auth.uid)
+                  || (isAuthenticated() && resource.data.get('orgId', '') != ''
+                      && isCoachIn(resource.data.orgId));
       allow write: if false;   // Cloud Functions only
     }
 

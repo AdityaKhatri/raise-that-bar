@@ -12,6 +12,7 @@ import {
 } from 'firebase/firestore';
 import { computeAccess } from '../../src/access/computeAccess';
 import type { AccessProfile } from '../../src/access/types';
+import { clientProfile, coachProfile, seedOrg, LEGACY_FIELDS } from './orgFixtures';
 
 // Runs under `firebase emulators:exec` (auth, firestore, functions).
 // Covers handoff acceptance: pending profile on first sign-in, adminApprove
@@ -171,12 +172,40 @@ describe('adminApprove', () => {
     expect(p!.approvedBy).toBeTruthy();
   });
 
-  it('approves a trainer with plan modules and seat limit', async () => {
+  it('approves a trainer as the manager of a new org', async () => {
     const u = await createUser();
     await (await client(u)).call('requestAccess', { legacy: true });
     const a = await client(await createUser({ admin: true }));
-    await a.call('adminApprove', { uid: u.uid, role: 'trainer', expiresAt: new Date(Date.now() + DAY).toISOString(), planModules: { workout: true, nutrition: true }, seatLimit: 10 });
-    expect(await profileOf(u.uid)).toMatchObject({ role: 'trainer', status: 'active', planModules: { workout: true, nutrition: true }, modules: { workout: true, nutrition: true }, seatLimit: 10 });
+    const expiresAt = Date.now() + 30 * DAY;
+    await a.call('adminApprove', {
+      uid: u.uid, role: 'trainer',
+      newOrg: { name: 'Lift Club', expiresAt: new Date(expiresAt).toISOString(), planModules: { workout: true, nutrition: false }, seatLimit: 10, coachLimit: 3 },
+    });
+    const p = await profileOf(u.uid);
+    expect(p).toMatchObject({ role: 'trainer', status: 'active', orgRole: 'manager', expiresAt: null, modules: { workout: true, nutrition: false } });
+    expect(p).not.toHaveProperty('planModules');
+    expect(p).not.toHaveProperty('trial');
+    const org = (await getAdminDb(admin).collection('orgs').doc(p!.orgId).get()).data();
+    expect(org).toMatchObject({
+      name: 'Lift Club', status: 'active', seatLimit: 10, coachLimit: 3, planModules: { workout: true, nutrition: false },
+      contactEmail: u.email, logo: null,
+    });
+    expect(org!.expiresAt.toMillis()).toBe(expiresAt);
+  });
+
+  it('approves a trainer as a coach of an existing org, within its coach seats', async () => {
+    const a = await client(await createUser({ admin: true }));
+    const orgId = await seedOrg(getAdminDb(admin), { coachLimit: 1, planModules: { workout: true, nutrition: true } });
+    const u = await createUser();
+    await (await client(u)).call('requestAccess', { legacy: true });
+    await a.call('adminApprove', { uid: u.uid, role: 'trainer', orgId, orgRole: 'coach' });
+    expect(await profileOf(u.uid)).toMatchObject({ role: 'trainer', orgId, orgRole: 'coach', modules: { workout: true, nutrition: true } });
+    const v = await createUser();
+    await (await client(v)).call('requestAccess', { legacy: true });
+    await expectCode(a.call('adminApprove', { uid: v.uid, role: 'trainer', orgId, orgRole: 'coach' }), 'resource-exhausted');
+    await expectCode(a.call('adminApprove', { uid: v.uid, role: 'trainer', orgId: 'missing', orgRole: 'coach' }), 'not-found');
+    await expectCode(a.call('adminApprove', { uid: v.uid, role: 'trainer', orgId, orgRole: 'owner' }), 'invalid-argument');
+    expect((await profileOf(v.uid))!.status).toBe('pending');
   });
 
   it('refuses trainee and admin roles, and non-pending profiles', async () => {
@@ -229,31 +258,18 @@ describe('adminUpdate', () => {
     expect(p!.expiresAt.toMillis()).toBe(expiresAt);
   });
 
-  it('cascades trainer changes onto trainees and turns off modules the plan drops', async () => {
-    const t = await createUser();
-    await (await client(t)).call('requestAccess', { legacy: true });
+  it('refuses plan and seat fields, and a coach\'s end date (they are the org\'s)', async () => {
     const a = await client(await createUser({ admin: true }));
-    await a.call('adminApprove', { uid: t.uid, role: 'trainer', expiresAt: Date.now() + 30 * DAY, planModules: { workout: true, nutrition: true }, seatLimit: 5 });
-
-    // Trainee links come from acceptInvite (Phase 4); seed one directly.
-    const traineeUid = `trainee_${seq++}`;
-    await getAdminDb(admin).collection('users').doc(traineeUid).set({
-      email: 'trainee@example.com', displayName: 'Trainee', role: 'trainee', status: 'active',
-      expiresAt: AdminTimestamp.fromMillis(Date.now() + 20 * DAY), modules: { workout: true, nutrition: true },
-      trainerId: t.uid, trainerStatus: 'active', trainerExpiresAt: AdminTimestamp.fromMillis(Date.now() + 30 * DAY),
-      trainerPlanModules: { workout: true, nutrition: true }, source: 'invite', createdAt: AdminTimestamp.now(),
+    const orgId = await seedOrg(getAdminDb(admin));
+    const coachUid = `coach_${seq++}`;
+    await getAdminDb(admin).collection('users').doc(coachUid).set({
+      email: 'c@example.com', displayName: 'Coach', source: 'invite', createdAt: AdminTimestamp.now(), ...coachProfile(orgId),
     });
-
-    const newExpiry = Date.now() + 90 * DAY;
-    const res = await a.call<{ traineesUpdated: number }>('adminUpdate', { uid: t.uid, expiresAt: newExpiry, planModules: { workout: true, nutrition: false } });
-    expect(res.traineesUpdated).toBe(1);
-    let tp = await profileOf(traineeUid);
-    expect(tp).toMatchObject({ trainerStatus: 'active', trainerPlanModules: { workout: true, nutrition: false }, modules: { workout: true, nutrition: false } });
-    expect(tp!.trainerExpiresAt.toMillis()).toBe(newExpiry);
-
-    await a.call('adminUpdate', { uid: t.uid, status: 'disabled' });
-    tp = await profileOf(traineeUid);
-    expect(tp!.trainerStatus).toBe('disabled');
+    await expectCode(a.call('adminUpdate', { uid: coachUid, planModules: { workout: true, nutrition: true } }), 'invalid-argument');
+    await expectCode(a.call('adminUpdate', { uid: coachUid, seatLimit: 4 }), 'invalid-argument');
+    await expectCode(a.call('adminUpdate', { uid: coachUid, expiresAt: Date.now() + DAY }), 'invalid-argument');
+    await a.call('adminUpdate', { uid: coachUid, status: 'disabled' });
+    expect((await profileOf(coachUid))!.status).toBe('disabled');
   });
 });
 
@@ -261,69 +277,131 @@ describe('adminChangeRole', () => {
   const both = { workout: true, nutrition: true };
   const db = () => getAdminDb(admin);
 
-  async function seedTrainee(trainerUid: string, over: Record<string, unknown> = {}) {
-    const uid = `trainee_${seq++}`;
+  async function seed(profile: Record<string, unknown>) {
+    const uid = `u_${seq++}`;
     await db().collection('users').doc(uid).set({
-      email: `${uid}@example.com`, displayName: 'Trainee', role: 'trainee', status: 'active',
-      expiresAt: AdminTimestamp.fromMillis(Date.now() + 200 * DAY), modules: { workout: true, nutrition: false },
-      trainerId: trainerUid, trainerName: 'Coach', trainerStatus: 'active', trainerExpiresAt: AdminTimestamp.fromMillis(Date.now() + 300 * DAY),
-      trainerPlanModules: both, targetsSetBy: 'trainer', source: 'invite', createdAt: AdminTimestamp.now(), ...over,
+      email: `${uid}@example.com`, displayName: `Name ${uid}`, source: 'invite', createdAt: AdminTimestamp.now(), ...profile,
     });
     return uid;
   }
+  const seedClient = (orgId: string, over: Record<string, unknown> = {}) =>
+    seed(clientProfile(orgId, { expiresAt: AdminTimestamp.fromMillis(Date.now() + 200 * DAY), targetsSetBy: 'trainer', ...over }));
+  const orgOf = (id: string) => db().collection('orgs').doc(id).get().then(s => s.data());
 
   it('rejects non-admins', async () => {
     const u = await createUser();
     const c = await client(u);
     await c.call('requestAccess', { legacy: false });
-    await expectCode(c.call('adminChangeRole', { uid: u.uid, role: 'trainer', expiresAt: Date.now() + DAY, planModules: both, seatLimit: 3 }), 'permission-denied');
+    const orgId = await seedOrg(db());
+    await expectCode(c.call('adminChangeRole', { uid: u.uid, role: 'trainer', orgId, orgRole: 'coach' }), 'permission-denied');
   });
 
-  it('makes a personal user on a trial a trainer, ending the trial', async () => {
+  it('makes a personal user on a trial the manager of a new org, ending the trial', async () => {
     const u = await createUser();
     await (await client(u)).call('requestAccess', { legacy: false });
     const a = await client(await createUser({ admin: true }));
     const expiresAt = Date.now() + 90 * DAY;
-    const res = await a.call<{ profile: Record<string, unknown> }>('adminChangeRole', { uid: u.uid, role: 'trainer', expiresAt, planModules: { workout: true, nutrition: false }, seatLimit: 4 });
-    expect(res.profile).toMatchObject({ role: 'trainer', status: 'active', expiresAt, seatLimit: 4, planModules: { workout: true, nutrition: false }, modules: { workout: true, nutrition: false } });
-    expect((await profileOf(u.uid))!.trial).toBeUndefined();
+    const res = await a.call<{ profile: Record<string, unknown> }>('adminChangeRole', {
+      uid: u.uid, role: 'trainer', newOrg: { name: 'Solo', expiresAt, planModules: { workout: true, nutrition: false }, seatLimit: 4 },
+    });
+    expect(res.profile).toMatchObject({ role: 'trainer', status: 'active', orgRole: 'manager', expiresAt: null, modules: { workout: true, nutrition: false } });
+    const p = await profileOf(u.uid);
+    expect(p!.trial).toBeUndefined();
+    const org = await orgOf(p!.orgId);
+    expect(org).toMatchObject({ name: 'Solo', seatLimit: 4, coachLimit: 1, status: 'active' });
+    expect(org!.expiresAt.toMillis()).toBe(expiresAt);
   });
 
-  it('makes a trainee a trainer: they leave their trainer', async () => {
+  it('adds a personal user to an existing org as a coach, within its coach seats', async () => {
     const a = await client(await createUser({ admin: true }));
-    const traineeUid = await seedTrainee('someone_else');
-    await a.call('adminChangeRole', { uid: traineeUid, role: 'trainer', expiresAt: Date.now() + 30 * DAY, planModules: both, seatLimit: 2 });
-    const p = await profileOf(traineeUid);
-    expect(p).toMatchObject({ role: 'trainer', status: 'active' });
-    for (const f of ['trainerId', 'trainerName', 'trainerStatus', 'trainerExpiresAt', 'trainerPlanModules', 'targetsSetBy']) expect(p![f]).toBeUndefined();
+    const orgId = await seedOrg(db(), { coachLimit: 2, planModules: both });
+    await seed(coachProfile(orgId));
+    const u = await seed({ role: 'personal', status: 'active', expiresAt: AdminTimestamp.fromMillis(Date.now() + DAY), modules: { workout: true, nutrition: false } });
+    await a.call('adminChangeRole', { uid: u, role: 'trainer', orgId, orgRole: 'coach' });
+    expect(await profileOf(u)).toMatchObject({ role: 'trainer', orgId, orgRole: 'coach', expiresAt: null, modules: both });
+    const v = await seed({ role: 'personal', status: 'active', expiresAt: AdminTimestamp.fromMillis(Date.now() + DAY), modules: both });
+    await expectCode(a.call('adminChangeRole', { uid: v, role: 'trainer', orgId, orgRole: 'coach' }), 'resource-exhausted');
+    const closed = await seedOrg(db(), { status: 'closed' });
+    await expectCode(a.call('adminChangeRole', { uid: v, role: 'trainer', orgId: closed, orgRole: 'coach' }), 'failed-precondition');
+  });
+
+  it('makes a client a coach: they leave their org as a client', async () => {
+    const a = await client(await createUser({ admin: true }));
+    const from = await seedOrg(db());
+    const to = await seedOrg(db());
+    const clientUid = await seedClient(from, { leadCoachId: 'someone', leadCoachName: 'Someone', trainerId: 'old' });
+    await a.call('adminChangeRole', { uid: clientUid, role: 'trainer', orgId: to, orgRole: 'coach' });
+    const p = await profileOf(clientUid);
+    expect(p).toMatchObject({ role: 'trainer', status: 'active', orgId: to, orgRole: 'coach' });
+    for (const f of ['leadCoachId', 'leadCoachName', 'targetsSetBy', ...LEGACY_FIELDS]) expect(p![f]).toBeUndefined();
   });
 
   it('refuses pending users, admins and trainers, and validates input', async () => {
     const a = await client(await createUser({ admin: true }));
     const pending = await createUser();
     await (await client(pending)).call('requestAccess', { legacy: true });
-    const args = { role: 'trainer', expiresAt: Date.now() + DAY, planModules: both, seatLimit: 1 };
+    const orgId = await seedOrg(db());
+    const args = { role: 'trainer', orgId, orgRole: 'coach' };
     await expectCode(a.call('adminChangeRole', { ...args, uid: pending.uid }), 'failed-precondition');
     const other = await createUser({ admin: true });
     await expectCode(a.call('adminChangeRole', { ...args, uid: other.uid }), 'failed-precondition');
+    const coachUid = await seed(coachProfile(orgId));
+    await expectCode(a.call('adminChangeRole', { ...args, uid: coachUid }), 'failed-precondition');
     await expectCode(a.call('adminChangeRole', { ...args, uid: 'nobody' }), 'not-found');
     await expectCode(a.call('adminChangeRole', { ...args, uid: 'x', role: 'trainee' }), 'invalid-argument');
-    await expectCode(a.call('adminChangeRole', { ...args, uid: 'x', expiresAt: Date.now() - DAY }), 'invalid-argument');
-    await expectCode(a.call('adminChangeRole', { ...args, uid: 'x', planModules: { workout: false, nutrition: false } }), 'invalid-argument');
+    await expectCode(a.call('adminChangeRole', { ...args, uid: 'x', orgRole: 'chief' }), 'invalid-argument');
+    await expectCode(a.call('adminChangeRole', { uid: 'x', role: 'trainer', newOrg: { name: 'A', expiresAt: Date.now() - DAY, planModules: both, seatLimit: 1 } }), 'invalid-argument');
+    await expectCode(a.call('adminChangeRole', { uid: 'x', role: 'trainer', newOrg: { name: 'A', expiresAt: Date.now() + DAY, planModules: { workout: false, nutrition: false }, seatLimit: 1 } }), 'invalid-argument');
     await expectCode(a.call('adminChangeRole', { uid: other.uid, role: 'personal' }), 'failed-precondition');
   });
 
-  it('makes a trainer a personal user: clients start a 7-day trial, open invites are revoked', async () => {
-    const t = await createUser();
-    await (await client(t)).call('requestAccess', { legacy: true });
+  it('a coach who is not the last becomes a personal user; clients stay with the org, losing them as lead coach', async () => {
     const a = await client(await createUser({ admin: true }));
-    const trainerExpiry = Date.now() + 120 * DAY;
-    await a.call('adminApprove', { uid: t.uid, role: 'trainer', expiresAt: trainerExpiry, planModules: both, seatLimit: 5 });
-    const active = await seedTrainee(t.uid);
-    const disabled = await seedTrainee(t.uid, { status: 'disabled' });
-    const bystander = await seedTrainee('another_trainer');
+    const orgEnds = Date.now() + 120 * DAY;
+    const orgId = await seedOrg(db(), { expiresAt: AdminTimestamp.fromMillis(orgEnds) });
+    await seed(coachProfile(orgId));
+    const leaving = await seed(coachProfile(orgId, { orgRole: 'coach' }));
+    const led = await seedClient(orgId, { leadCoachId: leaving, leadCoachName: 'Leaving' });
+    const other = await seedClient(orgId, { leadCoachId: 'someone', leadCoachName: 'Someone' });
+    const res = await a.call<Record<string, unknown>>('adminChangeRole', { uid: leaving, role: 'personal' });
+    expect(res).toMatchObject({ clientsConverted: 0, invitesRevoked: 0, orgClosed: false });
+    const p = await profileOf(leaving);
+    expect(p).toMatchObject({ role: 'personal', status: 'active' });
+    expect(p!.expiresAt.toMillis()).toBe(orgEnds);
+    expect(p!.orgId).toBeUndefined();
+    expect(p!.orgRole).toBeUndefined();
+    const lp = await profileOf(led);
+    expect(lp).toMatchObject({ role: 'trainee', orgId });
+    expect(lp!.leadCoachId).toBeUndefined();
+    expect((await profileOf(other))!.leadCoachId).toBe('someone');
+    expect((await orgOf(orgId))!.status).toBe('active');
+  });
+
+  it('refuses the only manager while other coaches remain', async () => {
+    const a = await client(await createUser({ admin: true }));
+    const orgId = await seedOrg(db());
+    const manager = await seed(coachProfile(orgId));
+    await seed(coachProfile(orgId, { orgRole: 'coach' }));
+    await expectCode(a.call('adminChangeRole', { uid: manager, role: 'personal' }), 'failed-precondition');
+    expect((await profileOf(manager))!.role).toBe('trainer');
+  });
+
+  it('refuses a trainer from before organizations', async () => {
+    const a = await client(await createUser({ admin: true }));
+    const old = await seed({ role: 'trainer', status: 'active', expiresAt: AdminTimestamp.fromMillis(Date.now() + DAY), modules: both, planModules: both, seatLimit: 2 });
+    await expectCode(a.call('adminChangeRole', { uid: old, role: 'personal' }), 'failed-precondition');
+  });
+
+  it('the last coach becomes a personal user: the org closes, clients start a 7-day trial, open invites are revoked', async () => {
+    const a = await client(await createUser({ admin: true }));
+    const orgEnds = Date.now() + 120 * DAY;
+    const orgId = await seedOrg(db(), { expiresAt: AdminTimestamp.fromMillis(orgEnds) });
+    const t = await seed(coachProfile(orgId));
+    const active = await seedClient(orgId);
+    const disabled = await seedClient(orgId, { status: 'disabled' });
+    const bystander = await seedClient(await seedOrg(db()));
     const inv = (id: string, status: string) => db().collection('invites').doc(id).set({
-      role: 'trainee', invitedBy: t.uid, trainerId: t.uid, modules: both, status, tokenHash: 'x',
+      role: 'trainee', invitedBy: t, orgId, modules: both, status, tokenHash: 'x',
       accessExpiresAt: AdminTimestamp.fromMillis(Date.now() + 30 * DAY), linkExpiresAt: AdminTimestamp.fromMillis(Date.now() + DAY), createdAt: AdminTimestamp.now(),
     });
     const openId = `inv_open_${seq++}`, acceptedId = `inv_acc_${seq++}`;
@@ -331,19 +409,18 @@ describe('adminChangeRole', () => {
     await inv(acceptedId, 'accepted');
 
     const before = Date.now();
-    const res = await a.call<{ profile: Record<string, unknown>; clientsConverted: number; invitesRevoked: number }>('adminChangeRole', { uid: t.uid, role: 'personal' });
-    expect(res).toMatchObject({ clientsConverted: 2, invitesRevoked: 1 });
+    const res = await a.call<Record<string, unknown>>('adminChangeRole', { uid: t, role: 'personal' });
+    expect(res).toMatchObject({ clientsConverted: 2, invitesRevoked: 1, orgClosed: true });
 
-    const tp = await profileOf(t.uid);
+    const tp = await profileOf(t);
     expect(tp).toMatchObject({ role: 'personal', status: 'active' });
-    expect(tp!.expiresAt.toMillis()).toBe(trainerExpiry);
-    expect(tp!.planModules).toBeUndefined();
-    expect(tp!.seatLimit).toBeUndefined();
+    expect(tp!.expiresAt.toMillis()).toBe(orgEnds);
+    expect(tp!.orgId).toBeUndefined();
 
     for (const [uid, status] of [[active, 'active'], [disabled, 'disabled']] as const) {
       const c = await profileOf(uid);
       expect(c).toMatchObject({ role: 'personal', status, trial: true, modules: both });
-      expect(c!.trainerId).toBeUndefined();
+      expect(c!.orgId).toBeUndefined();
       expect(c!.targetsSetBy).toBeUndefined();
       const ends = c!.expiresAt.toMillis() - before;
       expect(ends).toBeGreaterThanOrEqual(7 * DAY - 5000);
@@ -356,6 +433,7 @@ describe('adminChangeRole', () => {
     expect(computeAccess(asAccess, null, Date.now() + 8 * DAY).state).toBe('read-only');
 
     expect((await profileOf(bystander))!.role).toBe('trainee');
+    expect((await orgOf(orgId))!.status).toBe('closed');
     expect((await db().collection('invites').doc(openId).get()).data()!.status).toBe('revoked');
     expect((await db().collection('invites').doc(acceptedId).get()).data()!.status).toBe('accepted');
   });

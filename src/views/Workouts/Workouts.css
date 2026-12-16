@@ -257,3 +257,8 @@
   padding: 3px 7px;
 }
 
+
+/* Coaches: "My workouts" | "Team workouts" (ADR 0005). */
+.workouts-scope { display: flex; gap: 6px; padding: 10px 20px 0; }
+.workout-viewer__meta { padding: 0 20px 12px; font-family: var(--body); font-size: 11px; color: var(--fg-mute); }
+.workouts-notice--error { background: var(--color-danger); }

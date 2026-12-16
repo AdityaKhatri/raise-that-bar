@@ -11,8 +11,9 @@ import type { Notice } from './ClientsView';
  * targets and notes, with Edit (until it is done), Move and Remove. From the
  * Plan tab's day panel, on phones as on wide screens.
  */
-export function AssignedDetail({ clientUid, assigned: a, doneSessionId, canPlan, onBack, onEdit, onOpenSession, onNotice }: {
+export function AssignedDetail({ clientUid, coach, assigned: a, doneSessionId, canPlan, onBack, onEdit, onOpenSession, onNotice }: {
   clientUid: string;
+  coach: { uid: string; name: string };
   assigned: AssignedWorkout;
   /** The session the client started from it, if they did. */
   doneSessionId: string | null;
@@ -40,7 +41,8 @@ export function AssignedDetail({ clientUid, assigned: a, doneSessionId, canPlan,
       </div>
       <div className="cl-session__title">{a.workout.name}</div>
       <div className="cl-item__meta">
-        {formatDisplayDate(a.date)} · {blocks} exercise{blocks === 1 ? '' : 's'} · {done ? 'Done' : `Planned by ${a.assignedByName || 'you'}`}
+        {formatDisplayDate(a.date)} · {blocks} exercise{blocks === 1 ? '' : 's'} · {done ? 'Done' : `Planned by ${a.assignedBy === coach.uid ? 'you' : a.assignedByName || 'a coach'}`}
+        {!done && a.updatedBy && a.updatedBy !== a.assignedBy && ` · edited by ${a.updatedBy === coach.uid ? 'you' : a.updatedByName || 'a coach'}`}
       </div>
       {a.note && <p className="cl-session__notes"><strong>Note for the day:</strong> {a.note}</p>}
       {a.workout.notes && <p className="cl-session__notes">{a.workout.notes}</p>}
@@ -60,7 +62,7 @@ export function AssignedDetail({ clientUid, assigned: a, doneSessionId, canPlan,
             <button
               className="btn btn-primary btn-sm"
               disabled={!moveTo || moveTo === a.date}
-              onClick={() => { act(moveAssigned(clientUid, a, moveTo), `Moved to ${formatDisplayDate(moveTo)}.`); setMoving(false); }}
+              onClick={() => { act(moveAssigned(clientUid, a, moveTo, coach), `Moved to ${formatDisplayDate(moveTo)}.`); setMoving(false); }}
             >Move</button>
             <button className="btn ghost btn-sm" onClick={() => setMoving(false)}>Cancel</button>
           </>

@@ -3,6 +3,8 @@ import type { Timestamp } from 'firebase-admin/firestore';
 // Mirrors docs/spec/subscriptions.md §2. Keep in step with src/access/types.ts.
 
 export type Role = 'admin' | 'trainer' | 'trainee' | 'personal';
+export type OrgRole = 'manager' | 'coach';
+export type OrgStatus = 'active' | 'disabled' | 'closed';
 export type ProfileStatus = 'pending' | 'active' | 'disabled';
 export type Modules = { workout: boolean; nutrition: boolean };
 
@@ -13,14 +15,22 @@ export type Profile = {
   status: ProfileStatus;
   expiresAt: Timestamp | null;
   modules: Modules;
+  /** Trainer (coach) and trainee (client): their organization (ADR 0005). */
+  orgId?: string;
+  /** Trainer only. */
+  orgRole?: OrgRole;
+  /** Trainee only: the coach who looks after them; grants nothing. */
+  leadCoachId?: string;
+  leadCoachName?: string;
+  targetsSetBy?: 'self' | 'trainer';
+  /** Self-signup on its free trial: no grace after expiresAt. Cleared once access is granted another way. */
+  trial?: boolean;
+  /** Before ADR 0005 only; adminMigrateOrgs moves and deletes them. */
   trainerId?: string;
   trainerName?: string;
   trainerStatus?: 'active' | 'disabled';
   trainerExpiresAt?: Timestamp;
   trainerPlanModules?: Modules;
-  targetsSetBy?: 'self' | 'trainer';
-  /** Self-signup on its free trial: no grace after expiresAt. Cleared once access is granted another way. */
-  trial?: boolean;
   planModules?: Modules;
   seatLimit?: number;
   source: 'invite' | 'self-signup' | 'legacy-claim';
@@ -46,11 +56,15 @@ export type Invite = {
   tokenHash: string;                  // sha256(token), hex
   status: InviteStatus;
   role: InviteRole;
-  invitedBy: string;                  // admin or trainer uid
-  trainerId?: string;                 // trainee invites
+  invitedBy: string;                  // admin or coach uid
+  invitedByName?: string;             // display only
+  orgId?: string;                     // trainer (coach) and trainee (client) invites
+  orgRole?: OrgRole;                  // trainer invites
   modules: Modules;
-  planModules?: Modules;              // trainer invites
-  seatLimit?: number;                 // trainer invites
+  /** Before ADR 0005 only. */
+  trainerId?: string;
+  planModules?: Modules;
+  seatLimit?: number;
   accessExpiresAt: Timestamp;         // subscription expiry granted on accept
   linkExpiresAt: Timestamp;           // when the link stops working
   emailHint?: string;
@@ -60,4 +74,21 @@ export type Invite = {
   declinedAt?: Timestamp;
   revokedAt?: Timestamp;
   createdAt: Timestamp;
+};
+
+/** orgs/{orgId}: server-only (spec §2b, ADR 0005). */
+export type Org = {
+  name: string;
+  contactName: string;
+  contactEmail: string;
+  contactPhone: string;
+  logo: string | null;
+  status: OrgStatus;
+  expiresAt: Timestamp;
+  planModules: Modules;
+  seatLimit: number;
+  coachLimit: number;
+  createdAt: Timestamp;
+  createdBy: string;
+  updatedAt: Timestamp;
 };

@@ -25,16 +25,29 @@ function base(role: string, status: string, extra: Record<string, unknown> = {})
   };
 }
 
+// Organizations (ADR 0005): orgA has two coaches (trainerX manager, trainerX2
+// coach) and two clients; orgB has trainerY and one client.
+function org(extra: Record<string, unknown> = {}) {
+  return {
+    name: 'Team', contactName: '', contactEmail: '', contactPhone: '', logo: null, status: 'active',
+    expiresAt: future, planModules: both, seatLimit: 5, coachLimit: 3,
+    createdAt: Timestamp.now(), createdBy: 'adminUser', updatedAt: Timestamp.now(), ...extra,
+  };
+}
+const ORGS: Record<string, Record<string, unknown>> = { orgA: org(), orgB: org() };
+
 const PROFILES: Record<string, Record<string, unknown>> = {
   alice: base('personal', 'active'),
   bob: base('personal', 'pending', { expiresAt: null }),
-  trainerX: base('trainer', 'active', { planModules: both, seatLimit: 5 }),
-  trainerY: base('trainer', 'active', { planModules: both, seatLimit: 5 }),
-  traineeT1: base('trainee', 'active', { trainerId: 'trainerX', trainerStatus: 'active', trainerExpiresAt: future, trainerPlanModules: both }),
-  traineeT2: base('trainee', 'active', { trainerId: 'trainerY', trainerStatus: 'active', trainerExpiresAt: future, trainerPlanModules: both }),
+  trainerX: base('trainer', 'active', { expiresAt: null, orgId: 'orgA', orgRole: 'manager' }),
+  trainerX2: base('trainer', 'active', { expiresAt: null, orgId: 'orgA', orgRole: 'coach' }),
+  trainerY: base('trainer', 'active', { expiresAt: null, orgId: 'orgB', orgRole: 'manager' }),
+  traineeT1: base('trainee', 'active', { orgId: 'orgA', leadCoachId: 'trainerX', leadCoachName: 'trainerX' }),
+  traineeT3: base('trainee', 'active', { orgId: 'orgA', leadCoachId: 'trainerX2', leadCoachName: 'trainerX2' }),
+  traineeT2: base('trainee', 'active', { orgId: 'orgB' }),
   // Has an open, unaccepted invite from trainerX.
   carol: base('personal', 'active'),
-  // Former trainee of trainerX, removed: personal + pending, trainerId cleared.
+  // Former client of orgA, removed: personal + pending, orgId cleared.
   dave: base('personal', 'pending', { expiresAt: future }),
   // Admin rights come from the profile role (spec §3, "Admin role").
   adminUser: base('admin', 'active', { expiresAt: null }),
@@ -55,9 +68,10 @@ beforeAll(async () => {
   await env.withSecurityRulesDisabled(async ctx => {
     const fs = ctx.firestore() as unknown as Firestore;
     for (const [uid, p] of Object.entries(PROFILES)) await setDoc(doc(fs, 'users', uid), p);
+    for (const [id, o] of Object.entries(ORGS)) await setDoc(doc(fs, 'orgs', id), o);
     await setDoc(doc(fs, 'users', 'alice', 'sessions', 's1'), { id: 's1', updatedAt: 1 });
     await setDoc(doc(fs, 'invites', 'inv1'), {
-      tokenHash: 'x', status: 'open', role: 'trainee', invitedBy: 'trainerX', trainerId: 'trainerX',
+      tokenHash: 'x', status: 'open', role: 'trainee', invitedBy: 'trainerX', orgId: 'orgA',
       modules: both, accessExpiresAt: future, linkExpiresAt: future, emailHint: 'carol@example.com', createdAt: Timestamp.now(),
     });
   });
@@ -89,37 +103,73 @@ describe('other users', () => {
   it('user cannot list all profiles', async () => { await assertFails(getDocs(collection(db('alice'), 'users'))); });
 });
 
-describe('trainer', () => {
-  it('reads own trainee profile', async () => { await assertSucceeds(getDoc(doc(db('trainerX'), 'users', 'traineeT1'))); });
-  it('lists own trainees with where role == trainee and trainerId == me', async () => {
-    const fs = db('trainerX');
-    await assertSucceeds(getDocs(query(collection(fs, 'users'), where('role', '==', 'trainee'), where('trainerId', '==', 'trainerX'))));
+describe('coach', () => {
+  const orgQuery = (fs: Firestore, orgId: string) => query(collection(fs, 'users'), where('orgId', '==', orgId));
+  it('reads a client of own org they lead', async () => { await assertSucceeds(getDoc(doc(db('trainerX'), 'users', 'traineeT1'))); });
+  it('reads a client of own org led by another coach', async () => {
+    await assertSucceeds(getDoc(doc(db('trainerX'), 'users', 'traineeT3')));
+    await assertSucceeds(getDoc(doc(db('trainerX2'), 'users', 'traineeT1')));
   });
-  it('a list query on trainerId alone is denied (rules cannot prove role == trainee)', async () => {
-    const fs = db('trainerX');
-    await assertFails(getDocs(query(collection(fs, 'users'), where('trainerId', '==', 'trainerX'))));
+  it('reads a fellow coach profile', async () => { await assertSucceeds(getDoc(doc(db('trainerX2'), 'users', 'trainerX'))); });
+  it('lists everyone in own org with where orgId == my org', async () => {
+    await assertSucceeds(getDocs(orgQuery(db('trainerX'), 'orgA')));
+    await assertSucceeds(getDocs(query(collection(db('trainerX2'), 'users'), where('orgId', '==', 'orgA'), where('role', '==', 'trainee'))));
   });
-  it('cannot read a trainee of another trainer', async () => { await assertFails(getDoc(doc(db('trainerX'), 'users', 'traineeT2'))); });
-  it('cannot list another trainer\'s trainees', async () => {
-    const fs = db('trainerX');
-    await assertFails(getDocs(query(collection(fs, 'users'), where('role', '==', 'trainee'), where('trainerId', '==', 'trainerY'))));
+  it('cannot list profiles without filtering on own org', async () => {
+    await assertFails(getDocs(query(collection(db('trainerX'), 'users'), where('role', '==', 'trainee'))));
   });
+  it('cannot read a client of another org', async () => { await assertFails(getDoc(doc(db('trainerX'), 'users', 'traineeT2'))); });
+  it('cannot list another org', async () => { await assertFails(getDocs(orgQuery(db('trainerX'), 'orgB'))); });
   it('cannot read a personal user with an open, unaccepted invite', async () => {
     await assertFails(getDoc(doc(db('trainerX'), 'users', 'carol')));
   });
-  it('former trainer cannot read ex-trainee after removal', async () => {
+  it('former coaches cannot read an ex-client after removal', async () => {
     await assertFails(getDoc(doc(db('trainerX'), 'users', 'dave')));
   });
-  it('cannot read another trainer\'s profile', async () => { await assertFails(getDoc(doc(db('trainerX'), 'users', 'trainerY'))); });
+  it('cannot read a coach of another org', async () => { await assertFails(getDoc(doc(db('trainerX'), 'users', 'trainerY'))); });
 });
 
-describe('trainee', () => {
-  it('cannot read own trainer\'s profile', async () => { await assertFails(getDoc(doc(db('traineeT1'), 'users', 'trainerX'))); });
-  it('cannot read other trainees', async () => { await assertFails(getDoc(doc(db('traineeT1'), 'users', 'traineeT2'))); });
-  it('cannot list fellow trainees', async () => {
-    const fs = db('traineeT1');
-    await assertFails(getDocs(query(collection(fs, 'users'), where('role', '==', 'trainee'), where('trainerId', '==', 'trainerX'))));
+describe('client', () => {
+  it('cannot read their coaches\' profiles', async () => {
+    await assertFails(getDoc(doc(db('traineeT1'), 'users', 'trainerX')));
+    await assertFails(getDoc(doc(db('traineeT1'), 'users', 'trainerX2')));
   });
+  it('cannot read other clients', async () => {
+    await assertFails(getDoc(doc(db('traineeT1'), 'users', 'traineeT3')));
+    await assertFails(getDoc(doc(db('traineeT1'), 'users', 'traineeT2')));
+  });
+  it('cannot list fellow clients', async () => {
+    await assertFails(getDocs(query(collection(db('traineeT1'), 'users'), where('orgId', '==', 'orgA'))));
+  });
+});
+
+describe('orgs', () => {
+  it('a client reads own org, not another', async () => {
+    await assertSucceeds(getDoc(doc(db('traineeT1'), 'orgs', 'orgA')));
+    await assertFails(getDoc(doc(db('traineeT1'), 'orgs', 'orgB')));
+  });
+  it('a coach reads own org, not another', async () => {
+    await assertSucceeds(getDoc(doc(db('trainerX2'), 'orgs', 'orgA')));
+    await assertFails(getDoc(doc(db('trainerX2'), 'orgs', 'orgB')));
+  });
+  it('a personal user reads no org', async () => { await assertFails(getDoc(doc(db('alice'), 'orgs', 'orgA'))); });
+  it('admin reads and lists orgs', async () => {
+    await assertSucceeds(getDoc(doc(admin(), 'orgs', 'orgB')));
+    await assertSucceeds(getDocs(collection(admin(), 'orgs')));
+  });
+  it('nobody lists orgs but the admin', async () => {
+    await assertFails(getDocs(collection(db('trainerX'), 'orgs')));
+  });
+  const writers: [string, () => Firestore][] = [
+    ['manager', () => db('trainerX')], ['coach', () => db('trainerX2')], ['client', () => db('traineeT1')], ['admin', admin],
+  ];
+  for (const [name, fs] of writers) {
+    it(`${name} cannot write an org doc`, async () => {
+      await assertFails(updateDoc(doc(fs(), 'orgs', 'orgA'), { name: 'Mine' }));
+      await assertFails(setDoc(doc(fs(), 'orgs', 'orgNew'), org()));
+      await assertFails(deleteDoc(doc(fs(), 'orgs', 'orgA')));
+    });
+  }
 });
 
 describe('admin', () => {
@@ -143,10 +193,17 @@ describe('admin', () => {
   });
 });
 
-describe('invites: read by admin and inviter, written by functions only', () => {
+describe('invites: read by admin, inviter and the org\'s coaches; written by functions only', () => {
   it('the inviter reads their invite and lists their invites', async () => {
     await assertSucceeds(getDoc(doc(db('trainerX'), 'invites', 'inv1')));
     await assertSucceeds(getDocs(query(collection(db('trainerX'), 'invites'), where('invitedBy', '==', 'trainerX'))));
+  });
+  it('another coach of the org reads and lists the org\'s invites', async () => {
+    await assertSucceeds(getDoc(doc(db('trainerX2'), 'invites', 'inv1')));
+    await assertSucceeds(getDocs(query(collection(db('trainerX2'), 'invites'), where('orgId', '==', 'orgA'))));
+  });
+  it('a client of the org cannot read its invites', async () => {
+    await assertFails(getDoc(doc(db('traineeT1'), 'invites', 'inv1')));
   });
   it('admin reads and lists every invite', async () => {
     await assertSucceeds(getDoc(doc(admin(), 'invites', 'inv1')));
@@ -155,9 +212,10 @@ describe('invites: read by admin and inviter, written by functions only', () => 
   it('the invitee cannot read the invite (they use the link through functions)', async () => {
     await assertFails(getDoc(doc(db('carol'), 'invites', 'inv1')));
   });
-  it('another trainer cannot read or list it', async () => {
+  it('a coach of another org cannot read or list it', async () => {
     await assertFails(getDoc(doc(db('trainerY'), 'invites', 'inv1')));
     await assertFails(getDocs(collection(db('trainerY'), 'invites')));
+    await assertFails(getDocs(query(collection(db('trainerY'), 'invites'), where('orgId', '==', 'orgA'))));
   });
   it('a trainer cannot list invites without filtering on themselves', async () => {
     await assertFails(getDocs(collection(db('trainerX'), 'invites')));
@@ -192,8 +250,11 @@ describe('profile writes: Cloud Functions only', () => {
   it('trainer cannot write own trainee profile', async () => {
     await assertFails(updateDoc(doc(db('trainerX'), 'users', 'traineeT1'), { modules: both }));
   });
-  it('trainer cannot link a user by writing trainerId', async () => {
-    await assertFails(updateDoc(doc(db('trainerX'), 'users', 'carol'), { trainerId: 'trainerX', role: 'trainee' }));
+  it('coach cannot link a user by writing orgId', async () => {
+    await assertFails(updateDoc(doc(db('trainerX'), 'users', 'carol'), { orgId: 'orgA', role: 'trainee' }));
+  });
+  it('coach cannot change a fellow coach\'s org role', async () => {
+    await assertFails(updateDoc(doc(db('trainerX'), 'users', 'trainerX2'), { orgRole: 'manager' }));
   });
   it('admin cannot write a profile from the client', async () => {
     await assertFails(updateDoc(doc(admin(), 'users', 'bob'), { status: 'active' }));

@@ -2,14 +2,17 @@ import { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { LogoMark } from '../components/Logo/Logo';
 import { signOut } from '../access/auth';
-import { useProfiles, update } from './data';
+import { useOrgs, useProfiles, update } from './data';
 import {
-  addMonthsInput, applyFilters, canBulkExpire, DEFAULT_FILTERS, expiryFromDateInput,
-  formatDate, formatExpiry, relativeDays, seatsUsed, sortProfiles,
+  addMonthsInput, applyFilters, canBulkExpire, DEFAULT_FILTERS, endOf, expiryFromDateInput,
+  formatDate, formatExpiry, orgMembers, relativeDays, sortProfiles, unmigratedTrainers,
 } from './model';
-import type { AdminProfile, Filters } from './model';
+import type { AdminProfile, Filters, OrgsById } from './model';
+import type { OrgDoc } from '../access/types';
 import { UserPanel } from './UserPanel';
 import { InvitesView } from './Invites';
+import { OrgsView } from './Orgs';
+import { OrgsContext } from './orgsContext';
 import { ModuleChips, StateBadge } from './Badges';
 import './admin.css';
 
@@ -17,12 +20,17 @@ const TICK_MS = 60_000;
 
 export function Dashboard({ user }: { user: User }) {
   const { profiles, loaded, error } = useProfiles(true);
+  const { orgs, error: orgsError } = useOrgs(true);
+  const orgsById: OrgsById = useMemo(() => new Map(orgs.map(o => [o.id, o])), [orgs]);
+  const members = useMemo(() => orgMembers(profiles), [profiles]);
+  const unmigrated = unmigratedTrainers(profiles);
+  const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(() => Date.now());
   const [bulkResult, setBulkResult] = useState<{ text: string; failed: boolean } | null>(null);
-  const [view, setView] = useState<'users' | 'invites'>('users');
+  const [view, setView] = useState<'users' | 'orgs' | 'invites'>('users');
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), TICK_MS);
@@ -32,10 +40,9 @@ export function Dashboard({ user }: { user: User }) {
   const pendingCount = profiles.filter(p => p.status === 'pending').length;
   const trialCount = profiles.filter(p => p.trial === true).length;
   const visible = useMemo(
-    () => sortProfiles(applyFilters(profiles, filters, now), filters.tab),
-    [profiles, filters, now],
+    () => sortProfiles(applyFilters(profiles, filters, now, orgsById), filters.tab),
+    [profiles, filters, now, orgsById],
   );
-  const seats = useMemo(() => seatsUsed(profiles), [profiles]);
   const selected = profiles.find(p => p.uid === selectedUid) ?? null;
 
   // Keep the selection to rows that still exist and can still be bulk-edited.
@@ -67,6 +74,7 @@ export function Dashboard({ user }: { user: User }) {
   }
 
   return (
+    <OrgsContext.Provider value={orgsById}>
     <div className="adm">
       <header className="adm-top">
         <div className="adm-brand">
@@ -80,50 +88,36 @@ export function Dashboard({ user }: { user: User }) {
         </div>
       </header>
 
+      {view === 'orgs' ? (
+        <>
+          <div className="adm-toolbar adm-toolbar--page">
+            <Tabs view={view} tab={filters.tab} pending={pendingCount} trials={trialCount} users={profiles.length} orgs={orgs.length} unmigrated={unmigrated}
+              onUsers={tab => { setView('users'); setFilter('tab', tab); }} onView={setView} />
+          </div>
+          {orgsError && <div className="adm-banner adm-banner--error" role="alert">{orgsError}</div>}
+          <OrgsView
+            orgs={orgs}
+            members={members}
+            unmigrated={unmigrated}
+            now={now}
+            selectedId={selectedOrgId}
+            onSelectOrg={setSelectedOrgId}
+            onSelectUser={uid => { setView('users'); setFilter('tab', 'all'); setSelectedUid(uid); }}
+          />
+        </>
+      ) : (
       <div className={`adm-body ${view === 'invites' ? 'adm-body--single' : ''}`}>
         <main className="adm-main">
           <div className="adm-toolbar">
-            <div className="adm-tabs" role="tablist">
-              <button
-                role="tab"
-                aria-selected={view === 'users' && filters.tab === 'pending'}
-                className={`adm-tab ${view === 'users' && filters.tab === 'pending' ? 'is-on' : ''}`}
-                onClick={() => { setView('users'); setFilter('tab', 'pending'); }}
-              >
-                Pending <span className="adm-count">{pendingCount}</span>
-              </button>
-              <button
-                role="tab"
-                aria-selected={view === 'users' && filters.tab === 'trial'}
-                className={`adm-tab ${view === 'users' && filters.tab === 'trial' ? 'is-on' : ''}`}
-                onClick={() => { setView('users'); setFilter('tab', 'trial'); }}
-              >
-                Trials <span className="adm-count">{trialCount}</span>
-              </button>
-              <button
-                role="tab"
-                aria-selected={view === 'users' && filters.tab === 'all'}
-                className={`adm-tab ${view === 'users' && filters.tab === 'all' ? 'is-on' : ''}`}
-                onClick={() => { setView('users'); setFilter('tab', 'all'); }}
-              >
-                All users <span className="adm-count">{profiles.length}</span>
-              </button>
-              <button
-                role="tab"
-                aria-selected={view === 'invites'}
-                className={`adm-tab ${view === 'invites' ? 'is-on' : ''}`}
-                onClick={() => setView('invites')}
-              >
-                Invites
-              </button>
-            </div>
+            <Tabs view={view} tab={filters.tab} pending={pendingCount} trials={trialCount} users={profiles.length} orgs={orgs.length} unmigrated={unmigrated}
+              onUsers={tab => { setView('users'); setFilter('tab', tab); }} onView={setView} />
             {view === 'users' && (<>
 
             <div className="adm-filters">
               <input
                 className="adm-input adm-search"
                 type="search"
-                placeholder="Search name, email or uid"
+                placeholder="Search name, email, uid or organization"
                 value={filters.search}
                 onChange={e => setFilter('search', e.target.value)}
               />
@@ -135,8 +129,8 @@ export function Dashboard({ user }: { user: User }) {
               >
                 <option value="any">All roles</option>
                 <option value="personal">Personal</option>
-                <option value="trainer">Trainer</option>
-                <option value="trainee">Trainee</option>
+                <option value="trainer">Coach</option>
+                <option value="trainee">Client</option>
                 <option value="admin">Admin</option>
               </select>
               {filters.tab === 'all' && (
@@ -164,7 +158,7 @@ export function Dashboard({ user }: { user: User }) {
             </>)}
           </div>
 
-          {view === 'invites' ? <InvitesView profiles={profiles} now={now} /> : (<>
+          {view === 'invites' ? <InvitesView profiles={profiles} orgs={orgs} now={now} /> : (<>
           {checkedProfiles.length > 0 && (
             <BulkExpiry
               profiles={checkedProfiles}
@@ -205,7 +199,7 @@ export function Dashboard({ user }: { user: User }) {
                   <th>State</th>
                   <th>Access until</th>
                   <th>Modules</th>
-                  <th>Trainer / seats</th>
+                  <th>Organization</th>
                   <th>Joined</th>
                 </tr>
               </thead>
@@ -215,7 +209,8 @@ export function Dashboard({ user }: { user: User }) {
                     key={p.uid}
                     p={p}
                     now={now}
-                    seatsUsed={seats.get(p.uid) ?? 0}
+                    org={p.orgId ? orgsById.get(p.orgId) : undefined}
+                    end={endOf(p, orgsById)}
                     selected={p.uid === selectedUid}
                     checked={checked.has(p.uid)}
                     onSelect={() => setSelectedUid(p.uid)}
@@ -241,21 +236,71 @@ export function Dashboard({ user }: { user: User }) {
         {view === 'users' && (
           <aside className="adm-side">
             {selected
-              ? <UserPanel key={selected.uid} p={selected} profiles={profiles} now={now} onSelect={setSelectedUid} />
+              ? (
+                <UserPanel
+                  key={selected.uid}
+                  p={selected}
+                  profiles={profiles}
+                  orgs={orgs}
+                  now={now}
+                  onSelect={setSelectedUid}
+                  onOpenOrg={id => { setSelectedOrgId(id); setView('orgs'); }}
+                />
+              )
               : <p className="adm-empty">Select a user to approve or edit them.</p>}
           </aside>
         )}
       </div>
+      )}
+    </div>
+    </OrgsContext.Provider>
+  );
+}
+
+function Tabs({ view, tab, pending, trials, users, orgs, unmigrated, onUsers, onView }: {
+  view: 'users' | 'orgs' | 'invites';
+  tab: Filters['tab'];
+  pending: number;
+  trials: number;
+  users: number;
+  orgs: number;
+  unmigrated: number;
+  onUsers: (tab: Filters['tab']) => void;
+  onView: (v: 'orgs' | 'invites') => void;
+}) {
+  const userTab = (t: Filters['tab'], label: string, count: number) => (
+    <button
+      role="tab"
+      aria-selected={view === 'users' && tab === t}
+      className={`adm-tab ${view === 'users' && tab === t ? 'is-on' : ''}`}
+      onClick={() => onUsers(t)}
+    >
+      {label} <span className="adm-count">{count}</span>
+    </button>
+  );
+  return (
+    <div className="adm-tabs" role="tablist">
+      {userTab('pending', 'Pending', pending)}
+      {userTab('trial', 'Trials', trials)}
+      {userTab('all', 'All users', users)}
+      <button role="tab" aria-selected={view === 'orgs'} className={`adm-tab ${view === 'orgs' ? 'is-on' : ''}`} onClick={() => onView('orgs')}>
+        Organizations <span className={`adm-count${unmigrated > 0 ? ' adm-count--warn' : ''}`}>{orgs}</span>
+      </button>
+      <button role="tab" aria-selected={view === 'invites'} className={`adm-tab ${view === 'invites' ? 'is-on' : ''}`} onClick={() => onView('invites')}>
+        Invites
+      </button>
     </div>
   );
 }
 
 // ─── Row ─────────────────────────────────────────────────────────────────────
 
-function Row({ p, now, seatsUsed: used, selected, checked, onSelect, onCheck }: {
+function Row({ p, now, org, end, selected, checked, onSelect, onCheck }: {
   p: AdminProfile;
   now: number;
-  seatsUsed: number;
+  org: OrgDoc | undefined;
+  /** When access ends (a coach's is their organization's). */
+  end: number | null;
   selected: boolean;
   checked: boolean;
   onSelect: () => void;
@@ -278,22 +323,21 @@ function Row({ p, now, seatsUsed: used, selected, checked, onSelect, onCheck }: 
           <span className="adm-user__email">{p.email}</span>
         </div>
       </td>
-      <td className="adm-cap">{p.role}</td>
+      <td className="adm-cap">{p.role === 'trainer' ? (p.orgRole === 'manager' ? 'manager' : 'coach') : p.role === 'trainee' ? 'client' : p.role}</td>
       <td><StateBadge p={p} now={now} /></td>
       <td>
-        {p.expiresAt === null
+        {end === null
           ? <span className="adm-dim">{p.role === 'admin' ? 'No expiry' : 'Not set'}</span>
           : (
             <div className="adm-user">
-              <span>{formatExpiry(p.expiresAt)}</span>
-              <span className="adm-user__email">{relativeDays(p.expiresAt, now)}</span>
+              <span>{formatExpiry(end)}</span>
+              <span className="adm-user__email">{relativeDays(end, now)}</span>
             </div>
           )}
       </td>
       <td><ModuleChips modules={p.modules} /></td>
       <td>
-        {p.role === 'trainee' && <span>{p.trainerName || p.trainerId}</span>}
-        {p.role === 'trainer' && <span className="mono">{used} / {p.seatLimit ?? 0}</span>}
+        {org ? <span>{org.name}</span> : p.role === 'trainer' ? <span className="adm-dim">No organization yet</span> : null}
       </td>
       <td className="adm-dim">{p.createdAt ? formatDate(p.createdAt) : ''}</td>
     </tr>
