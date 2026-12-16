@@ -2,29 +2,21 @@ import './setup.js';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import {
-  requireVerifiedUser, asObject, parseUid, parseTimestamp, parseModules,
-  activeTrainer, TRAINEE_FIELDS,
+  requireVerifiedUser, asObject, parseUid, parseTimestamp, parseModules, TRAINEE_FIELDS,
 } from './validate.js';
+import { requireCoach, requireClient, displayName } from './org.js';
 import type { Modules, Profile } from './types.js';
 
-// Trainer callables for managing their clients (spec §3, Phases 7a and 7b),
-// and leaveTrainer for the client's side of the same link.
+// Coach callables for managing the clients of their organization (spec §3,
+// Phases 7a and 7b, ADR 0005), and leaveTrainer for the client's side.
 
 const db = () => getFirestore();
 const userRef = (uid: string) => db().collection('users').doc(uid);
 
-/** The caller's own trainee, or not-found (other users' profiles look the same as missing ones). */
-function requireOwnTrainee(trainee: Profile | undefined, trainerUid: string): Profile {
-  if (!trainee || trainee.role !== 'trainee' || trainee.trainerId !== trainerUid) {
-    throw new HttpsError('not-found', 'No such client.');
-  }
-  return trainee;
-}
-
 /**
- * Trainer: change a client's modules and/or access end date, with the same
- * limits as an invite: modules within the trainer's plan (at least one on),
- * access no later than the trainer's own.
+ * Coach: change a client's modules and/or access end date, with the same
+ * limits as an invite: modules within the org's plan (at least one on),
+ * access no later than the org's end date.
  */
 export const trainerUpdateTrainee = onCall(async req => {
   const caller = requireVerifiedUser(req);
@@ -35,23 +27,21 @@ export const trainerUpdateTrainee = onCall(async req => {
   if (!modules && !expiresAt) throw new HttpsError('invalid-argument', 'Nothing to update.');
 
   await db().runTransaction(async tx => {
-    const [meSnap, clientSnap] = await Promise.all([tx.get(userRef(caller.uid)), tx.get(userRef(uid))]);
-    const me = meSnap.data() as Profile | undefined;
-    if (!activeTrainer(me)) throw new HttpsError('permission-denied', 'Only an active trainer can change clients.');
-    requireOwnTrainee(clientSnap.data() as Profile | undefined, caller.uid);
+    const { orgId, org } = await requireCoach(tx, caller.uid);
+    requireClient((await tx.get(userRef(uid))).data() as Profile | undefined, orgId);
 
     const update: Record<string, unknown> = {};
     if (modules) {
-      const plan = me.planModules ?? { workout: false, nutrition: false };
+      const plan = org.planModules;
       if ((modules.workout && !plan.workout) || (modules.nutrition && !plan.nutrition)) {
-        throw new HttpsError('invalid-argument', 'Your plan does not include every module you turned on.');
+        throw new HttpsError('invalid-argument', 'Your organization\'s plan does not include every module you turned on.');
       }
       if (!modules.workout && !modules.nutrition) throw new HttpsError('invalid-argument', 'Turn on at least one module.');
       update.modules = modules;
     }
     if (expiresAt) {
-      if (expiresAt.toMillis() > me.expiresAt.toMillis()) {
-        throw new HttpsError('invalid-argument', 'Client access cannot run past your own subscription.');
+      if (expiresAt.toMillis() > org.expiresAt.toMillis()) {
+        throw new HttpsError('invalid-argument', 'Client access cannot run past your organization\'s subscription.');
       }
       update.expiresAt = expiresAt;
     }
@@ -61,20 +51,18 @@ export const trainerUpdateTrainee = onCall(async req => {
 });
 
 /**
- * Trainer: end the link with a client. The client becomes a pending personal
- * user (the admin decides on their own access); their data stays, and the
- * trainer loses read access at once because `trainerId` is gone.
+ * Coach: end a client's link with the org. The client becomes a pending
+ * personal user (the admin decides on their own access); their data stays,
+ * and the org's coaches lose read access at once because `orgId` is gone.
  */
 export const trainerRemoveTrainee = onCall(async req => {
   const caller = requireVerifiedUser(req);
   const uid = parseUid(asObject(req.data).uid);
 
   await db().runTransaction(async tx => {
-    const [meSnap, clientSnap] = await Promise.all([tx.get(userRef(caller.uid)), tx.get(userRef(uid))]);
-    const me = meSnap.data() as Profile | undefined;
-    // Any trainer may let a client go, even after their own subscription ended.
-    if (!me || me.role !== 'trainer') throw new HttpsError('permission-denied', 'Only a trainer can remove clients.');
-    requireOwnTrainee(clientSnap.data() as Profile | undefined, caller.uid);
+    // Any coach may let a client go, even after the org's subscription ended.
+    const { orgId } = await requireCoach(tx, caller.uid, { anyState: true });
+    requireClient((await tx.get(userRef(uid))).data() as Profile | undefined, orgId);
 
     tx.update(userRef(uid), unlinkFromTrainer());
   });
@@ -97,7 +85,7 @@ export const leaveTrainer = onCall(async req => {
   const caller = requireVerifiedUser(req);
   await db().runTransaction(async tx => {
     const me = (await tx.get(userRef(caller.uid))).data() as Profile | undefined;
-    if (!me || me.role !== 'trainee') throw new HttpsError('failed-precondition', 'You do not have a trainer.');
+    if (!me || me.role !== 'trainee') throw new HttpsError('failed-precondition', 'You are not coached by a team.');
     tx.update(userRef(caller.uid), unlinkFromTrainer());
   });
   return { ok: true };
@@ -147,11 +135,9 @@ export const trainerSetTargets = onCall(async req => {
   const id = `cg_${now}`;
 
   await db().runTransaction(async tx => {
-    const [meSnap, clientSnap] = await Promise.all([tx.get(userRef(caller.uid)), tx.get(userRef(uid))]);
-    const me = meSnap.data() as Profile | undefined;
-    if (!activeTrainer(me)) throw new HttpsError('permission-denied', 'Only an active trainer can set targets.');
-    const client = requireOwnTrainee(clientSnap.data() as Profile | undefined, caller.uid);
-    if (!client.modules?.nutrition || !me.planModules?.nutrition) {
+    const { me, orgId, org } = await requireCoach(tx, caller.uid);
+    const client = requireClient((await tx.get(userRef(uid))).data() as Profile | undefined, orgId);
+    if (!client.modules?.nutrition || !org.planModules.nutrition) {
       throw new HttpsError('failed-precondition', 'The Nutrition module is off for this client.');
     }
 
@@ -166,7 +152,7 @@ export const trainerSetTargets = onCall(async req => {
       id, date, targetCalories,
       calculatedMaintenance: typeof maintenance === 'number' ? maintenance : targetCalories,
       weightAtTime: typeof weight === 'number' ? weight : 0,
-      note, setBy: caller.uid, setByRole: 'trainer', updatedAt: now,
+      note, setBy: caller.uid, setByName: displayName(me), setByRole: 'trainer', updatedAt: now,
       // Clients sync changes by syncedAt (firestore.rules); the commit time, like a client's serverTimestamp().
       syncedAt: FieldValue.serverTimestamp(),
     });

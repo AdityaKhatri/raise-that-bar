@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-15
 - Deciders: Aditya
+- Amended by: [ADR 0005](0005-organizations-of-coaches.md) (a trainer belongs to an organization; clients move to the trial only when its last coach leaves or the admin closes it)
 - Amends: [ADR 0003](0003-free-trial-and-trainee-grace.md), "a trial is given once per account": former clients of a trainer who stops being one get a 7-day trial
 
 ## Context and Problem Statement

@@ -7,18 +7,21 @@ import type { Exercise, Workout } from '../types';
 import { buildAssigned, clientName, planWorkouts } from './data';
 import type { Client } from './data';
 import { effectiveModules, monthCells, monthLabel, shiftMonth } from './model';
+import { useTeamWorkouts } from './teamWorkouts';
 import type { Notice } from './ClientsView';
 
 export interface PlanRequest {
   /** Preselected clients and days; empty = choose in the sheet. */
   clientUids: string[];
   dates: string[];
-  /** Preselected workout (one of the trainer's templates). */
+  /** Preselected workout (one of the coach's own or the team's). */
   workoutId?: string;
 }
 
 interface Props {
   request: PlanRequest;
+  /** The coach's team: its shared workouts are offered too (ADR 0005). */
+  orgId: string;
   clients: Client[];
   planModules: Modules;
   trainer: { uid: string; name: string };
@@ -30,11 +33,12 @@ interface Props {
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
 /**
- * Plan one of the trainer's workout templates on one or more days for one or
- * more clients (spec §6a): one assignedWorkouts doc per client per day.
+ * Plan one of the coach's own or the team's workouts on one or more days for
+ * one or more clients (spec §6a): one assignedWorkouts doc per client per day.
  */
-export function PlanSheet({ request, clients, planModules, trainer, library, onClose, onNotice }: Props) {
-  const [workouts, setWorkouts] = useState<Workout[] | null>(null);
+export function PlanSheet({ request, orgId, clients, planModules, trainer, library, onClose, onNotice }: Props) {
+  const [own, setOwn] = useState<Workout[] | null>(null);
+  const team = useTeamWorkouts(orgId);
   const [search, setSearch] = useState('');
   const [workoutId, setWorkoutId] = useState<string | null>(request.workoutId ?? null);
   const [dates, setDates] = useState<Set<string>>(new Set(request.dates));
@@ -47,9 +51,13 @@ export function PlanSheet({ request, clients, planModules, trainer, library, onC
   const [{ year, month }, setMonth] = useState({ year: start.getFullYear(), month: start.getMonth() });
 
   useEffect(() => {
-    getAllWorkouts().then(all => setWorkouts(all.filter(w => !w.archived).sort((a, b) => a.name.localeCompare(b.name))));
+    getAllWorkouts().then(all => setOwn(all.filter(w => !w.archived).sort((a, b) => a.name.localeCompare(b.name))));
   }, []);
 
+  const teamWorkouts = team.workouts.filter(w => !w.archived);
+  // The coach's own while the team's load (or fail to): planning never waits on them.
+  const workouts: Workout[] | null = own && [...teamWorkouts, ...own];
+  const fromTeam = new Set(teamWorkouts.map(w => w.id));
   const workout = workouts?.find(w => w.id === workoutId) ?? null;
   const shown = (workouts ?? []).filter(w => !search || w.name.toLowerCase().includes(search.toLowerCase()));
   const total = dates.size * chosen.size;
@@ -65,7 +73,10 @@ export function PlanSheet({ request, clients, planModules, trainer, library, onC
     if (!workout) return;
     const list = [...dates].sort();
     const uids = [...chosen];
-    planWorkouts(uids, date => buildAssigned(workout, library, date, note.trim(), trainer), list)
+    // A team workout brings snapshots of custom exercises the coach may not have.
+    const tw = teamWorkouts.find(w => w.id === workout.id);
+    const exercises = tw ? new Map([...tw.exercises.map(e => [e.id, e] as const), ...library]) : library;
+    planWorkouts(uids, date => buildAssigned(workout, exercises, date, note.trim(), trainer), list)
       .catch((e: Error) => onNotice({ text: e.message, error: true }));
     // The workouts appear at once from the local cache; a refusal is reported above.
     onNotice({ text: `Planned ${workout.name} on ${list.length} day${list.length === 1 ? '' : 's'} for ${uids.length} client${uids.length === 1 ? '' : 's'}.` });
@@ -80,17 +91,17 @@ export function PlanSheet({ request, clients, planModules, trainer, library, onC
           {workouts === null ? (
             <div className="cl-item__meta">Loading your workouts…</div>
           ) : workouts.length === 0 ? (
-            <div className="cl-hint">You have no workout templates yet. Create one in the Workouts tab, then plan it here.</div>
+            <div className="cl-hint">You and your team have no workout templates yet. Create one in the Workouts tab, then plan it here.</div>
           ) : (
             <>
-              <input className="input" type="search" placeholder="Search your workouts" value={search} onChange={e => setSearch(e.target.value)} />
+              <input className="input" type="search" placeholder="Search workouts" value={search} onChange={e => setSearch(e.target.value)} />
               <div className="cl-pick">
                 {shown.map(w => {
                   const n = w.groups.reduce((a, g) => a + g.blocks.length, 0);
                   return (
                     <button key={w.id} className={`cl-pick__row${w.id === workoutId ? ' is-on' : ''}`} onClick={() => setWorkoutId(w.id)} aria-pressed={w.id === workoutId}>
                       <span className="cl-item__name">{w.name}</span>
-                      <span className="cl-item__meta">{n} exercise{n === 1 ? '' : 's'}</span>
+                      <span className="cl-item__meta">{fromTeam.has(w.id) ? 'Team · ' : ''}{n} exercise{n === 1 ? '' : 's'}</span>
                     </button>
                   );
                 })}

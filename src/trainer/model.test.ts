@@ -1,23 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
   accessSummary, addDays, adherence, copyWeek, effectiveModules, formatSet, formatTarget, nutritionDaysFromTotals, nutritionDocIds, trainingDocIds, monthCells, nutritionDays, sessionVolume, shiftMonth,
-  sortMeals, targetOn, weekDates, weekStart, workoutDays,
+  sortMeals, targetOn, weekDates, weekStart, workoutDays, toTeamWorkout, missingExercises, ownCopy,
 } from './model';
-import type { AssignedWorkout, CalorieGoalLog, NutritionLog, Session } from '../types';
+import type { AssignedWorkout, CalorieGoalLog, Exercise, NutritionLog, Session, Workout } from '../types';
 
 const DAY = 86400000;
 const NOW = new Date(2026, 11, 11, 12).getTime();
 
 describe('accessSummary', () => {
   it('warns within 14 days, and says when access ended', () => {
-    expect(accessSummary({ status: 'active', expiresAt: NOW + 40 * DAY }, NOW).tone).toBe('ok');
-    expect(accessSummary({ status: 'active', expiresAt: NOW + 3 * DAY }, NOW)).toMatchObject({ tone: 'warn', short: '3 days left' });
-    expect(accessSummary({ status: 'active', expiresAt: NOW - DAY }, NOW)).toMatchObject({ tone: 'warn', short: 'Grace' });
-    expect(accessSummary({ status: 'active', expiresAt: NOW - 7 * DAY }, NOW)).toMatchObject({ tone: 'off', short: 'Ended' });
-    // The trainer's own end comes first: it decides.
-    expect(accessSummary({ status: 'active', expiresAt: NOW + 40 * DAY, trainerExpiresAt: NOW - DAY }, NOW)).toMatchObject({ short: 'Grace' });
-    expect(accessSummary({ status: 'active', expiresAt: NOW - 3 * DAY, trainerExpiresAt: NOW - 10 * DAY }, NOW)).toMatchObject({ short: 'Ended' });
-    expect(accessSummary({ status: 'disabled', expiresAt: NOW + 40 * DAY }, NOW).tone).toBe('off');
+    expect(accessSummary({ status: 'active', expiresAt: NOW + 40 * DAY }, null, NOW).tone).toBe('ok');
+    expect(accessSummary({ status: 'active', expiresAt: NOW + 3 * DAY }, null, NOW)).toMatchObject({ tone: 'warn', short: '3 days left' });
+    expect(accessSummary({ status: 'active', expiresAt: NOW - DAY }, null, NOW)).toMatchObject({ tone: 'warn', short: 'Grace' });
+    expect(accessSummary({ status: 'active', expiresAt: NOW - 7 * DAY }, null, NOW)).toMatchObject({ tone: 'off', short: 'Ended' });
+    // The org's end comes first: it decides.
+    expect(accessSummary({ status: 'active', expiresAt: NOW + 40 * DAY }, NOW - DAY, NOW)).toMatchObject({ short: 'Grace' });
+    expect(accessSummary({ status: 'active', expiresAt: NOW - 3 * DAY }, NOW - 10 * DAY, NOW)).toMatchObject({ short: 'Ended' });
+    expect(accessSummary({ status: 'disabled', expiresAt: NOW + 40 * DAY }, null, NOW).tone).toBe('off');
   });
 });
 
@@ -72,14 +72,17 @@ describe('copyWeek', () => {
     id, date, workout: { name: id, notes: '', groups: [] }, exercises: [], sourceWorkoutId: null, note: '',
     assignedBy: by, assignedByName: 'Old', updatedAt: 1,
   });
-  it("moves the trainer's own workouts of the week to the same weekdays, with new ids", () => {
+  it("moves every coach's workouts of the week to the same weekdays, with new ids, as the copying coach's", () => {
     let n = 0;
     const out = copyWeek(
-      [aw('a', '2026-12-07'), aw('b', '2026-12-12'), aw('c', '2026-12-13'), aw('d', '2026-12-08', 'other')],
+      [aw('a', '2026-12-07'), aw('b', '2026-12-12'), aw('c', '2026-12-13'), { ...aw('d', '2026-12-08', 'other'), updatedBy: 'other', updatedByName: 'Ravi' }],
       '2026-12-06', '2026-12-27', { uid: 't1', name: 'Subina' }, () => `new${++n}`, 99,
     );
-    expect(out.map(a => [a.id, a.date, a.workout.name])).toEqual([['new1', '2026-12-28', 'a'], ['new2', '2027-01-02', 'b']]);
+    expect(out.map(a => [a.id, a.date, a.workout.name])).toEqual([['new1', '2026-12-28', 'a'], ['new2', '2026-12-29', 'd'], ['new3', '2027-01-02', 'b']]);
     expect(out[0]).toMatchObject({ assignedBy: 't1', assignedByName: 'Subina', updatedAt: 99 });
+    expect(out[1]).toMatchObject({ assignedBy: 't1' });
+    expect(out[1]).not.toHaveProperty('updatedBy');
+    expect(out[1]).not.toHaveProperty('updatedByName');
   });
 });
 
@@ -201,5 +204,33 @@ describe('nutritionDaysFromTotals', () => {
       ['2026-12-14', 'pending', 400, 2, 1700],
     ]);
     expect(days.every(d => d.meals.length === 0)).toBe(true);
+  });
+});
+
+describe('team workouts', () => {
+  const ex = (id: string, source: Exercise['source']): Exercise => ({
+    id, name: id, muscleGroup: 'legs', secondaryMuscles: [], equipment: 'barbell', category: 'muscle',
+    videoUrl: null, defaultUnit: 'kg', source, archived: false, updatedAt: 1,
+  });
+  const block = (exerciseId: string) => ({
+    id: exerciseId, exerciseId, targetSets: 3, targetReps: '5', targetWeight: null, targetTime: null, targetDistance: null, restSec: null, notes: '',
+  });
+  const w: Workout = {
+    id: 'w1', name: 'Legs', notes: '', archived: false, updatedAt: 1, tags: ['strength'],
+    groups: [{ id: 'g1', name: 'Main', groupType: 'main', blocks: [block('ex_squat'), block('mine'), block('theirs')] }],
+  };
+  const library = new Map([['ex_squat', ex('ex_squat', 'library')], ['mine', ex('mine', 'custom')]]);
+
+  it("snapshots the custom exercises used: the coach's own, and another coach's kept from before", () => {
+    const t = toTeamWorkout(w, library, [ex('theirs', 'custom'), ex('unused', 'custom')], { uid: 'c1', name: 'Ravi' }, 9);
+    expect(t.exercises.map(e => e.id)).toEqual(['mine', 'theirs']);
+    expect(t).toMatchObject({ id: 'w1', updatedBy: 'c1', updatedByName: 'Ravi', updatedAt: 9, archived: false, tags: ['strength'] });
+    expect(missingExercises(t, library).map(e => e.id)).toEqual(['theirs']);
+  });
+
+  it('copies a team workout as an own workout without the team fields', () => {
+    const t = toTeamWorkout(w, library, [], { uid: 'c1', name: 'Ravi' }, 9);
+    const own = ownCopy(t, 'w2', 10);
+    expect(own).toEqual({ id: 'w2', name: 'Legs', notes: '', groups: w.groups, archived: false, tags: ['strength'], updatedAt: 10 });
   });
 });

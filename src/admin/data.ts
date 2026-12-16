@@ -5,7 +5,8 @@ import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { FirebaseError } from 'firebase/app';
 import { firebase } from '../lib/firebase';
-import { toProfile } from '../access/profile';
+import { toOrg, toProfile } from '../access/profile';
+import type { OrgDoc } from '../access/types';
 import type { AdminProfile, ApprovePayload, ChangeRolePayload, UpdatePayload } from './model';
 
 export type AdminAuth =
@@ -74,6 +75,32 @@ export function useProfiles(enabled: boolean): ProfilesState {
   return state;
 }
 
+export interface OrgsState {
+  orgs: OrgDoc[];
+  loaded: boolean;
+  error: string | null;
+}
+
+/** Live list of every organization (ADR 0005), by name. Rules allow this for admins only. */
+export function useOrgs(enabled: boolean): OrgsState {
+  const [state, setState] = useState<OrgsState>({ orgs: [], loaded: false, error: null });
+
+  useEffect(() => {
+    if (!enabled) return;
+    return onSnapshot(
+      collection(firebase().db, 'orgs'),
+      snap => setState({
+        orgs: snap.docs.map(d => toOrg(d.id, d.data())).sort((a, b) => a.name.localeCompare(b.name)),
+        loaded: true,
+        error: null,
+      }),
+      e => setState(s => ({ ...s, loaded: true, error: errorMessage(e) })),
+    );
+  }, [enabled]);
+
+  return state;
+}
+
 export async function approve(payload: ApprovePayload): Promise<void> {
   try {
     await httpsCallable(firebase().functions, 'adminApprove')(payload);
@@ -82,27 +109,27 @@ export async function approve(payload: ApprovePayload): Promise<void> {
   }
 }
 
-/** Returns how many trainee profiles were updated by the trainer cascade. */
-export async function update(payload: UpdatePayload): Promise<number> {
+export async function update(payload: UpdatePayload): Promise<void> {
   try {
-    const r = await httpsCallable<UpdatePayload, { traineesUpdated?: number }>(firebase().functions, 'adminUpdate')(payload);
-    return r.data.traineesUpdated ?? 0;
+    await httpsCallable(firebase().functions, 'adminUpdate')(payload);
   } catch (e) {
     throw new Error(errorMessage(e), { cause: e });
   }
 }
 
 export interface ChangeRoleResult {
-  /** Clients of a former trainer moved to a personal trial. */
+  /** The coach was their team's last: it closed (ADR 0005). */
+  orgClosed: boolean;
+  /** Clients of a closed team moved to a personal trial. */
   clientsConverted: number;
   invitesRevoked: number;
 }
 
-/** adminChangeRole (ADR 0004): personal user or trainee to trainer, or trainer to personal user. */
+/** adminChangeRole (ADR 0004, 0005): personal user or client to coach, or coach to personal user. */
 export async function changeRole(payload: ChangeRolePayload): Promise<ChangeRoleResult> {
   try {
     const r = await httpsCallable<ChangeRolePayload, Partial<ChangeRoleResult>>(firebase().functions, 'adminChangeRole')(payload);
-    return { clientsConverted: r.data.clientsConverted ?? 0, invitesRevoked: r.data.invitesRevoked ?? 0 };
+    return { orgClosed: r.data.orgClosed ?? false, clientsConverted: r.data.clientsConverted ?? 0, invitesRevoked: r.data.invitesRevoked ?? 0 };
   } catch (e) {
     throw new Error(errorMessage(e), { cause: e });
   }

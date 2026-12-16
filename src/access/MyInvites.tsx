@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react';
 import { listMyInvites } from './invites';
 import type { MyInvite } from './invites';
 
-const ROLE_LABEL = { trainee: 'as their client', trainer: 'as a trainer', personal: 'to train on your own' } as const;
+function what(i: MyInvite): string {
+  if (i.role === 'personal') return 'to train on your own';
+  const team = i.orgName ?? 'their team';
+  return i.role === 'trainer' ? `to coach with ${team}` : `to train with ${team}`;
+}
 
 /**
  * Invites sent to this account's email (spec §3, listMyInvites): for someone
@@ -29,7 +33,7 @@ export function MyInvites({ onOpen }: { onOpen: (inviteId: string) => void }) {
       {invites.map(i => (
         <div key={i.inviteId} className="gate-invite">
           <div className="gate-invite__text">
-            <span><strong>{i.inviterName}</strong> invited you {ROLE_LABEL[i.role]}</span>
+            <span><strong>{i.inviterName}</strong> invited you {what(i)}</span>
             <span className="gate-note">
               Open until {new Date(i.linkExpiresAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
             </span>

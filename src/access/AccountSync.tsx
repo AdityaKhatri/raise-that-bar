@@ -31,7 +31,7 @@ interface Props {
  */
 export function AccountSync({ access, children }: Props) {
   const uid = access.user!.uid;
-  const { canWrite, modules, state, profile } = access;
+  const { canWrite, modules, state, profile, org } = access;
   const [readyFor, setReadyFor] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ uid: string; message: string } | null>(null);
   const [status, setStatus] = useState<SyncStatus>({ ready: false, unsynced: 0, error: null });
@@ -88,9 +88,9 @@ export function AccountSync({ access, children }: Props) {
   }, [ready, canWrite, workout, nutrition]);
 
   const info = useMemo<AccountInfo>(() => ({
-    uid, state, canWrite, modules: { workout, nutrition }, profile,
+    uid, state, canWrite, modules: { workout, nutrition }, profile, org,
     unsynced: status.unsynced, syncError: status.error,
-  }), [uid, state, canWrite, workout, nutrition, profile, status.unsynced, status.error]);
+  }), [uid, state, canWrite, workout, nutrition, profile, org, status.unsynced, status.error]);
 
   if (failure && failure.uid === uid) {
     return <ErrorScreen message={failure.message} onRetry={() => window.location.reload()} />;
@@ -146,14 +146,14 @@ function AccountBanners({ info }: { info: AccountInfo }) {
   }, []);
 
   // info.state changes when the profile does; `now` moves trial/grace on while the app stays open.
-  const notice = useMemo(() => accessNotice(info.profile, now), [info.profile, now]);
+  const notice = useMemo(() => accessNotice(info.profile, info.org, now), [info.profile, info.org, now]);
   const items: { key: string; text: ReactNode; tone: 'warn' | 'info'; onClose?: () => void }[] = [];
   if (blocked) items.push({ key: 'blocked', text: blocked, tone: 'warn', onClose: () => setBlocked(null) });
   else if (notice && dismissedNotice !== notice.kind) {
     items.push({
       key: notice.kind,
       tone: notice.tone,
-      text: <>{notice.text}{notice.contact && <> <ContactLine purpose={notice.contact} /></>}</>,
+      text: <>{notice.text}{notice.contact && <> <ContactLine purpose={notice.contact} org={info.org} /></>}</>,
       onClose: () => setDismissedNotice(notice.kind),
     });
   }

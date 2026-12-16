@@ -3,24 +3,25 @@ import { InviteLink } from '../components/InviteLink/InviteLink';
 import { buildInviteUrl } from '../lib/invite';
 import { adminInvite, adminRevokeInvite, inviteState, looksLikeEmail, useSentInvites } from '../access/invites';
 import type { CreatedInvite, SentInvite } from '../access/invites';
-import type { Modules } from '../access/types';
+import type { Modules, OrgDoc, OrgRole } from '../access/types';
 import { addMonthsInput, expiryFromDateInput, formatDate } from './model';
 import type { AdminProfile } from './model';
 import { ModuleChips } from './Badges';
-import { ModulesField, SeatField, UntilField } from './UserPanel';
+import { ModulesField, OrgRoleField, UntilField } from './Fields';
 
 const ALL: Modules = { workout: true, nutrition: true };
 
-/** Admin invites (Phase 4): create trainer or personal links, see every invite, revoke open ones. */
-export function InvitesView({ profiles, now }: { profiles: AdminProfile[]; now: number }) {
+/** Admin invites (Phase 4, ADR 0005): create coach or personal links, see every invite, revoke open ones. */
+export function InvitesView({ profiles, orgs, now }: { profiles: AdminProfile[]; orgs: OrgDoc[]; now: number }) {
   const sent = useSentInvites(null);
   const { items: invites, loaded, error } = sent;
   const names = new Map(profiles.map(p => [p.uid, p.displayName || p.email]));
+  const orgNames = new Map(orgs.map(o => [o.id, o.name]));
 
   return (
     <div className="adm-invites">
       <section className="adm-invites__form">
-        <CreateInvite now={now} />
+        <CreateInvite now={now} orgs={orgs} />
       </section>
       <section className="adm-invites__list">
         {error && <div className="adm-banner adm-banner--error" role="alert">{error}</div>}
@@ -29,6 +30,7 @@ export function InvitesView({ profiles, now }: { profiles: AdminProfile[]; now: 
             <thead>
               <tr>
                 <th>Role</th>
+                <th>Organization</th>
                 <th>Sent by</th>
                 <th>Modules</th>
                 <th>Access until</th>
@@ -38,7 +40,7 @@ export function InvitesView({ profiles, now }: { profiles: AdminProfile[]; now: 
               </tr>
             </thead>
             <tbody>
-              {invites.map(i => <InviteRow key={i.id} invite={i} sender={names.get(i.invitedBy) ?? i.invitedBy} now={now} />)}
+              {invites.map(i => <InviteRow key={i.id} invite={i} sender={names.get(i.invitedBy) ?? i.invitedByName ?? i.invitedBy} team={i.orgId ? orgNames.get(i.orgId) ?? '—' : ''} now={now} />)}
             </tbody>
           </table>
           {(sent.more || sent.loadingMore) && (
@@ -54,11 +56,13 @@ export function InvitesView({ profiles, now }: { profiles: AdminProfile[]; now: 
   );
 }
 
-function CreateInvite({ now }: { now: number }) {
-  const [role, setRole] = useState<'personal' | 'trainer'>('trainer');
+function CreateInvite({ now, orgs }: { now: number; orgs: OrgDoc[] }) {
+  const open = orgs.filter(o => o.status === 'active');
+  const [role, setRole] = useState<'personal' | 'trainer'>(open.length ? 'trainer' : 'personal');
+  const [orgId, setOrgId] = useState(open[0]?.id ?? '');
+  const [orgRole, setOrgRole] = useState<OrgRole>('coach');
   const [until, setUntil] = useState(() => addMonthsInput(null, 1, now));
   const [modules, setModules] = useState<Modules>(ALL);
-  const [seatLimit, setSeatLimit] = useState(5);
   const [linkDays, setLinkDays] = useState(7);
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
@@ -66,18 +70,23 @@ function CreateInvite({ now }: { now: number }) {
   const [created, setCreated] = useState<CreatedInvite | null>(null);
 
   async function submit() {
-    const accessExpiresAt = expiryFromDateInput(until);
-    if (accessExpiresAt === null) { setError('Pick an access end date.'); return; }
-    if (!modules.workout && !modules.nutrition) { setError('Turn on at least one module.'); return; }
     const emailHint = email.trim();
     if (emailHint && !looksLikeEmail(emailHint)) { setError('That email address does not look right.'); return; }
     const hint = emailHint ? { emailHint } : {};
+    let payload: Parameters<typeof adminInvite>[0];
+    if (role === 'trainer') {
+      if (!orgId) { setError('Pick an organization. Create one in Organizations first.'); return; }
+      payload = { role, orgId, orgRole, linkDays, ...hint };
+    } else {
+      const accessExpiresAt = expiryFromDateInput(until);
+      if (accessExpiresAt === null) { setError('Pick an access end date.'); return; }
+      if (!modules.workout && !modules.nutrition) { setError('Turn on at least one module.'); return; }
+      payload = { role, accessExpiresAt, modules, linkDays, ...hint };
+    }
     setBusy(true);
     setError(null);
     try {
-      setCreated(await adminInvite(role === 'trainer'
-        ? { role, accessExpiresAt, planModules: modules, seatLimit, linkDays, ...hint }
-        : { role, accessExpiresAt, modules, linkDays, ...hint }));
+      setCreated(await adminInvite(payload));
       setEmail('');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -111,19 +120,29 @@ function CreateInvite({ now }: { now: number }) {
               className={`adm-seg__opt ${role === r ? 'is-on' : ''}`}
               onClick={() => setRole(r)}
             >
-              {r === 'personal' ? 'Personal' : 'Trainer'}
+              {r === 'personal' ? 'Personal' : 'Coach'}
             </button>
           ))}
         </div>
       </div>
-      <UntilField value={until} onChange={setUntil} current={null} now={now} />
-      <ModulesField
-        label={role === 'trainer' ? 'Plan modules' : 'Modules'}
-        value={modules}
-        onChange={setModules}
-        hint={role === 'trainer' ? 'What the trainer can use and give to trainees.' : undefined}
-      />
-      {role === 'trainer' && <SeatField value={seatLimit} onChange={setSeatLimit} />}
+      {role === 'trainer' ? (
+        <>
+          <div className="adm-field">
+            <label className="adm-label" htmlFor="adm-invite-org">Organization</label>
+            <select id="adm-invite-org" className="adm-input" value={orgId} onChange={e => setOrgId(e.target.value)}>
+              {open.length === 0 && <option value="">No active organizations: create one in Organizations</option>}
+              {open.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+            </select>
+            <span className="adm-hint">The coach gets the organization's plan and end date.</span>
+          </div>
+          <OrgRoleField id="adm-invite-role" value={orgRole} onChange={setOrgRole} />
+        </>
+      ) : (
+        <>
+          <UntilField value={until} onChange={setUntil} current={null} now={now} />
+          <ModulesField label="Modules" value={modules} onChange={setModules} />
+        </>
+      )}
       <div className="adm-field">
         <label className="adm-label" htmlFor="adm-link-days">Link works for</label>
         <select id="adm-link-days" className="adm-input adm-input--narrow" value={linkDays} onChange={e => setLinkDays(Number(e.target.value))}>
@@ -151,7 +170,7 @@ function CreateInvite({ now }: { now: number }) {
   );
 }
 
-function InviteRow({ invite, sender, now }: { invite: SentInvite; sender: string; now: number }) {
+function InviteRow({ invite, sender, team, now }: { invite: SentInvite; sender: string; team: string; now: number }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const state = inviteState(invite, now);
@@ -169,9 +188,10 @@ function InviteRow({ invite, sender, now }: { invite: SentInvite; sender: string
 
   return (
     <tr>
-      <td className="adm-cap">{invite.role}</td>
+      <td className="adm-cap">{invite.role === 'trainer' ? invite.orgRole ?? 'coach' : invite.role === 'trainee' ? 'client' : invite.role}</td>
+      <td>{team}</td>
       <td>{sender}</td>
-      <td><ModuleChips modules={invite.planModules ?? invite.modules} /></td>
+      <td><ModuleChips modules={invite.modules} /></td>
       <td>{formatDate(invite.accessExpiresAt - 1)}</td>
       <td>
         <span className={`adm-invite-state adm-invite-state--${state}`}>{state}</span>

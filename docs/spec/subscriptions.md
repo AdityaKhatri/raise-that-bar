@@ -1,10 +1,10 @@
 # Spec: Trainer subscriptions
 
-See ADR 0001 for the reasoning. This file is the implementation reference.
+See ADR 0001 for the reasoning (organizations: ADR 0005). This file is the implementation reference.
 
 ## 1. Roles and states
 
-- `role`: `admin` | `trainer` | `trainee` | `personal`
+- `role`: `admin` | `trainer` | `trainee` | `personal`. A trainer is a coach in one organization (§2b), as `orgRole` `manager` or `coach`; a trainee is a client of one organization.
 - `status`: `pending` | `active` | `disabled`
 - Client-side access state, derived by `computeAccess()`:
   `signed-out` | `legacy` | `pending` | `active` | `grace` | `read-only` | `disabled`
@@ -19,20 +19,18 @@ type Profile = {
   displayName: string;
   role: 'admin' | 'trainer' | 'trainee' | 'personal';
   status: 'pending' | 'active' | 'disabled';
-  expiresAt: Timestamp | null;        // null only for admin
+  expiresAt: Timestamp | null;        // null for admin and trainers (a coach's access comes from the org)
   modules: { workout: boolean; nutrition: boolean };
+  // trainer and trainee (ADR 0005, §2b)
+  orgId?: string;                     // the organization the coach works in, or the client belongs to
+  // trainer only
+  orgRole?: 'manager' | 'coach';
   // trainee only
-  trainerId?: string;
-  trainerName?: string;               // copied by functions, display only
-  trainerStatus?: 'active' | 'disabled';
-  trainerExpiresAt?: Timestamp;
-  trainerPlanModules?: { workout: boolean; nutrition: boolean };
-  targetsSetBy?: 'self' | 'trainer';  // 'trainer' once the trainer sets a target; locks trainee edits
+  leadCoachId?: string;               // optional coach who looks after them; grants nothing
+  leadCoachName?: string;             // copied by functions, display only
+  targetsSetBy?: 'self' | 'trainer';  // 'trainer' once a coach sets a target; locks trainee edits
   // personal only
   trial?: boolean;                    // self-signup on its free trial (ADR 0003): no grace; cleared when access is granted
-  // trainer only
-  planModules?: { workout: boolean; nutrition: boolean }; // set by admin
-  seatLimit?: number;                                     // set by admin
   // bookkeeping
   source: 'invite' | 'self-signup' | 'legacy-claim';
   createdAt: Timestamp;
@@ -42,6 +40,8 @@ type Profile = {
 };
 ```
 
+Before ADR 0005, trainees had `trainerId`, `trainerName`, `trainerStatus`, `trainerExpiresAt` and `trainerPlanModules`, and trainers `planModules` and `seatLimit`. `adminMigrateOrgs` (§2b) moves them to organizations and deletes those fields.
+
 ### `invites/{inviteId}` (server-written; readable by its inviter and admins)
 
 Invites are **link-based and bound to a token**, not to an email. Any Google account that opens the link and signs in can accept it.
@@ -50,7 +50,7 @@ Invites are **link-based and bound to a token**, not to an email. Any Google acc
 - `token`: 32 random bytes, base64url. Only its SHA-256 hash is stored. The plain token exists only in the link.
 - Single use, and the link expires after `linkExpiresAt` (default 7 days, adjustable per invite).
 - The URL fragment is never sent to GitHub Pages, so the token stays out of server logs.
-- The inviter sees which email accepted. Removing that person comes with Phase 7a.
+- The inviter, and every coach of the invite's organization, sees which email accepted.
 - An optional `emailHint` lets the invite also show up in the invitee's in-app list as a fallback (`listMyInvites`, shown on the pending screen). An invite picked from that list is opened by id alone: the caller's verified email matching `emailHint` replaces the token as proof.
 
 ```ts
@@ -58,11 +58,11 @@ type Invite = {
   tokenHash: string;                  // sha256(token)
   status: 'open' | 'accepted' | 'declined' | 'revoked' | 'expired';
   role: 'trainer' | 'trainee' | 'personal';
-  invitedBy: string;                  // admin or trainer uid
-  trainerId?: string;                 // for trainees
+  invitedBy: string;                  // admin or coach uid
+  invitedByName?: string;             // display only
+  orgId?: string;                     // trainer (coach) and trainee (client) invites
+  orgRole?: 'manager' | 'coach';      // trainer invites
   modules: { workout: boolean; nutrition: boolean };
-  planModules?: { workout: boolean; nutrition: boolean };
-  seatLimit?: number;
   accessExpiresAt: Timestamp;         // subscription expiry granted on accept
   linkExpiresAt: Timestamp;           // when the link stops working
   emailHint?: string;                 // lowercased, optional
@@ -79,29 +79,29 @@ Mirrors the current IndexedDB stores. Every doc keeps the local `id` as its doc 
 | Collection | Written by | Module |
 |---|---|---|
 | `sessions/{id}` | owner | workout |
-| `sessionComments/{id}` | current trainer only (`authorId: trainerUid`); the owner reads | workout |
+| `sessionComments/{id}` | a coach of the client's organization (`authorId: coachUid`); the owner reads | workout |
 | `workouts/{id}` | owner | workout |
-| `assignedWorkouts/{id}` | current trainer only (`assignedBy: trainerUid`); the owner reads | workout |
+| `assignedWorkouts/{id}` | a coach of the client's organization (`assignedBy`, `updatedBy`); the owner reads | workout |
 | `bodyweight/{id}` | owner only | none (always on) |
 | `measurements/{id}` | owner only (waist, hips, body fat, and so on) | none (always on) |
 | `bodyProfile/current` | owner only (height, sex, birth year, activity level) | none (always on) |
 | `foodLogs/{id}` | owner | nutrition |
-| `nutritionComments/{id}` | current trainer only (`authorId: trainerUid`); the owner reads | nutrition |
+| `nutritionComments/{id}` | a coach of the client's organization (`authorId: coachUid`); the owner reads | nutrition |
 | `targets/{id}` | owner, or trainer through `trainerSetTargets` (see below) | nutrition |
 | `exercises/{id}` | owner, `source: "custom"` rows only | workout |
-| `stats/{id}` | Cloud Functions only (triggers, see "Per-user stats"); the owner and their trainer read | none |
+| `stats/{id}` | Cloud Functions only (triggers, see "Per-user stats"); the owner and their coaches read | none |
 
 - **Body data belongs to the user.** Bodyweight, measurements and body profile are written only by the user. Trainers can read them, never write them.
-- **Calorie targets are versioned.** Each change is a new doc `targets/cg_<ms>`, the app's existing `calorieGoalLog` record plus sync fields: `{ id, date (effective date, YYYY-MM-DD), targetCalories, calculatedMaintenance, weightAtTime, note, setBy: uid, setByRole: 'self' | 'trainer', updatedAt }`. The target in force on a day is the latest doc with `date` on or before it. The Progress screen's step-line goal reads this history. Macro targets are not stored: the protein goal is derived from bodyweight (2 g/kg).
+- **Calorie targets are versioned.** Each change is a new doc `targets/cg_<ms>`, the app's existing `calorieGoalLog` record plus sync fields: `{ id, date (effective date, YYYY-MM-DD), targetCalories, calculatedMaintenance, weightAtTime, note, setBy: uid, setByName? (coach targets), setByRole: 'self' | 'trainer', updatedAt }`. The target in force on a day is the latest doc with `date` on or before it. The Progress screen's step-line goal reads this history. Macro targets are not stored: the protein goal is derived from bodyweight (2 g/kg).
 - **Session comments** are a flat collection keyed by comment id, `{ id, sessionId, text (≤ 2000), authorId, authorName, createdAt, updatedAt }`, not a subcollection of the session, so account sync can pull them into a read-only IndexedDB store like `assignedWorkouts`. The trainer edits and removes (tombstones) only their own; the owner never writes them.
 - **Nutrition comments** are the same for a day of eating: `{ id, date (YYYY-MM-DD), text (≤ 2000), authorId, authorName, createdAt, updatedAt }`, written by the current trainer while the client's nutrition module is on; `date` and `createdAt` never change on an edit. The client sees them on Today under that day's food (pull-only IndexedDB store `nutritionComments`, whole collection, no date window).
 - **Workout tags**: `workouts` docs take an optional `tags: string[]` (≤ 10 tags, each 1..40 characters), free-form labels the owner gives their templates ("push", "week 1") to filter and act on them in bulk.
 - **Who sets targets:**
   - Personal user: always themselves.
-  - Trainee: themselves until the trainer sets one. Once the trainer sets a target, `targetsSetBy` becomes `trainer` and the trainee can no longer edit; the UI shows "Set by <trainerName>".
+  - Trainee: themselves until the trainer sets one. Once the trainer sets a target, `targetsSetBy` becomes `trainer` and the trainee can no longer edit; the UI shows "Set by <coach>" (`setByName` on the target).
   - If the trainee leaves the trainer, `targetsSetBy` resets to `self`. Past target docs are kept.
 
-- **Trainer-planned workouts** (`assignedWorkouts`). One doc per planned workout on one day, written only by the client's current trainer. The client never edits them (trainer and client never write the same doc): they see them on Today and Plan, start them, and change whatever they like inside the session, which records what they really did.
+- **Trainer-planned workouts** (`assignedWorkouts`). One doc per planned workout on one day, written only by the coaches of the client's organization. The client never edits them (trainer and client never write the same doc): they see them on Today and Plan, start them, and change whatever they like inside the session, which records what they really did.
 
   ```ts
   type AssignedWorkout = {
@@ -115,14 +115,16 @@ Mirrors the current IndexedDB stores. Every doc keeps the local `id` as its doc 
     exercises: Exercise[];            // snapshots of the trainer's custom exercises the workout uses
     sourceWorkoutId: string | null;   // the trainer's template, for reference only
     note: string;
-    assignedBy: string;               // trainer uid; must equal the writer
+    assignedBy: string;               // coach who planned it; equals the writer on create, never changes
     assignedByName: string;           // display only
+    updatedBy?: string;               // coach who saved it last; equals the writer on every update
+    updatedByName?: string;           // display only
     updatedAt: number;
   };
   ```
 
   - Moving to another day updates `date`; removing writes a tombstone, like every other synced doc.
-  - The trainer can edit a planned workout that is not done yet (exercises, sets, targets, notes) for that client and day only: the doc is rewritten in place, the template and other clients' copies are untouched.
+  - Any coach of the organization can edit a planned workout that is not done yet (exercises, sets, targets, notes) for that client and day only: the doc is rewritten in place, the template and other clients' copies are untouched. The last save wins.
   - Sessions started from one carry `assignedId` (the doc id), so the trainer sees which planned workouts were done.
   - On the client it is a pull-only IndexedDB store (`assignedWorkouts`): never pushed, and local writes are blocked.
   - Starting one adds the snapshotted custom exercises to the client's own exercises, so the session and Progress can show them.
@@ -130,6 +132,56 @@ Mirrors the current IndexedDB stores. Every doc keeps the local `id` as its doc 
 - The shared exercise library stays as `library.csv` in the repo. Only custom exercises sync.
 - Current IndexedDB stores: `exercises`, `workouts`, `plan`, `sessions`, `bodyweight`, `meta`. Confirm where nutrition logs are stored today before building `foodLogs`.
 - Ownership is per collection, so a trainee and their trainer never write the same doc. That avoids sync conflicts.
+
+## 2b. Organizations (ADR 0005)
+
+A team of coaches shares its clients, its subscription and its workout templates. A solo trainer is an organization of one.
+
+### `orgs/{orgId}` (server-written; read by the admin, its coaches and its clients)
+
+```ts
+type Org = {
+  name: string;                       // 1..80 characters
+  contactName: string;                // ≤ 80, '' = none
+  contactEmail: string;               // ≤ 254, '' = none
+  contactPhone: string;               // ≤ 40, '' = none
+  logo: string | null;                // data:image/png|jpeg|webp;base64,…, ≤ 150 000 characters (the app resizes to 256 px)
+  status: 'active' | 'disabled' | 'closed';
+  expiresAt: Timestamp;               // the subscription: coaches write until then, clients until the earlier of theirs and this, plus grace
+  planModules: { workout: boolean; nutrition: boolean };
+  seatLimit: number;                  // clients, open client invites included
+  coachLimit: number;                 // coaches (managers included), open coach invites included; ≥ 1
+  createdAt: Timestamp;
+  createdBy: string;                  // admin uid
+  updatedAt: Timestamp;
+};
+```
+
+- **Members** are trainer profiles with `orgId` and `orgRole`. Managers change the org's name, contact person and logo, invite coaches (within `coachLimit`), change a coach's org role and remove coaches. An org always has at least one manager. Every coach invites clients (within `seatLimit`, modules within `planModules`, access no later than `expiresAt`) and coaches every client of the org.
+- **Clients** are trainee profiles with `orgId`, and optionally a lead coach (`leadCoachId`, `leadCoachName`): shown to the client and used for the "My clients" filter. It grants nothing; any coach of the org may set it. A trainee invite makes the inviting coach the lead coach.
+- **Access.** A coach may write while their profile is active and the org is `active` and before its `expiresAt` (no grace). A client: their own `expiresAt` and the org's, the earlier one, plus the 7-day grace, while the org is `active`. A `disabled` org stops everyone at once; `closed` is final (see `adminCloseOrg`). Clients and coaches read the org doc directly; nothing is copied onto their profiles.
+- **Modules.** The admin sets `planModules` per org; coaches set `modules` per client within it. Turning a module off for the org turns it off on every client (`adminUpdateOrg`). A coach's own `modules` are their own training's.
+- **Shared workout templates**: `orgs/{orgId}/workouts/{id}`, read and written by the org's coaches while they may write. The shape of a `workouts` doc plus a copy of the custom exercises it uses and who saved it last:
+
+  ```ts
+  type OrgWorkout = Workout & {       // id, name, notes, groups, tags?, archived, updatedAt
+    exercises: Exercise[];            // snapshots of the custom exercises the groups use (≤ 100)
+    updatedBy: string;                // coach uid; equals the writer
+    updatedByName: string;            // display only
+  };
+  ```
+
+  Not synced to IndexedDB: the trainer view reads them live from Firestore. A coach can copy one of their own workouts to the team and a team workout to their own. Deleting one is a real delete (nothing syncs it), after a confirmation.
+- **Who did what.** Planned workouts carry `assignedBy` and `updatedBy`, comments `authorId`, targets `setBy`, each with the coach's name.
+- **Branding.** Clients see the org's name and logo in Profile and on the invite screen, and their access notices name the org's contact person (name, email, phone) instead of the app's contact email (`VITE_CONTACT_EMAIL`, still used for coaches and personal users).
+
+### Moving existing trainers (`adminMigrateOrgs`)
+
+Admin callable, idempotent, run once after the functions are deployed and before the rules and app:
+- every trainer without `orgId` gets an org of one: `name` = their display name, `contactName` / `contactEmail` from their profile, `expiresAt` from theirs (or now + 30 days when they had none), `planModules` and `seatLimit` from their trainer fields, `coachLimit: 1`, `status` active (disabled when they were). They become its `manager`; `planModules`, `seatLimit` and `expiresAt` leave their profile.
+- every trainee with `trainerId` moves to that org: `orgId`, `leadCoachId` = the old trainer, `leadCoachName`; `trainerId`, `trainerName`, `trainerStatus`, `trainerExpiresAt` and `trainerPlanModules` are deleted.
+- open invites with `trainerId` get the trainer's `orgId`; open trainer invites from the admin are revoked (they carry no org).
+- Returns `{ orgsCreated, coachesMoved, clientsMoved, invitesUpdated }`. The admin view shows a "Move trainers into organizations" banner while any trainer has no `orgId`.
 
 ## 3. Cloud Functions (callables)
 
@@ -142,36 +194,48 @@ All use the Admin SDK and validate the caller.
   - `adminUpdate` setting `expiresAt`, `adminApprove`, `acceptInvite` and `adminChangeRole` to trainer clear `trial`. `adminChangeRole` to personal starts a 7-day trial for the trainer's clients (ADR 0004).
   - Profile already exists: no-op, return it.
 - `previewInvite({ inviteId, token })`: returns inviter name, role, modules and access expiry for the accept screen. Fails if the token hash doesn't match, or the invite is not open or past `linkExpiresAt`.
-- `acceptInvite({ inviteId, token })`: the only way to become a trainee or an invited personal user (trainers also come from `adminApprove` and `adminChangeRole`). In one transaction: verifies the token, re-checks seat limit and trainer status for trainee invites, creates or updates the profile (`status: active`), marks the invite `accepted` with `acceptedBy` and `acceptedEmail`.
-  - Rejects a trainee invite if the caller already has a trainer (they must leave first; see open items).
+- `acceptInvite({ inviteId, token })`: the only way to become a trainee or an invited personal user (coaches also come from `adminApprove` and `adminChangeRole`). In one transaction: verifies the token, re-checks the org (active, not past its end date) and its seats (`seatLimit` for a client, `coachLimit` for a coach), creates or updates the profile (`status: active`), marks the invite `accepted` with `acceptedBy` and `acceptedEmail`.
+  - A client invite gives `role: trainee`, the org's `orgId` and the inviting coach as lead coach (when they are still a coach there).
+  - A coach invite gives `role: trainer`, `orgId`, `orgRole`, and the org's `planModules` as the coach's own modules.
+  - Rejects a client invite if the caller already belongs to an org (a client must leave first; see open items), and a coach invite if the caller is a client or a coach of another org.
 - `declineInvite({ inviteId, token })`.
 - `listMyInvites()`: fallback list of open invites whose `emailHint` matches the caller's verified email.
 
 **Admin** (own profile has `role: 'admin'` and `status: 'active'`; see ADR 0002)
-- `adminInvite({ role: 'trainer' | 'personal', accessExpiresAt, modules | planModules, seatLimit?, linkDays?, emailHint? })`: returns `{ inviteId, token, linkExpiresAt }`; the client builds the link.
+- `adminInvite({ role: 'personal', accessExpiresAt, modules, linkDays?, emailHint? })` or `adminInvite({ role: 'trainer', orgId, orgRole, linkDays?, emailHint? })` (a coach of an existing org, within its `coachLimit`; to invite the first manager of a new team, create the org first): returns `{ inviteId, token, linkExpiresAt }`; the client builds the link.
 - `adminRevokeInvite({ inviteId })`
-- `adminApprove({ uid, role, expiresAt, modules | planModules, seatLimit? })`
-- `adminUpdate({ uid, expiresAt?, modules?, planModules?, seatLimit?, status? })`
-  - Reducing a trainer's `planModules` also turns those modules off on their trainees.
-- `adminChangeRole({ uid, role: 'trainer', expiresAt, planModules, seatLimit })` (ADR 0004): an active or disabled personal user or trainee becomes an active trainer with that end date, plan and seats; own modules follow the plan; `trial` and the trainee fields are cleared (a trainee leaves their trainer). Pending profiles use `adminApprove`; admins and trainers are refused.
-- `adminChangeRole({ uid, role: 'personal' })` (ADR 0004): a trainer becomes a personal user, keeping their end date, modules and status; the trainer fields are cleared. In the same transaction:
-  - every client of theirs becomes `role: personal` on a 7-day trial (`CLIENT_TRIAL_DAYS`): `expiresAt` = now + 7 days, both modules on, `trial: true`, trainee fields cleared, status `active` (a disabled client stays disabled). Their data stays; the trainer loses read access.
-  - the trainer's open invites are revoked.
-  - Returns `{ profile, clientsConverted, invitesRevoked }`.
+- `adminApprove({ uid, role: 'personal', expiresAt, modules })` or `adminApprove({ uid, role: 'trainer', orgId | newOrg, orgRole })`: `newOrg` is `{ name, expiresAt, planModules, seatLimit, coachLimit }` and creates the org in the same transaction (the approved user becomes its manager).
+- `adminUpdate({ uid, expiresAt?, modules?, status? })`: a profile's own fields. A coach's end date, plan and seats are the org's (`adminUpdateOrg`).
+- `adminCreateOrg({ name, expiresAt, planModules, seatLimit, coachLimit, contactName?, contactEmail?, contactPhone? })` → `{ orgId }`.
+- `adminUpdateOrg({ orgId, name?, expiresAt?, planModules?, seatLimit?, coachLimit?, status?: 'active' | 'disabled', contactName?, contactEmail?, contactPhone?, logo? })`: turning a module off in `planModules` also turns it off on every client of the org. Lowering a limit below what is used is allowed; it only stops new invites.
+- `adminCloseOrg({ orgId })`: ends a team (ADR 0005, amending ADR 0004). In one transaction: every coach becomes a personal user (end date = the org's, modules kept, status kept); every client becomes a personal user on a 7-day trial (`CLIENT_TRIAL_DAYS`: `expiresAt` = now + 7 days, both modules on, `trial: true`, trainee fields cleared, status `active`; a disabled client stays disabled); the org's open invites are revoked; the org becomes `closed`. Data stays with each user. Returns `{ coachesConverted, clientsConverted, invitesRevoked }`.
+- `adminChangeRole({ uid, role: 'trainer', orgId | newOrg, orgRole })` (ADR 0004, amended by ADR 0005): an active or disabled personal user or trainee becomes a coach of that org (within `coachLimit`), or the manager of a new org; own modules follow the org's plan; `trial`, `expiresAt` and the trainee fields are cleared (a trainee leaves their org). Pending profiles use `adminApprove`; admins and trainers are refused.
+- `adminChangeRole({ uid, role: 'personal' })`: a coach becomes a personal user with the org's end date, keeping their modules and status; `orgId` and `orgRole` are cleared, and clients they were lead coach of lose it. Refused while they are the org's only manager and other coaches remain (make another coach manager first). When they are its last coach, the org is closed as by `adminCloseOrg`. Returns `{ profile, clientsConverted, invitesRevoked, orgClosed }`.
+- `adminMigrateOrgs()`: see §2b.
 
-**Trainer** (active, not expired)
-- `trainerInvite({ modules, accessExpiresAt, linkDays?, emailHint? })`: returns `{ inviteId, token, linkExpiresAt }`.
-  - Rejects if active trainees + open invites >= `seatLimit`.
-  - Rejects if `modules` is not a subset of `planModules`.
-  - Rejects if `accessExpiresAt` > trainer's own `expiresAt`.
+**Coach** (a trainer whose org is active and not past its end date; "client" = a trainee of the caller's org)
+- `trainerInvite({ modules, accessExpiresAt, linkDays?, emailHint? })`: a client invite for the org; returns `{ inviteId, token, linkExpiresAt }`.
+  - Rejects if the org's clients + open client invites >= `seatLimit`.
+  - Rejects if `modules` is not a subset of the org's `planModules`.
+  - Rejects if `accessExpiresAt` > the org's `expiresAt`.
   - Never links directly. The user must accept through `acceptInvite`. This applies to new and existing accounts.
-- `trainerRevokeInvite({ inviteId })`
-- `trainerSetTargets({ uid, date, targetCalories, note? })`: `date` is the effective date, `targetCalories` a whole number from 800 to 10000. Needs nutrition on for the trainee and in the trainer's plan. Writes `targets/cg_<ms>` with `setBy: trainerUid`, `setByRole: 'trainer'` (maintenance and weight carried from the latest target and bodyweight) and sets `targetsSetBy: 'trainer'` on the trainee profile, in one transaction.
-- `trainerUpdateTrainee({ uid, modules?, expiresAt? })`: same validation.
-- `trainerRemoveTrainee({ uid })`: trainee becomes `personal`, `status: pending`, `trainerId` removed. Data stays.
+- `trainerRevokeInvite({ inviteId })`: any open invite of the caller's org (managers also revoke coach invites; coaches only client invites).
+- `trainerSetTargets({ uid, date, targetCalories, note? })`: `date` is the effective date, `targetCalories` a whole number from 800 to 10000. Needs nutrition on for the client and in the org's plan. Writes `targets/cg_<ms>` with `setBy: coachUid`, `setByName`, `setByRole: 'trainer'` (maintenance and weight carried from the latest target and bodyweight) and sets `targetsSetBy: 'trainer'` on the client profile, in one transaction.
+- `trainerUpdateTrainee({ uid, modules?, expiresAt? })`: same validation as `trainerInvite`.
+- `trainerSetLeadCoach({ uid, coachUid | null })`: `coachUid` must be a coach of the org.
+- `trainerRemoveTrainee({ uid })`: the client becomes `personal`, `status: pending`, trainee fields removed. Data stays. Any coach of the org, even after the org's end date.
+
+**Manager** (a coach with `orgRole: 'manager'`; the admin may call the same with `orgId`)
+- `orgUpdate({ name?, contactName?, contactEmail?, contactPhone?, logo? })`: `logo` is a data URL as in §2b, or `null` to remove it.
+- `orgInviteCoach({ orgRole, linkDays?, emailHint? })`: rejects if coaches + open coach invites >= `coachLimit`.
+- `orgSetCoachRole({ uid, orgRole })`: refuses to leave the org without a manager.
+- `orgRemoveCoach({ uid })`: the coach becomes a personal user, `status: pending`, `orgId` and `orgRole` removed; clients they were lead coach of lose it. Not the org's only manager, nor its last coach (the admin closes the org instead).
+
+**Coach, about themselves**
+- `leaveOrg()`: as `orgRemoveCoach` on oneself, with the same limits.
 
 **Trainee**
-- `leaveTrainer()`: same result as `trainerRemoveTrainee`.
+- `leaveTrainer()`: leaves the org; same result as `trainerRemoveTrainee`.
 
 Admin bootstrap: sign in once, then in the Firestore console set `role: 'admin'` and `status: 'active'` on your `users/{uid}` doc. Rules, functions and the admin page read that profile, so the change applies at once (ADR 0002). `scripts/set-admin.ts` still sets the `admin` custom claim, but nothing checks the claim today (see open items).
 
@@ -193,41 +257,47 @@ service cloud.firestore {
     // 7-day grace for personal users and trainees (ADR 0003); none for a free trial or trainers.
     function inGrace(t) { return t is timestamp && request.time < t + duration.value(7, 'd'); }
 
-    function trainerOk(p) {
-      return profile(p.trainerId).status == 'active' && inGrace(profile(p.trainerId).expiresAt);
-    }
+    function org(id) { return get(/databases/$(db)/documents/orgs/$(id)).data; }
 
-    // Can the owner of profile p write their own data right now?
+    // Can the owner of profile p write their own data right now? (ADR 0005: a
+    // coach's access is the org's; a client's is theirs and the org's.)
     function canWrite(p) {
       return p.status == 'active' && (
         p.role == 'admin' ||
         (p.role == 'personal' && p.get('trial', false) == true && request.time < p.expiresAt) ||
         (p.role == 'personal' && p.get('trial', false) != true && inGrace(p.expiresAt)) ||
-        (p.role == 'trainer'  && request.time < p.expiresAt) ||
-        (p.role == 'trainee'  && inGrace(p.expiresAt) && trainerOk(p))
+        (p.role == 'trainer'  && org(p.orgId).status == 'active' && request.time < org(p.orgId).expiresAt) ||
+        (p.role == 'trainee'  && inGrace(p.expiresAt)
+                              && org(p.orgId).status == 'active' && inGrace(org(p.orgId).expiresAt))
       );
     }
 
     function moduleOn(p, m) {
       return p.modules[m] == true
-          && (p.role != 'trainee' || profile(p.trainerId).planModules[m] == true);
+          && (p.role != 'trainee' || org(p.orgId).planModules[m] == true);
     }
 
     function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
-    function isTrainerOf(p) { return signedIn() && p.role == 'trainee' && p.trainerId == request.auth.uid; }
-    function trainerCanWrite() { return canWrite(profile(request.auth.uid)); }
+    // The caller is an active coach of org orgId.
+    function isCoachIn(orgId) {
+      let me = profile(request.auth.uid);
+      return signedIn() && me.role == 'trainer' && me.status == 'active' && me.get('orgId', '') == orgId;
+    }
+    // The caller is a coach of uid's organization, and uid is its client.
+    function isCoachOf(p) { return p.role == 'trainee' && isCoachIn(p.orgId); }
+    function coachCanWrite() { return canWrite(profile(request.auth.uid)); }
 
-    // User data: owner and their current trainer only. Admin is deliberately excluded.
+    // User data: the owner and the coaches of their organization. Admin is deliberately excluded.
     function canRead(uid) {
-      return isOwner(uid) || isTrainerOf(profile(uid));
+      return isOwner(uid) || isCoachOf(profile(uid));
     }
 
     match /users/{uid} {
-      // Profile: owner, admin, or current trainer. Uses resource.data so the trainer's
-      // list query (where trainerId == me) passes.
+      // Profile: owner, admin, or a coach of the same org (clients and fellow
+      // coaches). Uses resource.data so the coach's list query (where orgId == mine) passes.
       allow read: if isOwner(uid) || isAdmin()
-                  || (signedIn() && resource.data.role == 'trainee'
-                      && resource.data.trainerId == request.auth.uid);
+                  || (signedIn() && resource.data.get('orgId', '') != ''
+                      && isCoachIn(resource.data.orgId));
       allow write: if false;                       // Cloud Functions only
 
       match /sessions/{id} {
@@ -239,7 +309,7 @@ service cloud.firestore {
       // Trainer comments on sessions: flat, so sync can pull them read-only.
       match /sessionComments/{id} {
         allow read: if canRead(uid);
-        // trainerCanPlan: the current, writable trainer, with the workout module on for the trainee.
+        // trainerCanPlan: a writable coach of the client's org, with the workout module on for the client.
         allow create: if trainerCanPlan(uid)
                       && (isValidSessionComment(request.resource.data, id) || isTombstone(request.resource.data));
         allow update: if trainerCanPlan(uid) && notOlder()
@@ -249,14 +319,15 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // Trainer-planned workouts: only the current, writable trainer writes them,
-      // and only docs they assigned themselves. The client reads.
+      // Coach-planned workouts: any writable coach of the client's org. assignedBy
+      // is the creator and never changes; updatedBy is whoever saves. The client reads.
       match /assignedWorkouts/{id} {
         allow read: if canRead(uid);
-        allow create, update: if isTrainerOf(profile(uid)) && trainerCanWrite()
-                              && moduleOn(profile(uid), 'workout')
-                              && (request.resource.data.assignedBy == request.auth.uid || isTombstone())
-                              && resource.data.get('assignedBy', request.auth.uid) == request.auth.uid;
+        allow create: if isCoachOf(profile(uid)) && coachCanWrite() && moduleOn(profile(uid), 'workout')
+                      && (request.resource.data.assignedBy == request.auth.uid || isTombstone());
+        allow update: if isCoachOf(profile(uid)) && coachCanWrite() && moduleOn(profile(uid), 'workout')
+                      && (isTombstone() || (request.resource.data.updatedBy == request.auth.uid
+                          && request.resource.data.assignedBy == resource.data.get('assignedBy', request.auth.uid)));
         allow delete: if false;   // removal is a tombstone
       }
 
@@ -285,9 +356,23 @@ service cloud.firestore {
       // workouts, exercises: same pattern as sessions.
     }
 
-    // Admin and the inviter read (status, who accepted); only functions write.
+    // Organizations: the admin, the org's coaches and its clients read; only functions write.
+    match /orgs/{orgId} {
+      allow read: if isAdmin() || (signedIn() && profile(request.auth.uid).get('orgId', '') == orgId);
+      allow write: if false;
+
+      // Shared workout templates: the org's coaches, while they may write.
+      match /workouts/{id} {
+        allow read: if isCoachIn(orgId);
+        allow create, update: if isCoachIn(orgId) && coachCanWrite() && isValidOrgWorkout(request.resource.data, id);
+        allow delete: if isCoachIn(orgId) && coachCanWrite();
+      }
+    }
+
+    // Admin, the inviter and the coaches of the invite's org read; only functions write.
     match /invites/{inviteId} {
-      allow read: if isAdmin() || (signedIn() && resource.data.invitedBy == request.auth.uid);
+      allow read: if isAdmin() || (signedIn() && resource.data.invitedBy == request.auth.uid)
+                  || (signedIn() && resource.data.get('orgId', '') != '' && isCoachIn(resource.data.orgId));
       allow write: if false;
     }
 
@@ -298,16 +383,18 @@ service cloud.firestore {
 
 Notes:
 - Delete rules: the real rules deny hard deletes everywhere; deletes are tombstones `{ deleted: true, updatedAt }`. A trainee cannot dismiss a trainer-planned workout.
-- Test every branch with `@firebase/rules-unit-testing` against the emulator, including expired trainer with an unexpired trainee.
+- Test every branch with `@firebase/rules-unit-testing` against the emulator, including an expired org with an unexpired client.
+- Reads per check: a client data check reads at most three distinct docs (the client's profile, the caller's profile, the org); `get()` results are shared within one evaluation.
 
 ## 4a. Data isolation
 
-Goal: a user's data is readable only by that user and their current trainer.
+Goal: a user's data is readable only by that user and the coaches of their organization.
 
 - **Default deny.** No catch-all `match /{document=**}` rule and no collection-group rules. A new collection is unreadable until a rule is written for it.
-- **The trainer link is server-owned.** `trainerId` lives on the profile, which clients cannot write. Neither a trainer nor a user can create or forge a link from the client.
-- **Linking needs the user's consent.** Only `acceptInvite`, called by the user, sets `trainerId`.
-- **Access ends with the link.** Removing or leaving a trainer clears `trainerId`; the next request from the old trainer is denied. No copies are kept on the trainer side.
+- **The org link is server-owned.** `orgId` and `orgRole` live on the profile, which clients cannot write. Neither a coach nor a user can create or forge a link from the client.
+- **Linking needs the user's consent.** Only `acceptInvite`, called by the user, makes them a client; the admin also adds coaches (`adminApprove`, `adminChangeRole`).
+- **Access ends with the link.** Removing or leaving clears `orgId`; the next request from the org's coaches is denied. A coach who leaves loses access to every client at once. No copies are kept on the coach side.
+- **Coaches of one org see each other.** Their profiles (name, email) and every client of the org; never another org's.
 - **Admin cannot read user data through the app.** Rules give admin read access to profiles only, not to logs. (See note on console access below.)
 - **Functions never trust client-supplied identity.** Every callable takes the caller from `context.auth`, never from a `uid` argument, except admin calls after the admin check.
 - **Invites bind to a single-use, expiring token.** Only the token hash is stored. Accepting an invite exposes only the accepting user's own data to the trainer, so a leaked link cannot expose anyone else. Every callable still requires `email_verified`.
@@ -321,11 +408,15 @@ Goal: a user's data is readable only by that user and their current trainer.
 | Unauthenticated | any doc | deny |
 | User A | User B profile or data | deny |
 | User A | own data | allow (subject to expiry and modules) |
-| Trainer X | own trainee's data | allow read |
-| Trainer X | trainee of Trainer Y | deny |
-| Trainer X | personal user with an open, unaccepted invite | deny |
-| Former trainer | ex-trainee's data after removal | deny |
-| Trainee | own trainer's profile or other trainees | deny (needed trainer fields are copied onto the trainee's own profile) |
+| Coach X | a client of X's org | allow read |
+| Coach X | a client of another org | deny |
+| Coach X | a fellow coach's profile | allow read (not their data) |
+| Coach X | personal user with an open, unaccepted invite | deny |
+| Former coach | the org's clients after leaving | deny |
+| Trainee | own org doc | allow read |
+| Trainee | coaches' profiles, other clients or another org's doc | deny |
+| Coach X | own org's shared workouts | allow read and write (while X may write) |
+| Anyone else | an org's shared workouts | deny |
 | Trainer X | write own trainee's bodyweight, measurements or body profile | deny |
 | Trainer X | write own trainee's targets from the client | deny (only through `trainerSetTargets`) |
 | Trainee | write targets after `targetsSetBy == 'trainer'` | deny |
@@ -350,8 +441,8 @@ Hiding data from the operator completely needs client-side end-to-end encryption
 
 ## 5. Client
 
-- `computeAccess(profile, trainerProfile, now)`: pure function mirroring `canWrite` and `moduleOn`. Unit-tested. Drives read-only UI and hides disabled modules.
-- `useAccess()`: subscribes to `users/{uid}` only, returns `{ state, role, modules, expiresAt }`. Trainees cannot read their trainer's profile, so functions copy `trainerExpiresAt`, `trainerStatus`, `trainerPlanModules` and `trainerName` onto each trainee profile, and `adminUpdate` cascades changes to all of a trainer's trainees. Rules keep using `get()` on the trainer doc as the authority.
+- `computeAccess(profile, org, now)`: pure function mirroring `canWrite` and `moduleOn`; `org` is `{ status, expiresAt, planModules }` of the profile's org. Unit-tested. Drives read-only UI and hides disabled modules.
+- `useAccess()`: subscribes to `users/{uid}` and, when the profile has `orgId`, to `orgs/{orgId}`; returns `{ state, role, modules, expiresAt }` and the org (name, logo, contact, role) through `useOrg()`. Until the org doc has loaded, a coach or client is treated as read-only.
 - Offline: access state is computed from the last cached profile. Writes made while the client thinks access is valid but the server rejects them stay local, flagged "not synced", with a banner explaining why.
 
 ### Sync adapter
@@ -465,22 +556,25 @@ A trainer reads clients' data straight from Firestore (no IndexedDB copy), so ev
 
 **Main app (PWA)**: personal users, trainees and trainers.
 - Mobile-first, as today.
+- Clients see their org: its logo and name, their lead coach and the contact person in Profile ("Coached by"), with "Leave <org>"; the invite screen shows the org's name and logo.
 
 **Trainer client view: inside the main app, a proper desktop workspace too**
 - Trainers get a **Clients** tab in the bottom bar next to their own Today, Plan and Workouts ("My training"), with one login. Invites live there, not in Profile.
-- Client list: seats used, invite button and open invites, and per client: access end date (warning when it ends within 14 days), last workout, workouts this week.
+- Client list: every client of the org (ADR 0005), seats used, invite button and the org's open invites (with who sent each), and per client: lead coach, access end date (warning when it ends within 14 days), last workout, workouts this week. Filter "All clients" / "My clients" (lead coach = me).
+- **Team** (in the Clients tab, every coach; editable by managers): the org's name, logo (picked from the device, cropped square and resized to 256 px in the browser), contact person (name, email, phone), end date, clients used of `seatLimit`, coaches used of `coachLimit`. Coaches with their org role; managers invite coaches (link, as for clients), change a coach's role and remove coaches. Every coach can leave the org (not the only manager).
+- **Team workouts**: the trainer's Workouts tab shows "My workouts" and "Team workouts". Team workouts open in the same editor and save to `orgs/{orgId}/workouts`, showing who saved last. "Copy to team" on one of the coach's own workouts; "Copy to my workouts" on a team workout. Editing or copying a team workout first adds the custom exercises it uses that the coach lacks to their own library (from the snapshots), so the editor can name them; saving snapshots the custom exercises again, keeping another coach's that the saver lacks. Planning (`PlanSheet`) picks from both; a team workout is marked "Team". Deleting asks first and leaves workouts already planned for clients as they are. Code: `src/trainer/TeamWorkouts.tsx` and `teamWorkouts.ts` (lazy, Firebase), pure helpers `toTeamWorkout` / `missingExercises` / `ownCopy` in `src/trainer/model.ts`.
 - Client detail tabs:
   - **Plan**: month calendar with the trainer's planned workouts (move, remove), the client's own plan, and done sessions. Tapping a planned workout shows it in full (groups, exercises, sets and targets, notes) with Edit (until it is done), Move and Remove; tapping a done session shows what the client did, set by set, with the trainer's comments, like the Workouts tab. Works the same on phones.
   - **Workouts**: session history and read-only session detail.
   - **Nutrition** (when the nutrition module is on): the client's food log for one week at a time. A bar per day shows intake against the target in force that day (or against the week's largest day when no target is set). Under it, newest day first, every meal as the client entered it: time, meal, name, the description they typed for the AI estimate, kcal, protein, carbs, notes, how the numbers came about (AI estimate, entered by the client, or still waiting for an estimate, with the last error) and when it was logged. Each day shows its totals against the target and whether it is on target (±15%, `kcalStatus`). Reads only the week shown (`foodLogs` by date). Under each day the trainer's comments on it (`nutritionComments`): add, edit and remove their own while they may write and the client's nutrition module is on.
   - **Progress**: the Progress screen's training, records, body and nutrition charts on the client's data.
-  - **Manage**: modules and access end date (`trainerUpdateTrainee`), remove client (`trainerRemoveTrainee`).
-- Planning: pick one of the trainer's own workout templates, tap one or more days, pick one or more clients; one `assignedWorkouts` doc is written per client per day in one batch.
+  - **Manage**: lead coach (`trainerSetLeadCoach`), modules and access end date (`trainerUpdateTrainee`), remove client (`trainerRemoveTrainee`).
+- Planning: pick one of the coach's own or the team's workout templates, tap one or more days, pick one or more clients; one `assignedWorkouts` doc is written per client per day in one batch.
 - Lazy-loaded route, so trainees never download the trainer code.
 - Responsive. On wide screens it uses a multi-pane layout: client list | client detail | editor.
 - Bulk planning:
   - plan a workout on several days for several clients in one action (7a, above)
-  - copy a week from one client to others (7b)
+  - copy a week from one client to others (7b): every coach's planned workouts of that week, created as the copying coach's (`assignedBy`), without the original's `updatedBy`
   - adjust dates, sets or targets across selected clients (7b)
 - Nutrition per client: intake vs target (step line from versioned targets), macro split, adherence over a date range.
 - Training per client: sessions per week, volume by muscle group, tonnage trend, PRs (same charts as the Progress screen spec, reused).
@@ -500,8 +594,10 @@ A trainer reads clients' data straight from Firestore (no IndexedDB copy), so ev
 **Admin view: separate Vite entry in the same repo**
 - Built to `/admin/` (`admin/index.html`, `src/admin/`) from the same codebase, sharing Firebase setup, types and `computeAccess`.
 - Not in the PWA manifest or the service worker cache, so it is never installed or cached on user devices.
-- Desktop-only layout: users table with filters (role, status, expiring soon), pending approvals, invite links, bulk expiry edits, trainer seat limits and plan modules.
-- User panel, "Change role" (`adminChangeRole`): "Make trainer" for a personal user or trainee (end date, plan modules, seats), and "Make personal user" for a trainer, which says how many clients move to a 7-day trial and how many open invites are revoked, and asks to confirm.
+- Desktop-only layout: users table with filters (role, status, expiring soon; the org of each coach and client), pending approvals, invite links, bulk expiry edits.
+- **Organizations** tab: every org with its status, end date, coaches and clients used of their limits. "New organization" (`adminCreateOrg`). An org panel: name, contact, logo, end date, plan modules, seat and coach limits, status (`adminUpdateOrg`); its coaches with their roles (change role, remove: `orgSetCoachRole`, `orgRemoveCoach`); "Invite a coach" (`adminInvite` role trainer); "Close organization" (`adminCloseOrg`), which says how many coaches and clients change and asks to confirm.
+- A "Move trainers into organizations" banner while any trainer has no `orgId` (`adminMigrateOrgs`, §2b).
+- User panel, "Change role" (`adminChangeRole`): "Make trainer" for a personal user or trainee (into an existing org with an org role, or a new org of one: name, end date, plan modules, seats), and "Make personal user" for a coach, which says whether the org closes (last coach) and how many clients then move to a 7-day trial and how many open invites are revoked, and asks to confirm.
 - Shows profiles only, never user logs (enforced by rules, not by the UI).
 
 ## 7. Build order
@@ -519,6 +615,7 @@ Phases keep their original numbers; they are built in the order listed (reordere
 - **Trainer workout details, editing planned workouts, nutrition comments, Workouts tab rework**, added 2026-12-14 at the user's request (§6a, §2 "Nutrition comments" and "Workout tags"). Adds the `nutritionComments` collection and `tags` on workouts (rules change: deploy the rules before the app).
 - **Trainer dashboard and client nutrition log**, added 2026-12-14 at the user's request (§6a): the overview becomes a dashboard with workout and nutrition bars per client and week navigation, and the client view gets a Nutrition tab with every meal the client logged. Read-only for the trainer; no rules or functions change.
 - **Admin role changes** (ADR 0004), added 2026-12-15 at the user's request: personal user or trainee to trainer, and trainer to personal user with their clients moved to a 7-day trial. New callable `adminChangeRole`; no rules change.
+- **Organizations** (ADR 0005, §2b), added 2026-12-16 at the user's request: a team of coaches shares its clients, subscription and workout templates. New `orgs` collection with shared `workouts`, org callables, the rules move from `trainerId` to `orgId`, `adminMigrateOrgs` moves existing trainers. Deploy order: functions, run the migration, then rules and app.
 - **Phase 3b.** Change-only sync and per-user stats (§5, "Change-only sync" and "Per-user stats"), added 2026-12-11 to keep reads and listener costs down. **Done.** Tested on the emulators, not deployed to production yet.
 - **Free trial and trainee grace** (ADR 0003), added 2026-12-11. **Done.** Self-signups start a 14-day trial; the app shows the days left, then read-only with the contact email (`VITE_CONTACT_EMAIL`); the admin view has a Trials tab. Trainees get the 7-day grace. Tested on the emulators, not deployed to production yet.
 - **Phase 2.** Sync adapter refactor: move existing Drive code behind `SyncAdapter`. No behavior change. Moved later: account and legacy installs never sync both ways, so Phase 3 does not need it; it is done together with Phase 8, where Drive data flows into Firestore.
@@ -528,7 +625,8 @@ Phases keep their original numbers; they are built in the order listed (reordere
 ## 8. Open items
 
 - Legacy sunset date and policy (deferred).
-- One user, two trainers: v1 is strict one-trainer; module-split model under consideration.
+- One user, two organizations: v1 is strict one-org; module-split model under consideration.
+- Restricting coaches to some clients of their org (ADR 0005, option E): not in v1.
 - ~~On a trainer transfer, whether the new trainer sees the full history or only data from the link date.~~ Decided (ADR 0003): the full history, for now.
 - End-to-end encryption to hide user data from the operator (deferred).
 - ~~Grace period for trainees.~~ Decided (ADR 0003): 7 days, like personal users.

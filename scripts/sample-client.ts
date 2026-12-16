@@ -17,8 +17,10 @@ export interface SampleOptions {
   bodyweight: number;
   /** Multiplies every starting load (1 = the defaults below). */
   strength: number;
-  /** The client's trainer: plans this week's workouts for them (assignedWorkouts). */
+  /** The client's coach: plans this week's workouts for them (assignedWorkouts) and comments. */
   trainer?: { uid: string; name: string };
+  /** Another coach of the org who last edited one of those workouts (any coach may, ADR 0005). */
+  coEditor?: { uid: string; name: string };
 }
 
 export const SUBCOLLECTIONS = [
@@ -26,14 +28,17 @@ export const SUBCOLLECTIONS = [
   'nutritionComments',
 ];
 
-/** A trainee profile linked to the trainer, as acceptInvite writes it (functions/src/invites.ts). */
+/**
+ * A client profile in an organization, as acceptInvite writes it
+ * (functions/src/invites.ts, ADR 0005): the org's id, and the inviting coach
+ * as lead coach. Their access is their own `expiresAt` within the org's.
+ */
 export function traineeProfile(
   o: { email: string; name: string; modules: Modules; expiresAt: Timestamp | null },
-  trainerUid: string,
-  trainer: DocumentData,
+  orgId: string,
+  lead: { uid: string; name: string } | null,
 ): DocumentData {
   const ts = Timestamp.now();
-  const trainerExpiresAt = (trainer.expiresAt ?? null) as Timestamp | null;
   return {
     email: o.email,
     displayName: o.name,
@@ -44,12 +49,8 @@ export function traineeProfile(
     source: 'invite',
     createdAt: ts,
     approvedAt: ts,
-    approvedBy: trainerUid,
-    trainerId: trainerUid,
-    trainerName: trainer.displayName || trainer.email,
-    trainerStatus: 'active',
-    ...(trainerExpiresAt ? { trainerExpiresAt } : {}),
-    trainerPlanModules: { ...(trainer.planModules ?? { workout: false, nutrition: false }) },
+    ...(lead ? { approvedBy: lead.uid, leadCoachId: lead.uid, leadCoachName: lead.name } : {}),
+    orgId,
     targetsSetBy: 'self',
   };
 }
@@ -127,6 +128,18 @@ const MEALS = [
   ] },
 ] as const;
 
+/** An org's shared workout templates (orgs/{orgId}/workouts, ADR 0005), last saved by `by`. */
+export function teamTemplateDocs(by: { uid: string; name: string }, now = Date.now()): ClientDoc[] {
+  return trainerTemplateDocs(now).map(d => ({
+    coll: 'workouts',
+    id: `team_${d.id.replace(/^w_/, '')}`,
+    data: {
+      ...d.data, id: `team_${d.id.replace(/^w_/, '')}`, name: `${d.data.name} (team)`, tags: ['team', ...d.data.tags],
+      exercises: [], updatedBy: by.uid, updatedByName: by.name,
+    },
+  }));
+}
+
 /** A trainer's own workout templates, tagged, to plan from and to try the Workouts tab with. */
 export function trainerTemplateDocs(now = Date.now()): ClientDoc[] {
   const tags: Record<string, string[]> = { w_sample_upper: ['upper', 'strength'], w_sample_lower: ['lower', 'strength'] };
@@ -180,9 +193,12 @@ export function sampleClientDocs(o: SampleOptions): ClientDoc[] {
       const t = TEMPLATES[k % 2];
       const id = `aw_sample_${date}`;
       planned.set(date, id);
+      // Friday's was last changed by another coach of the org, when there is one.
+      const editor = k === 3 && o.coEditor ? o.coEditor : o.trainer!;
       put('assignedWorkouts', id, {
         id, date, sourceWorkoutId: null, exercises: [], note: k === 0 ? 'Keep the last set at RPE 8.' : '',
-        assignedBy: o.trainer!.uid, assignedByName: o.trainer!.name, updatedAt: now - 7 * DAY,
+        assignedBy: o.trainer!.uid, assignedByName: o.trainer!.name,
+        updatedBy: editor.uid, updatedByName: editor.name, updatedAt: now - 7 * DAY,
         workout: {
           name: t.name, notes: '',
           groups: [{ id: 'g1', name: 'Main', groupType: 'main', blocks: t.blocks.map(b => ({

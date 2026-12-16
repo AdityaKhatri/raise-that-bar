@@ -1,7 +1,7 @@
 import { HttpsError } from 'firebase-functions/v2/https';
 import type { CallableRequest } from 'firebase-functions/v2/https';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
-import type { Modules, Profile, ProfileStatus } from './types.js';
+import type { Modules, OrgRole, ProfileStatus } from './types.js';
 
 // ─── Caller checks ───────────────────────────────────────────────────────────
 
@@ -33,17 +33,14 @@ export async function requireAdmin(req: CallableRequest<unknown>): Promise<strin
   return req.auth.uid;
 }
 
-/** An active trainer whose own subscription has not ended. */
-export function activeTrainer(p: Profile | undefined): p is Profile & { expiresAt: Timestamp } {
-  return !!p && p.role === 'trainer' && p.status === 'active' && !!p.expiresAt && p.expiresAt.toMillis() > Date.now();
-}
-
 // ─── Profile fields ──────────────────────────────────────────────────────────
 
+/** Trainee fields from before organizations (ADR 0005); deleted wherever trainee fields are. */
+export const LEGACY_TRAINEE_FIELDS = ['trainerId', 'trainerName', 'trainerStatus', 'trainerExpiresAt', 'trainerPlanModules'];
 /** Trainee-only fields, cleared when a profile stops being a trainee. */
-export const TRAINEE_FIELDS = ['trainerId', 'trainerName', 'trainerStatus', 'trainerExpiresAt', 'trainerPlanModules', 'targetsSetBy'];
-/** Trainer-only fields, cleared when a profile stops being a trainer. */
-export const TRAINER_FIELDS = ['planModules', 'seatLimit'];
+export const TRAINEE_FIELDS = ['orgId', 'leadCoachId', 'leadCoachName', 'targetsSetBy', ...LEGACY_TRAINEE_FIELDS];
+/** Trainer-only fields, cleared when a profile stops being a trainer (planModules and seatLimit: before ADR 0005). */
+export const TRAINER_FIELDS = ['orgId', 'orgRole', 'planModules', 'seatLimit'];
 
 // ─── Field parsers ───────────────────────────────────────────────────────────
 
@@ -93,4 +90,66 @@ export function parseStatus(v: unknown): ProfileStatus {
     throw new HttpsError('invalid-argument', '`status` must be pending, active or disabled.');
   }
   return v as ProfileStatus;
+}
+
+// ─── Organizations (spec §2b) ────────────────────────────────────────────────
+
+export function parseOrgId(v: unknown): string {
+  if (typeof v !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(v)) {
+    throw new HttpsError('invalid-argument', '`orgId` must be an organization id.');
+  }
+  return v;
+}
+
+const ORG_ROLES: readonly OrgRole[] = ['manager', 'coach'];
+
+export function parseOrgRole(v: unknown): OrgRole {
+  if (!ORG_ROLES.includes(v as OrgRole)) throw new HttpsError('invalid-argument', '`orgRole` must be manager or coach.');
+  return v as OrgRole;
+}
+
+export function parseOrgName(v: unknown): string {
+  const name = typeof v === 'string' ? v.trim() : '';
+  if (name.length < 1 || name.length > 80) throw new HttpsError('invalid-argument', 'The name must be 1 to 80 characters.');
+  return name;
+}
+
+/** Optional contact text: '' when absent. */
+export function parseText(v: unknown, field: string, max: number): string {
+  if (v === undefined || v === null) return '';
+  if (typeof v !== 'string' || v.trim().length > max) {
+    throw new HttpsError('invalid-argument', `\`${field}\` must be text of at most ${max} characters.`);
+  }
+  return v.trim();
+}
+
+export function parseContactEmail(v: unknown): string {
+  const email = parseText(v, 'contactEmail', 254);
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpsError('invalid-argument', 'The contact email is not an email address.');
+  return email;
+}
+
+export const MAX_LOGO_CHARS = 150_000;
+
+/** A small image as a data URL, or null for none. */
+export function parseLogo(v: unknown): string | null {
+  if (v === null) return null;
+  if (typeof v !== 'string' || v.length > MAX_LOGO_CHARS
+    || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(v)) {
+    throw new HttpsError('invalid-argument', 'The logo must be a PNG, JPEG or WebP image under 100 KB.');
+  }
+  return v;
+}
+
+export function parseCoachLimit(v: unknown): number {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > 1000) {
+    throw new HttpsError('invalid-argument', '`coachLimit` must be a whole number from 1 to 1000.');
+  }
+  return v;
+}
+
+export function parsePlanModules(v: unknown): Modules {
+  const m = parseModules(v, 'planModules');
+  if (!m.workout && !m.nutrition) throw new HttpsError('invalid-argument', 'Turn on at least one module.');
+  return m;
 }

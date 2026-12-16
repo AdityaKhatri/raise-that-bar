@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { getAllWorkouts, putWorkout, deleteWorkout } from '../../db/workouts';
 import { useDataChanged } from '../../hooks/useDataChanged';
 import { getAllExercises } from '../../db/exercises';
@@ -24,6 +25,17 @@ import { DuplicateSheet, TagSheet } from './WorkoutSheets';
 import { addTags, blankWorkout, blockCount, duplicates, isEmptyWorkout, removeTags, tagCounts } from './workoutTools';
 import './Workouts.css';
 
+/** A coach's team (ADR 0005): their shared workouts, beside their own. */
+export interface TeamSlot {
+  orgId: string;
+  teamName: string;
+  coach: { uid: string; name: string };
+  canWrite: boolean;
+}
+
+// Firebase code: loaded only when a coach opens the team's workouts.
+const TeamWorkouts = lazy(() => import('../../trainer/TeamWorkouts'));
+
 const GROUP_CLASS: Record<string, string> = {
   warmup: 'g-warmup', mobility: 'g-mobility', activation: 'g-activation',
   main: 'g-main', accessory: 'g-accessory', cardio: 'g-cardio', cooldown: 'g-cooldown',
@@ -35,10 +47,38 @@ function stampAll(ws: Workout[]): Workout[] {
   return ws.map(w => ({ ...w, updatedAt: now }));
 }
 
-export function WorkoutsView({ onPlanForClients }: {
+export function WorkoutsView({ onPlanForClients, team }: {
   /** Trainers: open the Clients tab's planning sheet with this workout picked. */
   onPlanForClients?: (workoutId: string) => void;
+  /** Coaches: "My workouts" | "Team workouts". */
+  team?: TeamSlot;
 } = {}) {
+  const [scope, setScope] = useState<'mine' | 'team'>('mine');
+  if (team && scope === 'team') {
+    const scopeSwitch = <ScopeSwitch scope={scope} onChange={setScope} teamName={team.teamName} />;
+    return (
+      <Suspense fallback={<div className="workouts-view"><Topbar title="Workouts" />{scopeSwitch}</div>}>
+        <TeamWorkouts team={team} onPlanForClients={onPlanForClients} scopeSwitch={scopeSwitch} />
+      </Suspense>
+    );
+  }
+  return <MyWorkouts onPlanForClients={onPlanForClients} team={team} scopeSwitch={team && <ScopeSwitch scope={scope} onChange={setScope} teamName={team.teamName} />} />;
+}
+
+function ScopeSwitch({ scope, onChange, teamName }: { scope: 'mine' | 'team'; onChange: (s: 'mine' | 'team') => void; teamName: string }) {
+  return (
+    <div className="workouts-scope" role="tablist" aria-label="Whose workouts">
+      <button role="tab" aria-selected={scope === 'mine'} className={`chip${scope === 'mine' ? ' active' : ''}`} onClick={() => onChange('mine')}>My workouts</button>
+      <button role="tab" aria-selected={scope === 'team'} className={`chip${scope === 'team' ? ' active' : ''}`} onClick={() => onChange('team')} title={teamName}>Team workouts</button>
+    </div>
+  );
+}
+
+function MyWorkouts({ onPlanForClients, team, scopeSwitch }: {
+  onPlanForClients?: (workoutId: string) => void;
+  team?: TeamSlot;
+  scopeSwitch?: ReactNode;
+}) {
   const [allWorkouts, setAllWorkouts] = useState<Workout[]>([]);
   const summaries = useTrainingSummaries();
   const [loading, setLoading] = useState(true);
@@ -224,7 +264,9 @@ export function WorkoutsView({ onPlanForClients }: {
           onEdit={() => { setEditing(viewing); setViewing(null); }}
           onDuplicate={() => setDuplicating(viewing)}
           onPlanForClients={onPlanForClients && (() => onPlanForClients(viewing.id))}
+          actions={team?.canWrite && <CopyToTeam workout={viewing} team={team} onDone={setNotice} />}
         />
+        {notice && <div className="workouts-notice" role="status">{notice}</div>}
         {duplicating && (
           <DuplicateSheet source={duplicating} onClose={() => setDuplicating(null)}
             onCreate={names => { void createDuplicates(duplicating, names).then(() => setViewing(null)); }} />
@@ -263,6 +305,8 @@ export function WorkoutsView({ onPlanForClients }: {
           </div>
         }
       />
+
+      {scopeSwitch}
 
       {/* Add popup sheet */}
       {addOpen && (
@@ -676,42 +720,69 @@ export function WorkoutsView({ onPlanForClients }: {
   );
 }
 
+/** "Copy to team": the workout, under a new id, in the team's workouts. */
+function CopyToTeam({ workout, team, onDone }: { workout: Workout; team: TeamSlot; onDone: (msg: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  async function copy() {
+    setBusy(true);
+    try {
+      const { copyToTeam } = await import('../../trainer/teamWorkouts');
+      await copyToTeam(team.orgId, workout, team.coach);
+      onDone(`Copied “${workout.name}” to ${team.teamName}`);
+    } catch (e) {
+      onDone(e instanceof Error ? `Not copied: ${e.message}` : 'Not copied. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <button className="btn outline btn-sm" disabled={busy} onClick={copy}>{busy ? 'Copying…' : 'Copy to team'}</button>;
+}
+
 // ─── Workout Viewer (read-only) ───────────────────────────────────────────────
 
-function WorkoutViewer({ workout, onBack, onEdit, onDuplicate, onPlanForClients }: {
+export function WorkoutViewer({ workout, onBack, onEdit, onDuplicate, onPlanForClients, extraExercises, actions, meta }: {
   workout: Workout;
   onBack: () => void;
-  onEdit: () => void;
-  onDuplicate: () => void;
+  /** Absent: no edit button (read-only). */
+  onEdit?: () => void;
+  onDuplicate?: () => void;
   onPlanForClients?: () => void;
+  /** Exercises the local library may lack (a team workout's snapshots). */
+  extraExercises?: readonly Exercise[];
+  /** More action buttons, after the standard ones. */
+  actions?: ReactNode;
+  /** A line under the actions, e.g. who saved it last. */
+  meta?: ReactNode;
 }) {
   const [exerciseMap, setExerciseMap] = useState<Map<string, Exercise>>(new Map());
   const [miniVideoUrl, setMiniVideoUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    getAllExercises().then(all => setExerciseMap(new Map(all.map(e => [e.id, e]))));
-  }, []);
+    getAllExercises().then(all => setExerciseMap(new Map([...(extraExercises ?? []), ...all].map(e => [e.id, e]))));
+  }, [extraExercises]);
 
   return (
     <div className="workout-editor">
       <Topbar
         title={workout.name}
         onBack={onBack}
-        right={
+        right={onEdit && (
           <button className="icon-btn" onClick={onEdit} aria-label="Edit workout" title="Edit">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
               <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
             </svg>
           </button>
-        }
+        )}
       />
 
       <div className="workout-editor__body">
         <div className="workout-viewer__actions">
-          <button className="btn outline btn-sm" onClick={onDuplicate}>Duplicate…</button>
+          {onDuplicate && <button className="btn outline btn-sm" onClick={onDuplicate}>Duplicate…</button>}
           {onPlanForClients && <button className="btn outline btn-sm" onClick={onPlanForClients}>Plan for clients</button>}
+          {actions}
         </div>
+        {meta && <div className="workout-viewer__meta">{meta}</div>}
         {(workout.tags?.length ?? 0) > 0 && (
           <div className="workout-viewer__tags">{workout.tags!.map(t => <span key={t} className="tag-chip tag-chip--sm">{t}</span>)}</div>
         )}

@@ -15,23 +15,29 @@ export type AccessState =
   | 'read-only'
   | 'disabled';
 
+export type OrgRole = 'manager' | 'coach';
+export type OrgStatus = 'active' | 'disabled' | 'closed';
+
 export interface AccessProfile {
   email: string;
   displayName: string;
   role: Role;
   status: ProfileStatus;
+  /** null for admins and coaches (a coach's access is their org's). */
   expiresAt: number | null;
   modules: Modules;
-  // trainee only
-  trainerId?: string;
-  trainerName?: string;
-  trainerStatus?: 'active' | 'disabled';
-  trainerExpiresAt?: number;
-  trainerPlanModules?: Modules;
+  // coach (trainer) and client (trainee): their organization (ADR 0005)
+  orgId?: string;
+  // coach only
+  orgRole?: OrgRole;
+  // client only
+  leadCoachId?: string;
+  leadCoachName?: string;
   targetsSetBy?: 'self' | 'trainer';
   /** Self-signup on its free trial (no grace after expiresAt). */
   trial?: boolean;
-  // trainer only
+  /** Before organizations; the admin view shows them until adminMigrateOrgs moves the trainer. */
+  trainerId?: string;
   planModules?: Modules;
   seatLimit?: number;
   // bookkeeping
@@ -42,9 +48,24 @@ export interface AccessProfile {
   migratedAt?: number;
 }
 
-/** The parts of a trainer's profile that decide a trainee's access. */
-export interface TrainerInfo {
-  status: ProfileStatus;
-  expiresAt: number | null;
-  planModules?: Modules;
+/** The parts of an org that decide its coaches' and clients' access. */
+export interface OrgInfo {
+  status: OrgStatus;
+  expiresAt: number;
+  planModules: Modules;
+}
+
+/** `orgs/{orgId}` as plain data (spec §2b). */
+export interface OrgDoc extends OrgInfo {
+  id: string;
+  name: string;
+  contactName: string;
+  contactEmail: string;
+  contactPhone: string;
+  /** data:image/... URL, or null. */
+  logo: string | null;
+  seatLimit: number;
+  coachLimit: number;
+  createdAt: number;
+  updatedAt: number;
 }

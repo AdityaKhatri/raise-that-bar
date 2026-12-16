@@ -14,6 +14,8 @@ import type { ClientFocus } from './ClientDetail';
 interface Props {
   clients: Client[];
   planModules: Modules;
+  /** The org's end date (ADR 0005). */
+  orgExpiresAt: number | null;
   onOpen: (uid: string, focus?: ClientFocus) => void;
   /** Phones only: back to the list. */
   onBack: () => void;
@@ -25,7 +27,7 @@ interface Props {
  * per day against the target, last workout and access end. Each row reads
  * only the week shown.
  */
-export function ClientsOverview({ clients, planModules, onOpen, onBack }: Props) {
+export function ClientsOverview({ clients, planModules, orgExpiresAt, onOpen, onBack }: Props) {
   const [now] = useState(() => Date.now());
   const todayStr = today();
   const thisWeek = weekStart(todayStr);
@@ -62,6 +64,7 @@ export function ClientsOverview({ clients, planModules, onOpen, onBack }: Props)
               key={c.uid}
               client={c}
               planModules={planModules}
+              orgExpiresAt={orgExpiresAt}
               start={start}
               todayStr={todayStr}
               now={now}
@@ -79,9 +82,10 @@ export function ClientsOverview({ clients, planModules, onOpen, onBack }: Props)
   );
 }
 
-function OverviewRow({ client, planModules, start, todayStr, now, showNutrition, onOpen }: {
+function OverviewRow({ client, planModules, orgExpiresAt, start, todayStr, now, showNutrition, onOpen }: {
   client: Client;
   planModules: Modules;
+  orgExpiresAt: number | null;
   start: string;
   todayStr: string;
   now: number;
@@ -90,7 +94,7 @@ function OverviewRow({ client, planModules, start, todayStr, now, showNutrition,
 }) {
   const modules = effectiveModules(client, planModules);
   const recent = useLastWorkout(client.uid, todayStr);
-  const access = accessSummary(client, now);
+  const access = accessSummary(client, orgExpiresAt, now);
   const last = recent?.last ? { date: recent.last } : null;
 
   return (

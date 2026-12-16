@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   addMonthsInput, applyFilters, buildApprove, buildUpdate, canBulkExpire, dateInputFromExpiry,
-  DEFAULT_FILTERS, editFormFor, expiryFromDateInput, isExpiringSoon, relativeDays, seatsUsed,
-  sortProfiles, DAY_MS, buildMakeTrainer, makeTrainerFormFor, roleChangeFor,
+  DEFAULT_FILTERS, editFormFor, expiryFromDateInput, isExpiringSoon, relativeDays, orgMembers,
+  sortProfiles, DAY_MS, buildMakeTrainer, makeTrainerFormFor, roleChangeFor, accessState, endOf,
+  personalOutcome, unmigratedTrainers,
 } from './model';
-import type { AdminProfile } from './model';
+import type { AdminProfile, OrgChoiceForm, OrgsById } from './model';
+import type { OrgDoc } from '../access/types';
 
 // Local-time dates throughout, so the tests pass in any timezone.
 const NOW = new Date(2026, 11, 10, 15, 0).getTime(); // 10 Dec 2026 15:00 local
@@ -22,6 +24,14 @@ function profile(over: Partial<AdminProfile> = {}): AdminProfile {
     source: 'self-signup',
     createdAt: midnight(2026, 11, 1),
     ...over,
+  };
+}
+
+function org(over: Partial<OrgDoc> = {}): OrgDoc {
+  return {
+    id: 'o1', name: "Subina's team", contactName: '', contactEmail: '', contactPhone: '', logo: null,
+    status: 'active', expiresAt: midnight(2027, 3, 1), planModules: { workout: true, nutrition: true },
+    seatLimit: 10, coachLimit: 3, createdAt: 0, updatedAt: 0, ...over,
   };
 }
 
@@ -68,22 +78,39 @@ describe('derived state', () => {
     expect(isExpiringSoon(profile({ role: 'admin', expiresAt: null }), NOW)).toBe(false);
   });
 
-  it('counts only active trainees as used seats', () => {
-    const used = seatsUsed([
-      profile({ uid: 't', role: 'trainer' }),
-      profile({ uid: 'a', role: 'trainee', trainerId: 't' }),
-      profile({ uid: 'b', role: 'trainee', trainerId: 't' }),
-      profile({ uid: 'c', role: 'trainee', trainerId: 't', status: 'disabled' }),
-      profile({ uid: 'd', role: 'trainee', trainerId: 'other' }),
-    ]);
-    expect(used.get('t')).toBe(2);
-    expect(used.get('other')).toBe(1);
+  it('groups coaches and clients by team; trainers with no team are counted for the move', () => {
+    const list = [
+      profile({ uid: 't', role: 'trainer', orgId: 'o1', orgRole: 'manager', expiresAt: null }),
+      profile({ uid: 'a', role: 'trainee', orgId: 'o1' }),
+      profile({ uid: 'b', role: 'trainee', orgId: 'o1', status: 'disabled' }),
+      profile({ uid: 'c', role: 'trainee', orgId: 'o2' }),
+      profile({ uid: 'old', role: 'trainer' }),
+      profile({ uid: 'p' }),
+    ];
+    const m = orgMembers(list);
+    expect(m.get('o1')?.coaches.map(p => p.uid)).toEqual(['t']);
+    expect(m.get('o1')?.clients.map(p => p.uid)).toEqual(['a', 'b']);
+    expect(m.get('o2')?.clients.map(p => p.uid)).toEqual(['c']);
+    expect(unmigratedTrainers(list)).toBe(1);
   });
 
-  it('allows bulk expiry only for approved, non-admin profiles', () => {
+  it("takes a coach's end and state from their team, and a client's from the earlier of theirs and the team's", () => {
+    const orgs: OrgsById = new Map([['o1', org({ expiresAt: NOW + 5 * DAY_MS })]]);
+    const coach = profile({ role: 'trainer', orgId: 'o1', orgRole: 'coach', expiresAt: null });
+    expect(endOf(coach, orgs)).toBe(NOW + 5 * DAY_MS);
+    expect(accessState(coach, orgs, NOW)).toBe('active');
+    expect(accessState(coach, new Map(), NOW)).toBe('read-only');
+    expect(isExpiringSoon(coach, NOW, orgs)).toBe(true);
+    const client = profile({ role: 'trainee', orgId: 'o1', expiresAt: NOW + 40 * DAY_MS });
+    expect(endOf(client, orgs)).toBe(NOW + 5 * DAY_MS);
+  });
+
+  it('allows bulk expiry only for approved personal users and clients', () => {
     expect(canBulkExpire(profile())).toBe(true);
+    expect(canBulkExpire(profile({ role: 'trainee', orgId: 'o1' }))).toBe(true);
     expect(canBulkExpire(profile({ status: 'pending' }))).toBe(false);
     expect(canBulkExpire(profile({ role: 'admin', expiresAt: null }))).toBe(false);
+    expect(canBulkExpire(profile({ role: 'trainer', orgId: 'o1', expiresAt: null }))).toBe(false);
   });
 });
 
@@ -91,7 +118,7 @@ describe('filters and sorting', () => {
   const list = [
     profile({ uid: 'p1', status: 'pending', createdAt: 2, email: 'zed@x.com' }),
     profile({ uid: 'p2', status: 'pending', createdAt: 1, email: 'amy@x.com' }),
-    profile({ uid: 'a1', role: 'trainer', expiresAt: NOW + 3 * DAY_MS, email: 'coach@x.com' }),
+    profile({ uid: 'a1', role: 'trainee', orgId: 'o1', expiresAt: NOW + 3 * DAY_MS, email: 'client@x.com' }),
     profile({ uid: 'a2', expiresAt: NOW + 90 * DAY_MS, displayName: 'Bea Strong' }),
     profile({ uid: 'd1', status: 'disabled' }),
   ];
@@ -103,7 +130,8 @@ describe('filters and sorting', () => {
 
   it('all tab filters by role, status, expiring soon and search', () => {
     const all = { ...DEFAULT_FILTERS, tab: 'all' as const };
-    expect(applyFilters(list, { ...all, role: 'trainer' }, NOW).map(p => p.uid)).toEqual(['a1']);
+    expect(applyFilters(list, { ...all, role: 'trainee' }, NOW).map(p => p.uid)).toEqual(['a1']);
+    expect(applyFilters(list, { ...all, search: 'subina' }, NOW, new Map([['o1', org()]])).map(p => p.uid)).toEqual(['a1']);
     expect(applyFilters(list, { ...all, status: 'disabled' }, NOW).map(p => p.uid)).toEqual(['d1']);
     expect(applyFilters(list, { ...all, expiringSoon: true }, NOW).map(p => p.uid)).toEqual(['a1']);
     expect(applyFilters(list, { ...all, search: 'bea' }, NOW).map(p => p.uid)).toEqual(['a2']);
@@ -126,7 +154,10 @@ describe('filters and sorting', () => {
 });
 
 describe('buildApprove', () => {
-  const form = { role: 'personal' as const, until: '2027-01-31', modules: { workout: true, nutrition: false }, seatLimit: 0 };
+  const newTeam: OrgChoiceForm = {
+    mode: 'new', name: " Bea's team ", until: '2027-01-31', planModules: { workout: true, nutrition: false }, seatLimit: 5, coachLimit: 2,
+  };
+  const form = { role: 'personal' as const, until: '2027-01-31', modules: { workout: true, nutrition: false }, org: newTeam };
 
   it('builds a personal approval', () => {
     expect(buildApprove('u1', form, NOW)).toEqual({
@@ -134,19 +165,31 @@ describe('buildApprove', () => {
     });
   });
 
-  it('builds a trainer approval with plan modules and seats', () => {
-    expect(buildApprove('u1', { ...form, role: 'trainer', seatLimit: 5 }, NOW)).toEqual({
-      uid: 'u1', role: 'trainer', expiresAt: midnight(2027, 2, 1),
-      planModules: { workout: true, nutrition: false }, seatLimit: 5,
+  it('builds a coach approval into a new team', () => {
+    expect(buildApprove('u1', { ...form, role: 'trainer' }, NOW)).toEqual({
+      uid: 'u1', role: 'trainer',
+      newOrg: { name: "Bea's team", expiresAt: midnight(2027, 2, 1), planModules: { workout: true, nutrition: false }, seatLimit: 5, coachLimit: 2 },
     });
   });
 
-  it('rejects a past date, no modules, or a bad seat limit', () => {
+  it('builds a coach approval into an existing team', () => {
+    expect(buildApprove('u1', { ...form, role: 'trainer', org: { mode: 'existing', orgId: 'o1', orgRole: 'coach' } }, NOW))
+      .toEqual({ uid: 'u1', role: 'trainer', orgId: 'o1', orgRole: 'coach' });
+    expect(buildApprove('u1', { ...form, role: 'trainer', org: { mode: 'existing', orgId: '', orgRole: 'coach' } }, NOW)).toMatch(/team/);
+  });
+
+  it('rejects a past date, no modules, no name, or bad seats', () => {
+    const coach = (o: Partial<Extract<OrgChoiceForm, { mode: 'new' }>>) =>
+      buildApprove('u1', { ...form, role: 'trainer', org: { ...newTeam, ...o } as OrgChoiceForm }, NOW);
     expect(buildApprove('u1', { ...form, until: '2026-12-01' }, NOW)).toMatch(/past/);
     expect(buildApprove('u1', { ...form, until: '' }, NOW)).toMatch(/Pick/);
     expect(buildApprove('u1', { ...form, modules: { workout: false, nutrition: false } }, NOW)).toMatch(/module/);
-    expect(buildApprove('u1', { ...form, role: 'trainer', seatLimit: -1 }, NOW)).toMatch(/Seat/);
-    expect(buildApprove('u1', { ...form, role: 'trainer', seatLimit: 1.5 }, NOW)).toMatch(/Seat/);
+    expect(coach({ until: '2026-12-01' })).toMatch(/past/);
+    expect(coach({ name: '  ' })).toMatch(/Name the organization/);
+    expect(coach({ planModules: { workout: false, nutrition: false } })).toMatch(/module/);
+    expect(coach({ seatLimit: -1 })).toMatch(/Client seats/);
+    expect(coach({ seatLimit: 1.5 })).toMatch(/Client seats/);
+    expect(coach({ coachLimit: 0 })).toMatch(/Coach seats/);
   });
 
   it('allows today as the last day', () => {
@@ -174,13 +217,10 @@ describe('buildUpdate', () => {
     expect(buildUpdate(p, { ...editFormFor(p), until: '2027-01-31' })).toEqual({ uid: 'u1', expiresAt: midnight(2027, 2, 1) });
   });
 
-  it('includes trainer plan and seats only for trainers', () => {
-    const t = profile({ role: 'trainer', planModules: { workout: true, nutrition: true }, seatLimit: 3 });
-    const f = { ...editFormFor(t), planModules: { workout: true, nutrition: false }, seatLimit: 4 };
-    expect(buildUpdate(t, f)).toEqual({ uid: 'u1', planModules: { workout: true, nutrition: false }, seatLimit: 4 });
-
-    const p = profile();
-    expect(buildUpdate(p, { ...editFormFor(p), seatLimit: 9 })).toBeNull();
+  it("never sends a coach's end date: it is their team's", () => {
+    const t = profile({ role: 'trainer', orgId: 'o1', orgRole: 'coach', expiresAt: null });
+    expect(buildUpdate(t, editFormFor(t))).toBeNull();
+    expect(buildUpdate(t, { ...editFormFor(t), status: 'disabled' })).toEqual({ uid: 'u1', status: 'disabled' });
   });
 
   it('never sends an expiry for admins', () => {
@@ -205,19 +245,33 @@ describe('role changes', () => {
     expect(roleChangeFor(profile({ role: 'admin', expiresAt: null }))).toBeNull();
   });
 
-  it('keeps a paid end date ahead, starts a trial or ended access at a month', () => {
-    expect(makeTrainerFormFor(profile(), NOW).until).toBe('2026-12-31');
-    expect(makeTrainerFormFor(profile({ trial: true, expiresAt: midnight(2026, 12, 20) }), NOW).until).toBe('2027-01-10');
-    expect(makeTrainerFormFor(profile({ expiresAt: midnight(2026, 12, 1) }), NOW).until).toBe('2027-01-10');
+  it('a client joins their own team as a coach; anyone else gets a new team, keeping a paid end date ahead', () => {
+    expect(makeTrainerFormFor(profile({ role: 'trainee', orgId: 'o1' }), NOW)).toEqual({ mode: 'existing', orgId: 'o1', orgRole: 'coach' });
+    const own = makeTrainerFormFor(profile({ displayName: 'Bea' }), NOW);
+    expect(own).toMatchObject({ mode: 'new', name: "Bea's team", until: '2026-12-31', coachLimit: 1 });
+    expect(makeTrainerFormFor(profile({ trial: true, expiresAt: midnight(2026, 12, 20) }), NOW)).toMatchObject({ until: '2027-01-10' });
+    expect(makeTrainerFormFor(profile({ expiresAt: midnight(2026, 12, 1) }), NOW)).toMatchObject({ until: '2027-01-10' });
   });
 
-  it('builds the trainer payload with the approve checks', () => {
-    const form = { until: '2027-03-31', planModules: { workout: true, nutrition: false }, seatLimit: 4 };
+  it('builds the coach payload with the approve checks', () => {
+    const form: OrgChoiceForm = { mode: 'new', name: 'Team', until: '2027-03-31', planModules: { workout: true, nutrition: false }, seatLimit: 4, coachLimit: 1 };
     expect(buildMakeTrainer('u1', form, NOW)).toEqual({
-      uid: 'u1', role: 'trainer', expiresAt: midnight(2027, 4, 1), planModules: { workout: true, nutrition: false }, seatLimit: 4,
+      uid: 'u1', role: 'trainer',
+      newOrg: { name: 'Team', expiresAt: midnight(2027, 4, 1), planModules: { workout: true, nutrition: false }, seatLimit: 4, coachLimit: 1 },
     });
     expect(buildMakeTrainer('u1', { ...form, until: '2026-12-01' }, NOW)).toBe('The last day of access is in the past.');
     expect(buildMakeTrainer('u1', { ...form, planModules: { workout: false, nutrition: false } }, NOW)).toBe('Turn on at least one module.');
     expect(typeof buildMakeTrainer('u1', { ...form, seatLimit: -1 }, NOW)).toBe('string');
+    expect(buildMakeTrainer('u1', { mode: 'existing', orgId: 'o1', orgRole: 'manager' }, NOW))
+      .toEqual({ uid: 'u1', role: 'trainer', orgId: 'o1', orgRole: 'manager' });
+  });
+
+  it('says what making a coach personal does to their team', () => {
+    const coach = (uid: string, orgRole: 'manager' | 'coach') => profile({ uid, role: 'trainer', orgId: 'o1', orgRole, expiresAt: null });
+    const m = (...coaches: AdminProfile[]) => ({ coaches, clients: [] });
+    expect(personalOutcome(coach('a', 'manager'), m(coach('a', 'manager')))).toBe('closes');
+    expect(personalOutcome(coach('a', 'manager'), m(coach('a', 'manager'), coach('b', 'coach')))).toBe('only-manager');
+    expect(personalOutcome(coach('a', 'manager'), m(coach('a', 'manager'), coach('b', 'manager')))).toBe('leaves');
+    expect(personalOutcome(coach('b', 'coach'), m(coach('a', 'manager'), coach('b', 'coach')))).toBe('leaves');
   });
 });

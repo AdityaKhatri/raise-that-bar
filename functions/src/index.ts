@@ -3,9 +3,10 @@ import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import {
   requireVerifiedUser, requireAdmin, asObject, parseUid, parseTimestamp,
-  parseModules, parseSeatLimit, parseStatus, TRAINEE_FIELDS, TRAINER_FIELDS,
+  parseModules, parseStatus, TRAINEE_FIELDS, TRAINER_FIELDS,
 } from './validate.js';
-import type { Profile, ProfileJson, Modules } from './types.js';
+import { parseOrgChoice, joinAsCoach } from './roles.js';
+import type { Profile, ProfileJson } from './types.js';
 
 const db = getFirestore();
 
@@ -14,6 +15,10 @@ export {
   previewInvite, acceptInvite, declineInvite, listMyInvites,
 } from './invites.js';
 export { trainerUpdateTrainee, trainerRemoveTrainee, trainerSetTargets, leaveTrainer } from './trainer.js';
+export {
+  adminCreateOrg, adminUpdateOrg, adminCloseOrg, adminMigrateOrgs,
+  orgUpdate, orgInviteCoach, orgSetCoachRole, orgRemoveCoach, leaveOrg, trainerSetLeadCoach,
+} from './orgs.js';
 export { statsOnSession, statsOnFoodLog, statsOnBodyweight } from './stats.js';
 export { adminChangeRole } from './roles.js';
 const userRef = (uid: string) => db.collection('users').doc(uid);
@@ -73,8 +78,9 @@ export const requestAccess = onCall(async req => {
 });
 
 // ─── adminApprove ────────────────────────────────────────────────────────────
-// Turns a pending profile into an active personal user or trainer.
-// Trainees are only created through acceptInvite.
+// Turns a pending profile into an active personal user, or a coach of an org
+// (an existing one, or a new org they manage; ADR 0005). Trainees are only
+// created through acceptInvite.
 
 export const adminApprove = onCall(async req => {
   const adminUid = await requireAdmin(req);
@@ -84,29 +90,20 @@ export const adminApprove = onCall(async req => {
   if (role !== 'personal' && role !== 'trainer') {
     throw new HttpsError('invalid-argument', '`role` must be personal or trainer. Trainees join through an invite.');
   }
-  const expiresAt = parseTimestamp(data.expiresAt, 'expiresAt');
 
-  const update: Record<string, unknown> = {
-    role,
+  const base: Record<string, unknown> = {
     status: 'active',
-    expiresAt,
     approvedAt: Timestamp.now(),
     approvedBy: adminUid,
     trial: FieldValue.delete(),
   };
-  for (const f of TRAINEE_FIELDS) update[f] = FieldValue.delete();
-
-  if (role === 'trainer') {
-    const planModules = parseModules(data.planModules, 'planModules');
-    update.planModules = planModules;
-    update.modules = data.modules === undefined ? planModules : parseModules(data.modules, 'modules');
-    update.seatLimit = data.seatLimit === undefined ? 0 : parseSeatLimit(data.seatLimit);
-  } else {
-    if (data.planModules !== undefined || data.seatLimit !== undefined) {
-      throw new HttpsError('invalid-argument', '`planModules` and `seatLimit` apply to trainers only.');
-    }
-    update.modules = parseModules(data.modules, 'modules');
-    for (const f of TRAINER_FIELDS) update[f] = FieldValue.delete();
+  const choice = role === 'trainer' ? parseOrgChoice(data, adminUid) : null;
+  if (!choice) {
+    Object.assign(base, Object.fromEntries([...TRAINEE_FIELDS, ...TRAINER_FIELDS].map(f => [f, FieldValue.delete()])), {
+      role: 'personal',
+      expiresAt: parseTimestamp(data.expiresAt, 'expiresAt'),
+      modules: parseModules(data.modules, 'modules'),
+    });
   }
 
   const ref = userRef(uid);
@@ -117,7 +114,8 @@ export const adminApprove = onCall(async req => {
     if (current.status !== 'pending') {
       throw new HttpsError('failed-precondition', `Profile is ${current.status}, not pending. Use adminUpdate.`);
     }
-    tx.update(ref, update);
+    const join = choice ? await joinAsCoach(tx, choice, current.displayName ?? '', current.email ?? '') : {};
+    tx.update(ref, { ...base, ...join });
   });
 
   const after = await ref.get();
@@ -125,8 +123,8 @@ export const adminApprove = onCall(async req => {
 });
 
 // ─── adminUpdate ─────────────────────────────────────────────────────────────
-// Edits expiry, modules, trainer plan, seat limit or status. Changes to a
-// trainer cascade onto the copies held on each of their trainees' profiles.
+// Edits a profile's own expiry, modules or status. A coach's end date, plan
+// and seats are their organization's (adminUpdateOrg, ADR 0005).
 
 export const adminUpdate = onCall(async req => {
   await requireAdmin(req);
@@ -152,50 +150,14 @@ export const adminUpdate = onCall(async req => {
   if (data.modules !== undefined) update.modules = parseModules(data.modules, 'modules');
   if (data.status !== undefined) update.status = parseStatus(data.status);
   if (data.planModules !== undefined || data.seatLimit !== undefined) {
-    if (current.role !== 'trainer') {
-      throw new HttpsError('invalid-argument', '`planModules` and `seatLimit` apply to trainers only.');
-    }
-    if (data.planModules !== undefined) update.planModules = parseModules(data.planModules, 'planModules');
-    if (data.seatLimit !== undefined) update.seatLimit = parseSeatLimit(data.seatLimit);
+    throw new HttpsError('invalid-argument', 'A coach\'s plan and seats belong to their organization. Change the organization instead.');
+  }
+  if (current.role === 'trainer' && 'expiresAt' in update) {
+    throw new HttpsError('invalid-argument', 'A coach\'s end date is their organization\'s. Change the organization instead.');
   }
   if (Object.keys(update).length === 0) throw new HttpsError('invalid-argument', 'Nothing to update.');
 
   await ref.update(update);
   const after = (await ref.get()).data() as Profile;
-
-  const cascades = 'expiresAt' in update || 'status' in update || 'planModules' in update;
-  let traineesUpdated = 0;
-  if (after.role === 'trainer' && cascades) traineesUpdated = await cascadeToTrainees(uid, after);
-
-  return { profile: toJson(after), traineesUpdated };
+  return { profile: toJson(after) };
 });
-
-/**
- * Copies the trainer's status, expiry and plan modules onto every trainee, and
- * switches off trainee modules the plan no longer includes. Idempotent: it
- * always writes the trainer's current values, so re-running adminUpdate after
- * a partial failure finishes the job.
- */
-async function cascadeToTrainees(trainerUid: string, trainer: Profile): Promise<number> {
-  const trainees = await db.collection('users').where('trainerId', '==', trainerUid).get();
-  if (trainees.empty) return 0;
-
-  const plan: Modules = trainer.planModules ?? { workout: false, nutrition: false };
-  const writer = db.bulkWriter();
-  let failures = 0;
-  for (const doc of trainees.docs) {
-    const t: Record<string, unknown> = {
-      trainerStatus: trainer.status === 'active' ? 'active' : 'disabled',
-      trainerPlanModules: plan,
-    };
-    if (trainer.expiresAt) t.trainerExpiresAt = trainer.expiresAt;
-    if (!plan.workout) t['modules.workout'] = false;
-    if (!plan.nutrition) t['modules.nutrition'] = false;
-    writer.update(doc.ref, t).catch(() => { failures++; });
-  }
-  await writer.close();
-  if (failures > 0) {
-    throw new HttpsError('internal', `Trainer updated, but ${failures} trainee profile(s) failed. Run the same update again.`);
-  }
-  return trainees.size;
-}

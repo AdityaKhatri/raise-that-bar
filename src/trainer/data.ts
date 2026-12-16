@@ -16,10 +16,10 @@ import { summariesFromDocs } from '../stats/derive';
 import type { StatsDoc } from '../stats/derive';
 import { trainingDocIds } from './model';
 
-// Trainer side of the Clients tab (spec §6a, Phases 6, 7a and 7b). Reads
-// clients' data straight from Firestore (rules: canRead lets the current
-// trainer read) and writes only assignedWorkouts and sessionComments; targets
-// go through the trainerSetTargets callable. Firebase is imported here, so this module
+// Coach side of the Clients tab (spec §6a, Phases 6, 7a and 7b; ADR 0005).
+// Reads clients' data straight from Firestore (rules: canRead lets every coach
+// of the client's org read) and writes only assignedWorkouts and comments;
+// targets go through the trainerSetTargets callable. Firebase is imported here, so this module
 // is only in the lazy trainer chunk.
 
 export interface Client extends AccessProfile {
@@ -30,22 +30,31 @@ const db = () => firebase().db;
 
 // ─── Live reads ──────────────────────────────────────────────────────────────
 
-/** The trainer's clients. The rules allow this list only with both filters. */
-export function useClients(trainerUid: string): { clients: Client[]; loaded: boolean; error: string | null } {
-  const [state, setState] = useState<{ for: string; clients: Client[]; error: string | null } | null>(null);
+/**
+ * Everyone in the coach's org, live: its clients and its coaches (ADR 0005).
+ * The rules allow the list only filtered on the coach's own org.
+ */
+export function useOrgMembers(orgId: string): { clients: Client[]; coaches: Client[]; loaded: boolean; error: string | null } {
+  const [state, setState] = useState<{ for: string; members: Client[]; error: string | null } | null>(null);
   useEffect(() => onSnapshot(
-    query(collection(db(), 'users'), where('role', '==', 'trainee'), where('trainerId', '==', trainerUid)),
+    query(collection(db(), 'users'), where('orgId', '==', orgId)),
     snap => setState({
-      for: trainerUid,
-      clients: snap.docs
+      for: orgId,
+      members: snap.docs
         .map(d => ({ ...toProfile(d.data()), uid: d.id }))
         .sort((a, b) => clientName(a).localeCompare(clientName(b))),
       error: null,
     }),
-    e => setState({ for: trainerUid, clients: [], error: e.message }),
-  ), [trainerUid]);
-  const current = state?.for === trainerUid ? state : null;
-  return { clients: current?.clients ?? [], loaded: !!current, error: current?.error ?? null };
+    e => setState({ for: orgId, members: [], error: e.message }),
+  ), [orgId]);
+  const current = state?.for === orgId ? state : null;
+  const members = current?.members ?? [];
+  return {
+    clients: members.filter(m => m.role === 'trainee'),
+    coaches: members.filter(m => m.role === 'trainer'),
+    loaded: !!current,
+    error: current?.error ?? null,
+  };
 }
 
 type Rec = Record<string, unknown>;
@@ -280,8 +289,9 @@ export async function writeAssigned(clientUids: string[], docsFor: (clientUid: s
   if (failed) throw new Error(`${failed} of ${clientUids.length} clients could not be planned for. ${describe(results.find(r => r.status === 'rejected'))}`);
 }
 
-export function moveAssigned(clientUid: string, a: AssignedWorkout, date: string): Promise<void> {
-  return setDoc(doc(db(), 'users', clientUid, 'assignedWorkouts', a.id), stamped({ ...a, date, updatedAt: Date.now() }));
+export function moveAssigned(clientUid: string, a: AssignedWorkout, date: string, by: { uid: string; name: string }): Promise<void> {
+  return setDoc(doc(db(), 'users', clientUid, 'assignedWorkouts', a.id),
+    stamped({ ...a, date, updatedBy: by.uid, updatedByName: by.name, updatedAt: Date.now() }));
 }
 
 /**
@@ -290,7 +300,10 @@ export function moveAssigned(clientUid: string, a: AssignedWorkout, date: string
  * trainer's library, else the name the block had) and the custom exercises
  * used are snapshotted, as when planning.
  */
-export function editedAssigned(a: AssignedWorkout, w: Pick<Workout, 'name' | 'notes' | 'groups'>, library: Map<string, Exercise>, now: number): AssignedWorkout {
+export function editedAssigned(
+  a: AssignedWorkout, w: Pick<Workout, 'name' | 'notes' | 'groups'>, library: Map<string, Exercise>, now: number,
+  by: { uid: string; name: string },
+): AssignedWorkout {
   const before = new Map(a.workout.groups.flatMap(g => g.blocks).map(b => [b.exerciseId, b.exerciseName]));
   const custom = new Map<string, Exercise>(a.exercises.map(e => [e.id, e]));
   const groups = w.groups.map(g => ({
@@ -306,6 +319,8 @@ export function editedAssigned(a: AssignedWorkout, w: Pick<Workout, 'name' | 'no
     ...a,
     workout: { name: w.name.trim() || a.workout.name, notes: w.notes ?? '', groups },
     exercises: [...custom.values()].filter(e => used.has(e.id)),
+    updatedBy: by.uid,
+    updatedByName: by.name,
     updatedAt: now,
   };
 }

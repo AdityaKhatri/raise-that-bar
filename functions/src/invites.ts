@@ -4,10 +4,11 @@ import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import type { Transaction } from 'firebase-admin/firestore';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import {
-  requireVerifiedUser, requireAdmin, asObject, parseTimestamp, parseModules, parseSeatLimit,
-  activeTrainer, TRAINEE_FIELDS, TRAINER_FIELDS,
+  requireVerifiedUser, requireAdmin, asObject, parseTimestamp, parseModules,
+  parseOrgId, parseOrgRole, TRAINEE_FIELDS, TRAINER_FIELDS,
 } from './validate.js';
-import type { Invite, InviteRole, Profile } from './types.js';
+import { orgRef, orgOpen, requireCoach, readMembers, seatsUsed, displayName, deleted } from './org.js';
+import type { Invite, InviteRole, Org, Profile } from './types.js';
 
 // Invite links (docs/spec/subscriptions.md §2 "invites", §3, ADR 0001 decision 11).
 // A link carries `<inviteId>.<token>`; only sha256(token) is stored. Single use,
@@ -16,6 +17,10 @@ import type { Invite, InviteRole, Profile } from './types.js';
 
 const db = () => getFirestore();
 const userRef = (uid: string) => db().collection('users').doc(uid);
+/** Firestore leaves no field undefined: drop the optional ones that are. */
+function defined<T extends Record<string, unknown>>(o: T): T {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+}
 const inviteRef = (id: string) => db().collection('invites').doc(id);
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -85,54 +90,57 @@ interface Created { inviteId: string; token: string; linkExpiresAt: number }
 async function createInvite(invite: Omit<Invite, 'tokenHash' | 'status' | 'createdAt'>, tx?: Transaction): Promise<Created> {
   const token = newToken();
   const ref = db().collection('invites').doc();
-  const doc: Invite = { ...invite, tokenHash: hashToken(token), status: 'open', createdAt: Timestamp.now() };
-  if (doc.emailHint === undefined) delete doc.emailHint;
+  const doc: Invite = defined({ ...invite, tokenHash: hashToken(token), status: 'open' as const, createdAt: Timestamp.now() });
   if (tx) tx.create(ref, doc);
   else await ref.create(doc);
   return { inviteId: ref.id, token, linkExpiresAt: doc.linkExpiresAt.toMillis() };
 }
 
-/** Admin: invite a trainer or a personal user. */
+/**
+ * A coach invite into an org, within its coachLimit (open coach invites
+ * count). Shared by adminInvite (role trainer) and orgInviteCoach.
+ */
+export async function inviteCoach(
+  tx: Transaction, orgId: string, inviter: { uid: string; name: string },
+  data: Record<string, unknown>,
+): Promise<Created> {
+  const orgRole = parseOrgRole(data.orgRole);
+  const linkExpiresAt = Timestamp.fromMillis(Date.now() + parseLinkDays(data.linkDays) * DAY);
+  const emailHint = parseEmailHint(data.emailHint);
+  const org = (await tx.get(orgRef(orgId))).data() as Org | undefined;
+  if (!org) throw new HttpsError('not-found', 'No such organization.');
+  if (!orgOpen(org)) throw new HttpsError('failed-precondition', 'The organization is not active.');
+  const m = await readMembers(tx, orgId);
+  if (seatsUsed(m).coaches >= org.coachLimit) {
+    throw new HttpsError('resource-exhausted', 'All coach seats are in use (open coach invites count too).');
+  }
+  return createInvite({
+    role: 'trainer', invitedBy: inviter.uid, invitedByName: inviter.name, orgId, orgRole,
+    modules: org.planModules, accessExpiresAt: org.expiresAt, linkExpiresAt, emailHint,
+  }, tx);
+}
+
+/** Admin: invite a personal user, or a coach into an org. */
 export const adminInvite = onCall(async req => {
   const adminUid = await requireAdmin(req);
   const data = asObject(req.data);
   const role = data.role;
   if (role !== 'trainer' && role !== 'personal') {
-    throw new HttpsError('invalid-argument', '`role` must be trainer or personal. Trainers invite their own trainees.');
+    throw new HttpsError('invalid-argument', '`role` must be trainer or personal. Coaches invite their own clients.');
+  }
+  if (role === 'trainer') {
+    const orgId = parseOrgId(data.orgId);
+    return db().runTransaction(tx => inviteCoach(tx, orgId, { uid: adminUid, name: 'Raise That Bar' }, data));
   }
   const accessExpiresAt = parseFutureTimestamp(data.accessExpiresAt, 'accessExpiresAt');
   const linkExpiresAt = Timestamp.fromMillis(Date.now() + parseLinkDays(data.linkDays) * DAY);
-  const emailHint = parseEmailHint(data.emailHint);
-
-  if (role === 'trainer') {
-    const planModules = parseModules(data.planModules, 'planModules');
-    return createInvite({
-      role, invitedBy: adminUid, accessExpiresAt, linkExpiresAt, emailHint, planModules,
-      modules: data.modules === undefined ? planModules : parseModules(data.modules, 'modules'),
-      seatLimit: data.seatLimit === undefined ? 0 : parseSeatLimit(data.seatLimit),
-    });
-  }
-  if (data.planModules !== undefined || data.seatLimit !== undefined) {
-    throw new HttpsError('invalid-argument', '`planModules` and `seatLimit` apply to trainer invites only.');
-  }
   return createInvite({
-    role, invitedBy: adminUid, accessExpiresAt, linkExpiresAt, emailHint,
+    role, invitedBy: adminUid, accessExpiresAt, linkExpiresAt, emailHint: parseEmailHint(data.emailHint),
     modules: parseModules(data.modules, 'modules'),
   });
 });
 
-/** Trainers count their active trainees plus open, unexpired trainee invites against seatLimit. */
-async function seatsUsed(tx: Transaction, trainerUid: string): Promise<number> {
-  const [trainees, invites] = await Promise.all([
-    tx.get(db().collection('users').where('trainerId', '==', trainerUid).where('role', '==', 'trainee')),
-    tx.get(db().collection('invites').where('invitedBy', '==', trainerUid).where('status', '==', 'open')),
-  ]);
-  const now = Date.now();
-  const openInvites = invites.docs.filter(d => (d.data() as Invite).linkExpiresAt.toMillis() > now).length;
-  return trainees.size + openInvites;
-}
-
-/** Trainer: invite a trainee, within their seats, plan modules and own expiry. */
+/** Coach: invite a client into their org, within its seats, plan modules and end date. */
 export const trainerInvite = onCall(async req => {
   const caller = requireVerifiedUser(req);
   const data = asObject(req.data);
@@ -142,23 +150,24 @@ export const trainerInvite = onCall(async req => {
   const emailHint = parseEmailHint(data.emailHint);
 
   return db().runTransaction(async tx => {
-    const me = (await tx.get(userRef(caller.uid))).data() as Profile | undefined;
-    if (!activeTrainer(me)) throw new HttpsError('permission-denied', 'Only an active trainer can invite clients.');
-    const plan = me.planModules ?? { workout: false, nutrition: false };
+    const { me, orgId, org } = await requireCoach(tx, caller.uid);
+    const plan = org.planModules;
     if ((modules.workout && !plan.workout) || (modules.nutrition && !plan.nutrition)) {
-      throw new HttpsError('invalid-argument', 'Your plan does not include every module in this invite.');
+      throw new HttpsError('invalid-argument', 'Your organization\'s plan does not include every module in this invite.');
     }
     if (!modules.workout && !modules.nutrition) {
       throw new HttpsError('invalid-argument', 'Turn on at least one module.');
     }
-    if (accessExpiresAt.toMillis() > me.expiresAt.toMillis()) {
-      throw new HttpsError('invalid-argument', 'Client access cannot run past your own subscription.');
+    if (accessExpiresAt.toMillis() > org.expiresAt.toMillis()) {
+      throw new HttpsError('invalid-argument', 'Client access cannot run past your organization\'s subscription.');
     }
-    if ((await seatsUsed(tx, caller.uid)) >= (me.seatLimit ?? 0)) {
-      throw new HttpsError('resource-exhausted', 'All your client seats are in use (open invites count too).');
+    const m = await readMembers(tx, orgId);
+    if (seatsUsed(m).clients >= org.seatLimit) {
+      throw new HttpsError('resource-exhausted', 'All client seats are in use (open invites count too).');
     }
     return createInvite({
-      role: 'trainee', invitedBy: caller.uid, trainerId: caller.uid, modules, accessExpiresAt, linkExpiresAt, emailHint,
+      role: 'trainee', invitedBy: caller.uid, invitedByName: displayName(me), orgId,
+      modules, accessExpiresAt, linkExpiresAt, emailHint,
     }, tx);
   });
 });
@@ -181,9 +190,13 @@ export const adminRevokeInvite = onCall(async req => {
   return revoke(parseInviteId(asObject(req.data).inviteId), () => true);
 });
 
+/** Coach: their own invites, and the org's client invites; managers also its coach invites. */
 export const trainerRevokeInvite = onCall(async req => {
   const caller = requireVerifiedUser(req);
-  return revoke(parseInviteId(asObject(req.data).inviteId), i => i.invitedBy === caller.uid);
+  const me = (await userRef(caller.uid).get()).data() as Profile | undefined;
+  return revoke(parseInviteId(asObject(req.data).inviteId), i => i.invitedBy === caller.uid
+    || (me?.role === 'trainer' && !!me.orgId && i.orgId === me.orgId
+      && (i.role === 'trainee' || me.orgRole === 'manager')));
 });
 
 // ─── Using a link ────────────────────────────────────────────────────────────
@@ -218,14 +231,18 @@ async function openInvite(
 export const previewInvite = onCall(async req => {
   const caller = requireVerifiedUser(req);
   const { invite } = await openInvite(asObject(req.data), caller.email);
-  const inviter = (await userRef(invite.invitedBy).get()).data() as Profile | undefined;
+  const [inviter, org] = await Promise.all([
+    userRef(invite.invitedBy).get().then(s => s.data() as Profile | undefined),
+    invite.orgId ? orgRef(invite.orgId).get().then(s => s.data() as Org | undefined) : undefined,
+  ]);
   return {
     role: invite.role,
-    inviterName: inviter?.displayName || inviter?.email || 'Raise That Bar',
+    inviterName: inviter?.role === 'admin' ? 'Raise That Bar' : inviter ? displayName(inviter) : 'Raise That Bar',
     inviterRole: inviter?.role ?? null,
+    orgName: org?.name ?? null,
+    orgLogo: org?.logo ?? null,
+    orgRole: invite.orgRole ?? null,
     modules: invite.modules,
-    planModules: invite.planModules ?? null,
-    seatLimit: invite.seatLimit ?? null,
     accessExpiresAt: invite.accessExpiresAt.toMillis(),
     linkExpiresAt: invite.linkExpiresAt.toMillis(),
   };
@@ -237,14 +254,12 @@ function refusal(role: InviteRole, me: Profile | undefined): string | null {
   if (me.status === 'disabled') return 'This account is disabled.';
   if (me.role === 'admin') return 'Admin accounts cannot accept invites.';
   if (me.role === 'trainee') {
-    return me.trainerName
-      ? `You already train with ${me.trainerName}. Leave them before accepting another invite.`
-      : 'You already have a trainer. Leave them before accepting another invite.';
+    return 'You are already coached by a team. Leave it (in Profile) before accepting another invite.';
   }
   if (me.role === 'trainer') {
     return role === 'trainer'
-      ? 'You are already a trainer. Ask the admin to change your plan.'
-      : 'Trainer accounts cannot join as a client.';
+      ? 'You are already a coach in an organization. Leave it before joining another.'
+      : 'Coach accounts cannot join as a client.';
   }
   return null; // personal (pending, active or expired)
 }
@@ -271,27 +286,30 @@ export const acceptInvite = onCall(async req => {
       approvedBy: invite.invitedBy,
     };
 
-    if (invite.role === 'trainee') {
-      const trainerUid = invite.trainerId ?? invite.invitedBy;
-      const trainer = (await tx.get(userRef(trainerUid))).data() as Profile | undefined;
-      if (!activeTrainer(trainer)) throw new HttpsError('failed-precondition', 'Your trainer\'s account is not active.');
-      const trainees = await tx.get(db().collection('users').where('trainerId', '==', trainerUid).where('role', '==', 'trainee'));
-      if (trainees.size >= (trainer.seatLimit ?? 0)) {
-        throw new HttpsError('resource-exhausted', 'Your trainer has no free client seats.');
+    if (invite.role === 'trainee' || invite.role === 'trainer') {
+      if (!invite.orgId) {
+        throw new HttpsError('failed-precondition', 'This invite is from before teams. Ask for a new one.');
       }
-      Object.assign(update, {
-        trainerId: trainerUid,
-        trainerName: trainer.displayName || trainer.email,
-        trainerStatus: 'active',
-        trainerExpiresAt: trainer.expiresAt,
-        trainerPlanModules: trainer.planModules ?? { workout: false, nutrition: false },
-        targetsSetBy: 'self',
-      });
-      for (const f of TRAINER_FIELDS) update[f] = FieldValue.delete();
-    } else if (invite.role === 'trainer') {
-      update.planModules = invite.planModules ?? invite.modules;
-      update.seatLimit = invite.seatLimit ?? 0;
-      for (const f of TRAINEE_FIELDS) update[f] = FieldValue.delete();
+      const orgId = invite.orgId;
+      const [org, inviter] = await Promise.all([
+        tx.get(orgRef(orgId)).then(s => s.data() as Org | undefined),
+        tx.get(userRef(invite.invitedBy)).then(s => s.data() as Profile | undefined),
+      ]);
+      if (!orgOpen(org)) throw new HttpsError('failed-precondition', 'This team\'s subscription is not active.');
+      const m = await readMembers(tx, orgId);
+      if (invite.role === 'trainee') {
+        if (m.clients.size >= org.seatLimit) throw new HttpsError('resource-exhausted', 'This team has no free client seats.');
+        const lead = inviter?.role === 'trainer' && inviter.orgId === orgId
+          ? { leadCoachId: invite.invitedBy, leadCoachName: displayName(inviter) } : {};
+        Object.assign(update, deleted(TRAINER_FIELDS), deleted(TRAINEE_FIELDS), {
+          orgId, ...lead, targetsSetBy: 'self',
+        });
+      } else {
+        if (m.coaches.size >= org.coachLimit) throw new HttpsError('resource-exhausted', 'This team has no free coach seats.');
+        Object.assign(update, deleted(TRAINEE_FIELDS), deleted(TRAINER_FIELDS), {
+          orgId, orgRole: invite.orgRole ?? 'coach', modules: org.planModules, expiresAt: null,
+        });
+      }
     } else {
       // An invite never shortens access a personal user already has.
       const current = me?.role === 'personal' && me.status === 'active' ? me.expiresAt : null;
@@ -344,13 +362,17 @@ export const listMyInvites = onCall(async req => {
   const inviterIds = [...new Set(open.map(o => o.invite.invitedBy))];
   const inviters = new Map(await Promise.all(inviterIds.map(async uid =>
     [uid, (await userRef(uid).get()).data() as Profile | undefined] as const)));
+  const orgIds = [...new Set(open.map(o => o.invite.orgId).filter((x): x is string => !!x))];
+  const orgs = new Map(await Promise.all(orgIds.map(async id =>
+    [id, (await orgRef(id).get()).data() as Org | undefined] as const)));
   return {
     invites: open.map(({ id, invite }) => {
       const inviter = inviters.get(invite.invitedBy);
       return {
         inviteId: id,
         role: invite.role,
-        inviterName: inviter?.displayName || inviter?.email || 'Raise That Bar',
+        orgName: invite.orgId ? orgs.get(invite.orgId)?.name ?? null : null,
+        inviterName: inviter?.role === 'admin' ? 'Raise That Bar' : inviter ? displayName(inviter) : 'Raise That Bar',
         modules: invite.modules,
         accessExpiresAt: invite.accessExpiresAt.toMillis(),
         linkExpiresAt: invite.linkExpiresAt.toMillis(),

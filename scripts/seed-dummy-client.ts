@@ -1,5 +1,6 @@
-// Adds a dummy client under a trainer, with six weeks of sample data, so the
-// Clients tab can be tried without inviting a real person. Run locally, never
+// Adds a dummy client to a coach's organization (ADR 0005), with the coach as
+// lead coach and six weeks of sample data, so the Clients tab can be tried
+// without inviting a real person. It takes one of the org's client seats. Run locally, never
 // in CI. The dummy cannot sign in: it has a profile and data, no Auth account.
 //
 //   npm run seed:dummy-client -- --trainer <email | uid | name> --key ./service-account.json
@@ -126,21 +127,27 @@ if (remove) {
 // ─── Checks ──────────────────────────────────────────────────────────────────
 
 if (trainer.status !== 'active') usage(`${trainerLabel} is not active (status: ${trainer.status})`);
-const trainerExpiresAt = trainer.expiresAt as Timestamp | null;
-if (trainerExpiresAt && trainerExpiresAt.toMillis() <= Date.now()) usage(`${trainerLabel}'s subscription has ended`);
+const orgId = trainer.orgId as string | undefined;
+if (!orgId) usage(`${trainerLabel} is not in an organization yet (run adminMigrateOrgs from /admin/ first)`);
+const org = (await db.collection('orgs').doc(orgId).get()).data();
+if (!org) usage(`${trainerLabel}'s organization ${orgId} does not exist`);
+const orgLabel = `"${org.name}"`;
+if (org.status !== 'active') usage(`${orgLabel} is not active (status: ${org.status})`);
+const orgExpiresAt = org.expiresAt as Timestamp;
+if (orgExpiresAt.toMillis() <= Date.now()) usage(`${orgLabel}'s subscription has ended`);
 
-const trainees = await db.collection('users').where('trainerId', '==', trainerUid).where('role', '==', 'trainee').get();
-const others = trainees.docs.filter(d => d.id !== uid).length;
-const seatLimit = Number(trainer.seatLimit ?? 0);
+const clients = await db.collection('users').where('orgId', '==', orgId).where('role', '==', 'trainee').get();
+const others = clients.docs.filter(d => d.id !== uid).length;
+const seatLimit = Number(org.seatLimit ?? 0);
 if (others >= seatLimit) {
-  usage(`${trainerLabel} has no free seat (${others} of ${seatLimit} used). Raise the seat limit in /admin/ first.`);
+  usage(`${orgLabel} has no free client seat (${others} of ${seatLimit} used). Raise its seat limit in /admin/ first.`);
 }
 
-const planModules = (trainer.planModules ?? { workout: false, nutrition: false }) as { workout: boolean; nutrition: boolean };
-if (!planModules.workout && !planModules.nutrition) usage(`${trainerLabel}'s plan has no modules on`);
+const planModules = (org.planModules ?? { workout: false, nutrition: false }) as { workout: boolean; nutrition: boolean };
+if (!planModules.workout && !planModules.nutrition) usage(`${orgLabel}'s plan has no modules on`);
 
 if (!emulator && !yes) {
-  console.log(`Would create dummy client "${clientName}" (users/${uid}) under ${trainerLabel} on ${where},`);
+  console.log(`Would create dummy client "${clientName}" (users/${uid}) in ${orgLabel}, led by ${trainerLabel}, on ${where},`);
   console.log(`using seat ${others + 1} of ${seatLimit}, with six weeks of sample data. Re-run with --yes.`);
   process.exit(0);
 }
@@ -148,16 +155,14 @@ if (!emulator && !yes) {
 // ─── Write ───────────────────────────────────────────────────────────────────
 
 const modules = { ...planModules };
-const docs = sampleClientDocs({
-  uid, name: clientName, modules, sex: 'female', bodyweight: 72, strength: 1,
-  trainer: { uid: trainerUid, name: String(trainer.displayName || trainer.email) },
-});
+const lead = { uid: trainerUid, name: String(trainer.displayName || trainer.email) };
+const docs = sampleClientDocs({ uid, name: clientName, modules, sex: 'female', bodyweight: 72, strength: 1, trainer: lead });
 const existed = (await userRef.get()).exists;
 await writeClient(db, userRef, traineeProfile(
-  { email: `dummy+${uid}@example.com`, name: clientName, modules, expiresAt: trainerExpiresAt ?? null },
-  trainerUid, trainer,
+  { email: `dummy+${uid}@example.com`, name: clientName, modules, expiresAt: orgExpiresAt },
+  orgId, lead,
 ), docs);
 
-console.log(`${existed ? 'Refreshed' : 'Created'} dummy client "${clientName}" (users/${uid}) under ${trainerLabel} on ${where}.`);
+console.log(`${existed ? 'Refreshed' : 'Created'} dummy client "${clientName}" (users/${uid}) in ${orgLabel}, led by ${trainerLabel}, on ${where}.`);
 console.log(`Seat ${others + 1} of ${seatLimit}. Data: ${countDocs(docs)}.`);
 console.log(`Remove it with: npm run seed:dummy-client -- --trainer ${trainerUid} --remove --yes`);

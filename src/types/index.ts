@@ -80,8 +80,11 @@ export interface AssignedWorkout {
   exercises: Exercise[];
   sourceWorkoutId: string | null;
   note: string;
-  assignedBy: string;          // trainer uid
+  assignedBy: string;          // coach who planned it
   assignedByName: string;
+  /** Coach who saved it last (any coach of the org may edit it; ADR 0005). */
+  updatedBy?: string;
+  updatedByName?: string;
   updatedAt: number;
 }
 
@@ -234,6 +237,8 @@ export interface CalorieGoalLog {
   /** Account mode: who set it (sync fills in the user's own uid / 'self'). */
   setBy?: string;
   setByRole?: 'self' | 'trainer';
+  /** The coach who set it (trainerSetTargets, ADR 0005). Pulled, never pushed. */
+  setByName?: string;
   updatedAt?: number;
 }
 

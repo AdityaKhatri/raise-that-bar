@@ -6,15 +6,18 @@ import type { Modules } from '../access/types';
 import type { CalorieGoalLog } from '../types';
 import { clientName, removeClient, setClientTarget, updateClient, useClientTargets } from './data';
 import type { Client } from './data';
+import { trainerSetLeadCoach } from '../access/orgCalls';
 import type { Notice } from './ClientsView';
 
-/** Change a client's modules and access end date, or remove them (spec §3, Phase 7a). */
-export function ClientManage({ client, planModules, trainerExpiresAt, canWrite, nutrition, onNotice, onRemoved }: {
+/** A client's lead coach, modules and access end date, or remove them (spec §3, Phase 7a; ADR 0005). */
+export function ClientManage({ client, planModules, orgExpiresAt, coaches, me, canWrite, nutrition, onNotice, onRemoved }: {
   client: Client;
   planModules: Modules;
   /** Whether nutrition is on for them (the calorie target card). */
   nutrition: boolean;
-  trainerExpiresAt: number | null;
+  orgExpiresAt: number | null;
+  coaches: Client[];
+  me: string;
   canWrite: boolean;
   onNotice: (n: Notice) => void;
   onRemoved: () => void;
@@ -29,7 +32,7 @@ export function ClientManage({ client, planModules, trainerExpiresAt, canWrite, 
   const [error, setError] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
 
-  const maxUntil = trainerExpiresAt ? dateInputFromExpiry(trainerExpiresAt) : undefined;
+  const maxUntil = orgExpiresAt ? dateInputFromExpiry(orgExpiresAt) : undefined;
   const expiresAt = expiryFromDateInput(until);
   const modulesChanged = modules.workout !== !!client.modules?.workout || modules.nutrition !== !!client.modules?.nutrition;
   const untilChanged = expiresAt !== null && expiresAt !== client.expiresAt;
@@ -57,7 +60,7 @@ export function ClientManage({ client, planModules, trainerExpiresAt, canWrite, 
     setError(null);
     try {
       await removeClient(client.uid);
-      onNotice({ text: `${clientName(client)} is no longer your client.` });
+      onNotice({ text: `${clientName(client)} is no longer a client of your team.` });
       onRemoved();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not remove.');
@@ -67,9 +70,11 @@ export function ClientManage({ client, planModules, trainerExpiresAt, canWrite, 
 
   return (
     <div className="cl-manage">
+      {coaches.length > 0 && <LeadCoachCard client={client} coaches={coaches} me={me} canWrite={canWrite} onNotice={onNotice} />}
+
       <section className="cl-card">
         <div className="cl-card__title">Access</div>
-        {!canWrite && <div className="cl-hint">Your subscription has ended, so you can't change clients.</div>}
+        {!canWrite && <div className="cl-hint">Your team's subscription has ended, so you can't change clients.</div>}
 
         <div className="cl-field">
           <span className="cl-label">Modules</span>
@@ -83,7 +88,7 @@ export function ClientManage({ client, planModules, trainerExpiresAt, canWrite, 
                   onChange={e => setModules(prev => ({ ...prev, [m]: e.target.checked }))}
                 />
                 {m === 'workout' ? 'Workouts' : 'Nutrition'}
-                {!planModules[m] && <span className="cl-item__meta"> (not in your plan)</span>}
+                {!planModules[m] && <span className="cl-item__meta"> (not in your team's plan)</span>}
               </label>
             ))}
           </div>
@@ -111,7 +116,7 @@ export function ClientManage({ client, planModules, trainerExpiresAt, canWrite, 
             >+1 month</button>
           </div>
           <span className="cl-item__meta">
-            {trainerExpiresAt ? `At most your own last day, ${formatDay(trainerExpiresAt - 1)}. ` : ''}
+            {orgExpiresAt ? `At most your team's last day, ${formatDay(orgExpiresAt - 1)}. ` : ''}
             A date in the past ends their access now; you can still see their data.
           </span>
         </div>
@@ -132,8 +137,9 @@ export function ClientManage({ client, planModules, trainerExpiresAt, canWrite, 
       <section className="cl-card cl-card--danger">
         <div className="cl-card__title">Remove client</div>
         <p className="cl-item__meta">
-          {clientName(client)} stops being your client and frees a seat. You lose access to their data at once; they
-          keep it, and their account waits for the admin to give them access of their own.
+          {clientName(client)} stops being a client of your team and frees a seat. Every coach on the team loses
+          access to their data at once; they keep it, and their account waits for the admin to give them access of
+          their own.
         </p>
         {confirmRemove ? (
           <div className="cl-row-inline">
@@ -248,6 +254,58 @@ function TargetForm({ client, targets, canWrite, onNotice }: {
       <button className="btn btn-primary btn-sm" disabled={!canWrite || busy || !valid} onClick={save}>
         {busy ? 'Saving…' : 'Set target'}
       </button>
+    </section>
+  );
+}
+
+/** Who looks after the client: shown to them, and the "My clients" filter. Any coach may change it. */
+function LeadCoachCard({ client, coaches, me, canWrite, onNotice }: {
+  client: Client;
+  coaches: Client[];
+  me: string;
+  canWrite: boolean;
+  onNotice: (n: Notice) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const current = client.leadCoachId ?? '';
+
+  async function pick(uid: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await trainerSetLeadCoach({ uid: client.uid, coachUid: uid || null });
+      const coach = coaches.find(c => c.uid === uid);
+      onNotice({ text: uid ? `${coach ? (coach.uid === me ? 'You are' : `${clientName(coach)} is`) : 'A coach is'} now ${clientName(client)}'s lead coach.` : 'No lead coach.' });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="cl-card">
+      <div className="cl-card__title">Lead coach</div>
+      <div className="cl-row-inline">
+        <select
+          className="input cl-select"
+          aria-label="Lead coach"
+          value={current}
+          disabled={!canWrite || busy}
+          onChange={e => void pick(e.target.value)}
+        >
+          <option value="">No lead coach</option>
+          {coaches.map(c => (
+            <option key={c.uid} value={c.uid}>{clientName(c)}{c.uid === me ? ' (you)' : ''}</option>
+          ))}
+        </select>
+        {current !== me && canWrite && (
+          <button className="btn outline btn-sm" disabled={busy} onClick={() => void pick(me)}>Make me lead coach</button>
+        )}
+      </div>
+      <span className="cl-item__meta">Shown to the client. Every coach on the team can still see and coach them.</span>
+      {error && <div className="cl-hint cl-hint--error">{error}</div>}
     </section>
   );
 }

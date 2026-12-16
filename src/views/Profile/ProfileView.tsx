@@ -13,9 +13,10 @@ import { getDb } from '../../db/connection';
 import type { ProfileRecord, Bodyweight, CalorieGoalLog } from '../../types';
 import type { BackupData } from '../../lib/sync';
 import { useAccount, useModules } from '../../access/accountContext';
-import type { AccessProfile } from '../../access/types';
+import type { AccessProfile, OrgDoc } from '../../access/types';
 import { accessNotice, formatDay } from '../../access/accessNotice';
 import { ContactLine } from '../../access/ContactLine';
+import { OrgLogo } from '../../components/OrgLogo/OrgLogo';
 import { useDataChanged } from '../../hooks/useDataChanged';
 import { ensureAllHistory } from '../../sync/history';
 import './Profile.css';
@@ -234,7 +235,7 @@ export function ProfileView() {
             <div className="profile-section-label">Calorie goal</div>
 
             {targetsByTrainer ? (
-              <TrainerGoal goal={activeGoal} trainerName={accountProfile?.trainerName} />
+              <TrainerGoal goal={activeGoal} />
             ) : !canShowCalorieSection ? (
               <div className="profile-card">
                 <div className="profile-field last">
@@ -466,7 +467,7 @@ function SettingsSection() {
 
       {/* ── Sync & Backup ── */}
       {accountInfo ? (
-        <AccountSettings email={accountInfo.profile?.email ?? null} unsynced={accountInfo.unsynced} profile={accountInfo.profile} />
+        <AccountSettings email={accountInfo.profile?.email ?? null} unsynced={accountInfo.unsynced} profile={accountInfo.profile} org={accountInfo.org} />
       ) : driveConfigured ? (
         <>
           <div className="profile-settings-group-label">Sync &amp; Backup</div>
@@ -606,7 +607,12 @@ function ProfileField({ label, children, last }: { label: string; children: Reac
 }
 
 /** Account mode: data syncs through the account, so Drive sync is not offered. */
-function AccountSettings({ email, unsynced, profile }: { email: string | null; unsynced: number; profile: AccessProfile | null }) {
+function AccountSettings({ email, unsynced, profile, org }: {
+  email: string | null;
+  unsynced: number;
+  profile: AccessProfile | null;
+  org: OrgDoc | null;
+}) {
   const [busy, setBusy] = useState(false);
   async function handleSignOut() {
     setBusy(true);
@@ -631,8 +637,8 @@ function AccountSettings({ email, unsynced, profile }: { email: string | null; u
             </span>
           </div>
         </div>
-        {profile && <AccessField profile={profile} />}
-        {profile?.role === 'trainee' && <TrainerField trainerName={profile.trainerName} />}
+        {profile && <AccessField profile={profile} org={org} />}
+        {profile?.role === 'trainee' && <CoachedByField org={org} leadCoachName={profile.leadCoachName} />}
         <div className="profile-field last" style={{ justifyContent: 'flex-end' }}>
           <button className="btn ghost btn-sm" onClick={handleSignOut} disabled={busy} style={{ color: 'var(--fg-mute)' }}>
             Sign out
@@ -644,15 +650,16 @@ function AccountSettings({ email, unsynced, profile }: { email: string | null; u
 }
 
 /** Free trial days left, access end date, grace or ended, and who to contact. */
-function AccessField({ profile }: { profile: AccessProfile }) {
+function AccessField({ profile, org }: { profile: AccessProfile; org: OrgDoc | null }) {
   // When the screen opened: days left need no live clock here (the banner has one).
   const [now] = useState(() => Date.now());
   if (profile.role === 'admin') return null;
-  const notice = accessNotice(profile, now);
-  // A trainee's access ends at the earlier of their own end and their trainer's.
-  const end = profile.role === 'trainee' && profile.expiresAt !== null && profile.trainerExpiresAt != null
-    ? Math.min(profile.expiresAt, profile.trainerExpiresAt)
-    : profile.expiresAt;
+  const notice = accessNotice(profile, org, now);
+  // A coach's access is their team's; a client's ends at the earlier of their own end and the team's.
+  const end = profile.role === 'trainer' ? org?.expiresAt ?? null
+    : profile.role === 'trainee' && profile.expiresAt !== null && org
+      ? Math.min(profile.expiresAt, org.expiresAt)
+      : profile.expiresAt;
   const until = end !== null ? formatDay(end - 1) : null;
   const value = notice ? notice.short : until ? `Until ${until}` : '—';
   return (
@@ -662,18 +669,18 @@ function AccessField({ profile }: { profile: AccessProfile }) {
         <span style={{ fontSize: 14, color: notice?.tone === 'warn' ? 'var(--accent)' : 'var(--fg)', textAlign: 'right' }}>{value}</span>
       </div>
       {notice?.contact && (
-        <span className="profile-field-hint profile-contact"><ContactLine purpose={notice.contact} /></span>
+        <span className="profile-field-hint profile-contact"><ContactLine purpose={notice.contact} org={org} /></span>
       )}
     </div>
   );
 }
 
-/** A trainee's trainer, and leaving them (leaveTrainer). */
-function TrainerField({ trainerName }: { trainerName: string | undefined }) {
+/** A client's team (ADR 0005): its logo and name, the lead coach, and leaving it (leaveTrainer). */
+function CoachedByField({ org, leadCoachName }: { org: OrgDoc | null; leadCoachName: string | undefined }) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const name = trainerName || 'your trainer';
+  const name = org?.name || 'your team';
 
   async function leave() {
     setBusy(true);
@@ -692,14 +699,18 @@ function TrainerField({ trainerName }: { trainerName: string | undefined }) {
   return (
     <div className="profile-field" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-        <span className="profile-field-label">Trainer</span>
-        <span style={{ fontSize: 14, color: 'var(--fg)' }}>{trainerName || '—'}</span>
+        <span className="profile-field-label">Coached by</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: 'var(--fg)' }}>
+          {org && <OrgLogo org={org} size={28} />}
+          {org?.name || '—'}
+        </span>
       </div>
+      {leadCoachName && <span className="profile-field-hint">Your lead coach is {leadCoachName}.</span>}
       {confirm ? (
         <>
           <span className="profile-field-hint">
-            {name} stops seeing your data and planning your workouts. You keep everything you logged. Your account
-            then waits for approval, or for an invite from another trainer.
+            The coaches of {name} stop seeing your data and planning your workouts. You keep everything you logged.
+            Your account then waits for approval, or for an invite from another team.
           </span>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <button className="btn ghost btn-sm" onClick={() => setConfirm(false)} disabled={busy}>Cancel</button>
@@ -708,7 +719,7 @@ function TrainerField({ trainerName }: { trainerName: string | undefined }) {
         </>
       ) : (
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <button className="btn ghost btn-sm" onClick={() => setConfirm(true)} style={{ color: 'var(--fg-mute)' }}>Leave trainer…</button>
+          <button className="btn ghost btn-sm" onClick={() => setConfirm(true)} style={{ color: 'var(--fg-mute)' }}>Leave {name}…</button>
         </div>
       )}
       {error && <span className="profile-field-hint" style={{ color: 'var(--color-danger)' }}>{error}</span>}
@@ -717,7 +728,7 @@ function TrainerField({ trainerName }: { trainerName: string | undefined }) {
 }
 
 /** The calorie target the trainer set: read-only here. */
-function TrainerGoal({ goal, trainerName }: { goal: CalorieGoalLog | null; trainerName: string | undefined }) {
+function TrainerGoal({ goal }: { goal: CalorieGoalLog | null }) {
   return (
     <div className="profile-card">
       <div className="profile-field">
@@ -732,7 +743,7 @@ function TrainerGoal({ goal, trainerName }: { goal: CalorieGoalLog | null; train
         </div>
       )}
       <div className="profile-field last">
-        <span className="profile-field-hint">Set by {trainerName || 'your trainer'}. Ask them to change it.</span>
+        <span className="profile-field-hint">Set by {goal?.setByName || 'your coach'}. Ask them to change it.</span>
       </div>
     </div>
   );
