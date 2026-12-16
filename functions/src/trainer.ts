@@ -124,6 +124,15 @@ function parseGrams(v: unknown, field: string): number | undefined {
 
 const GRAM_FIELDS = ['proteinG', 'carbsG', 'fatG', 'fiberG'] as const;
 
+/** Optional daily water goal (docs/spec/nutrition.md §6): whole ml from 500 to 8000, or absent. */
+function parseWaterMl(v: unknown): number | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 500 || v > 8000) {
+    throw new HttpsError('invalid-argument', '`waterMl` must be a whole number of ml from 500 to 8000.');
+  }
+  return v;
+}
+
 function parseNote(v: unknown): string {
   if (v === undefined || v === null) return '';
   if (typeof v !== 'string' || v.length > 300) throw new HttpsError('invalid-argument', '`note` must be text of at most 300 characters.');
@@ -132,7 +141,7 @@ function parseNote(v: unknown): string {
 
 /**
  * Trainer: set a client's daily calorie target (and optional gram targets
- * proteinG, carbsG, fatG, fiberG) from `date` on (spec §2, "Who
+ * proteinG, carbsG, fatG, fiberG, and a water goal waterMl) from `date` on (spec §2, "Who
  * sets targets"). Adds a versioned target doc with setByRole 'trainer' and sets
  * targetsSetBy 'trainer' on the client, in one transaction; from then on only
  * the trainer changes the client's targets. The doc has the shape the app
@@ -152,6 +161,7 @@ export const trainerSetTargets = onCall(async req => {
     const g = parseGrams(data[f], f);
     if (g !== undefined) grams[f] = g;
   }
+  const waterMl = parseWaterMl(data.waterMl);
   const now = Date.now();
   const id = `cg_${now}`;
 
@@ -174,6 +184,7 @@ export const trainerSetTargets = onCall(async req => {
       calculatedMaintenance: typeof maintenance === 'number' ? maintenance : targetCalories,
       weightAtTime: typeof weight === 'number' ? weight : 0,
       ...grams,
+      ...(waterMl !== undefined ? { waterMl } : {}),
       note, setBy: caller.uid, setByName: displayName(me), setByRole: 'trainer', updatedAt: now,
       // Clients sync changes by syncedAt (firestore.rules); the commit time, like a client's serverTimestamp().
       syncedAt: FieldValue.serverTimestamp(),

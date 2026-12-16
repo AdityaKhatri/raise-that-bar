@@ -22,7 +22,7 @@ export const FIREBASE_CONFIGURED = !!(
  * location as an open item), so they count as well, as do meta.onboarding_done
  * and meta.activeSession below.
  */
-const USER_DATA_STORES = ['sessions', 'workouts', 'plan', 'bodyweight', 'nutritionLog', 'calorieGoalLog', 'profile'] as const;
+const USER_DATA_STORES = ['sessions', 'workouts', 'plan', 'bodyweight', 'nutritionLog', 'calorieGoalLog', 'profile', 'bottles', 'waterLog'] as const;
 
 function countStore(db: IDBDatabase, store: string): Promise<number> {
   if (!db.objectStoreNames.contains(store)) return Promise.resolve(0);

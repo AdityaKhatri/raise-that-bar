@@ -26,7 +26,7 @@ export interface SampleOptions {
 
 export const SUBCOLLECTIONS = [
   'sessions', 'workouts', 'plan', 'exercises', 'bodyweight', 'bodyProfile', 'foodLogs', 'targets', 'assignedWorkouts', 'sessionComments',
-  'nutritionComments',
+  'nutritionComments', 'bottles', 'waterLogs',
 ];
 
 /**
@@ -176,7 +176,8 @@ export function sampleClientDocs(o: SampleOptions): ClientDoc[] {
 
   put('bodyProfile', 'profile', {
     id: 'profile', name: o.name, dateOfBirth: '1996-04-12', heightCm: o.sex === 'female' ? 165 : 176, sex: o.sex,
-    activityLevel: 1.55, unit: 'kg', goalWeight: Math.round(o.bodyweight - 4), updatedAt: now - 43 * DAY,
+    activityLevel: 1.55, unit: 'kg', goalWeight: Math.round(o.bodyweight - 4),
+    ...(o.modules.nutrition ? { waterGoalMl: 2500 } : {}), updatedAt: now - 43 * DAY,
   });
 
   // Bodyweight every other day, drifting down.
@@ -309,6 +310,30 @@ export function sampleClientDocs(o: SampleOptions): ClientDoc[] {
           ...(ai ? { aiDescription: typed } : {}),
           estimateState: ai ? 'ai-triggered' : 'user-updated', createdAt: at.toISOString(), updatedAt: at.getTime(),
         });
+      });
+    }
+    // Hydration (docs/spec/nutrition.md §6): a bottle of their own next to the
+    // defaults, and six days of taps (goal 2.5 L: reached on most past days,
+    // today still going).
+    put('bottles', 'bt_sample_tumbler', {
+      id: 'bt_sample_tumbler', name: 'Gym tumbler', ml: 750, kind: 'tumbler', color: 'coral', order: 3,
+      archived: false, updatedAt: dayAt(-10, 18).getTime(),
+    });
+    const WATER_DAYS: [number, [string, string | null, number][]][] = [
+      [-5, [['08:30', 'bt_default_500', 500], ['11:00', 'bt_sample_tumbler', 750], ['14:00', 'bt_default_1000', 1000], ['19:30', 'bt_default_300', 300]]],
+      [-4, [['09:00', 'bt_default_500', 500], ['13:15', 'bt_default_500', 500], ['17:45', 'bt_sample_tumbler', 750]]],
+      [-3, [['08:15', 'bt_default_1000', 1000], ['12:30', 'bt_sample_tumbler', 750], ['16:00', 'bt_default_500', 500], ['21:00', 'bt_default_300', 300]]],
+      [-2, [['08:45', 'bt_default_500', 500], ['11:30', 'bt_sample_tumbler', 750], ['15:00', 'bt_default_1000', 1000], ['20:00', null, 250]]],
+      [-1, [['07:50', 'bt_sample_tumbler', 750], ['12:00', 'bt_default_1000', 1000], ['18:10', 'bt_sample_tumbler', 750]]],
+      [0, [['08:10', 'bt_default_500', 500], ['10:40', 'bt_sample_tumbler', 375]]],
+    ];
+    for (const [offset, taps] of WATER_DAYS) {
+      const date = iso(dayAt(offset));
+      taps.forEach(([time, bottleId, ml], k) => {
+        const [h, min] = time.split(':').map(Number);
+        const at = dayAt(offset, h, min);
+        const id = `wl_sample_${date}_${k}`;
+        put('waterLogs', id, { id, date, ml, bottleId, time, createdAt: at.toISOString(), updatedAt: at.getTime() });
       });
     }
     if (o.trainer) {

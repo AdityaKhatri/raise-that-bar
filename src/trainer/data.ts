@@ -394,7 +394,7 @@ export const removeClient = (uid: string) => call('trainerRemoveTrainee', { uid 
 
 /** A new calorie target from `date`; from then on only the trainer sets the client's targets. */
 export const setClientTarget = (data: {
-  uid: string; date: string; targetCalories: number; note?: string;
+  uid: string; date: string; targetCalories: number; note?: string; waterMl?: number;
 } & Partial<Record<TargetField, number>>) =>
   call('trainerSetTargets', data);
 

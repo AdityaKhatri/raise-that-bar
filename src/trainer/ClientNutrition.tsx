@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { today } from '../lib/date';
 import { NUTRIENTS, NUTRIENT_LABEL, NUTRIENT_SHORT } from '../lib/nutrients';
-import type { NutritionComment, NutritionLog } from '../types';
-import { newDayComment, removeDayComment, saveDayComment, useClientDocsBetween, useClientTargets } from './data';
+import type { NutritionComment, NutritionLog, ProfileRecord, WaterLog } from '../types';
+import { formatMl, totalsByDate, waterGoalFor } from '../lib/hydration';
+import { newDayComment, removeDayComment, saveDayComment, useClientDoc, useClientDocsBetween, useClientTargets } from './data';
 import { CommentThread } from './CommentThread';
 import type { Notice } from './ClientsView';
-import { addDays, adherenceOf, nutritionDays, weekDates, weekLabel, weekStart } from './model';
+import { addDays, adherenceOf, nutritionDays, targetOn, weekDates, weekLabel, weekStart } from './model';
 import type { DayStatus, NutritionDay } from './model';
 import { NutritionBars, WeekNav } from './WeekCharts';
 
@@ -47,12 +48,23 @@ export function ClientNutrition({ clientUid, trainer, canComment, onNotice, init
   const targets = useClientTargets(clientUid, start, end).docs;
   const comments = useClientDocsBetween<NutritionComment>(clientUid, 'nutritionComments', start, end).docs.filter(c => !(c as { deleted?: boolean }).deleted);
   const days = nutritionDays(logs.docs, targets, weekDates(start));
+  // Water (docs/spec/nutrition.md §6): each day's total against the goal that applied.
+  const waterLogs = useClientDocsBetween<WaterLog>(clientUid, 'waterLogs', start, end).docs;
+  const body = useClientDoc<ProfileRecord>(clientUid, 'bodyProfile', 'profile').doc;
+  const waterTotals = totalsByDate(waterLogs);
+  const waterOf = (date: string): DayWater | null => {
+    const ml = waterTotals.get(date) ?? 0;
+    const goal = waterGoalFor(targetOn(targets, date), body)?.ml ?? null;
+    return ml > 0 || goal ? { ml, goal } : null;
+  };
   // Counts and averages cover finished days: today is still going.
   const past = days.filter(d => d.date < todayStr);
   const a = adherenceOf(past);
   const full = past.filter(d => d.status !== 'empty' && d.status !== 'pending');
   const avg = (f: (d: NutritionDay) => number) => (full.length ? Math.round(full.reduce((n, d) => n + f(d), 0) / full.length) : null);
   const meals = days.reduce((n, d) => n + d.mealCount, 0);
+  const pastWater = past.map(d => waterTotals.get(d.date) ?? 0).filter(ml => ml > 0);
+  const avgWater = pastWater.length ? Math.round(pastWater.reduce((n, ml) => n + ml, 0) / pastWater.length) : null;
   // Newest day first; future days only when something is logged on them.
   const shown = [...days].reverse().filter(d => d.date <= todayStr || d.mealCount > 0);
 
@@ -79,6 +91,7 @@ export function ClientNutrition({ clientUid, trainer, canComment, onNotice, init
                 const v = avg(d => d[n]);
                 return <Stat key={n} label={`Avg ${NUTRIENT_LABEL[n].toLowerCase()}`} value={v != null ? `${v} g` : '–'} />;
               })}
+              <Stat label="Avg water" value={avgWater != null ? formatMl(avgWater) : '–'} />
               <Stat label="Meals logged" value={String(meals)} />
             </div>
             <p className="cl-item__meta">Counts and averages cover finished days logged in full: today, and days with a meal waiting for an AI estimate, are left out.</p>
@@ -91,6 +104,7 @@ export function ClientNutrition({ clientUid, trainer, canComment, onNotice, init
               <Day
                 key={d.date}
                 day={d}
+                water={waterOf(d.date)}
                 isToday={d.date === todayStr}
                 comments={comments.filter(c => c.date === d.date)}
                 clientUid={clientUid}
@@ -134,7 +148,18 @@ function DayComments({ date, comments, clientUid, trainer, canComment, onNotice 
   );
 }
 
-function Day({ day, isToday, comments, ...commentProps }: CommentProps & { day: NutritionDay; isToday: boolean; comments: NutritionComment[] }) {
+interface DayWater { ml: number; goal: number | null }
+
+function waterText(w: DayWater): string {
+  return `${formatMl(w.ml)}${w.goal ? ` / ${formatMl(w.goal)}` : ''} water`;
+}
+
+function Day({ day, water, isToday, comments, ...commentProps }: CommentProps & {
+  day: NutritionDay;
+  water: DayWater | null;
+  isToday: boolean;
+  comments: NutritionComment[];
+}) {
   const title = new Date(`${day.date}T00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' });
   // Under target is not a verdict yet while the day is still going.
   const badge = isToday && day.status === 'partial' ? { text: 'So far today', tone: 'note' } : STATUS_BADGE[day.status];
@@ -144,7 +169,7 @@ function Day({ day, isToday, comments, ...commentProps }: CommentProps & { day: 
       <div className="cl-nday cl-nday--empty" id={`cl-nday-${day.date}`}>
         <div className="cl-nday__emptyrow">
           <span className="cl-nday__title">{title}</span>
-          <span className="cl-row__meta">Nothing logged</span>
+          <span className="cl-row__meta">{water?.ml ? `No meals · ${waterText(water)}` : 'Nothing logged'}</span>
         </div>
         <DayComments date={day.date} comments={comments} {...commentProps} />
       </div>
@@ -159,6 +184,7 @@ function Day({ day, isToday, comments, ...commentProps }: CommentProps & { day: 
         <span className="cl-nday__totals">
           <strong>{day.kcal.toLocaleString()}</strong>{day.target ? ` / ${day.target.toLocaleString()}` : ''} kcal
           {NUTRIENTS.filter(n => day[n] > 0).map(n => <span key={n}> · {day[n]} g {NUTRIENT_LABEL[n].toLowerCase()}</span>)}
+          {water && <span> · {waterText(water)}</span>}
           {day.pending > 0 && <span className="cl-ov__warn"> · {day.pending} waiting</span>}
         </span>
       </header>

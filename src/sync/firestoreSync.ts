@@ -563,7 +563,7 @@ export class FirestoreSync {
       await idbPutQuiet(db, spec.store, fromDoc(spec, id, remote));
       return true;
     }
-    switch (decide(local, remote)) {
+    switch (decide(local, remote, this.dirty.get(`${spec.store}/${id}`)?.item.deletedAt)) {
       case 'pull':
         await idbPutQuiet(db, spec.store, fromDoc(spec, id, remote));
         return true;

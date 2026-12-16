@@ -7,7 +7,7 @@ import type { Modules } from '../access/types';
 
 export type SyncedStore =
   | 'sessions' | 'workouts' | 'plan' | 'exercises'
-  | 'bodyweight' | 'profile' | 'nutritionLog' | 'calorieGoalLog' | 'assignedWorkouts' | 'sessionComments' | 'nutritionComments' | 'stats';
+  | 'bodyweight' | 'profile' | 'nutritionLog' | 'calorieGoalLog' | 'bottles' | 'waterLog' | 'assignedWorkouts' | 'sessionComments' | 'nutritionComments' | 'stats';
 
 type Rec = Record<string, unknown>;
 
@@ -81,7 +81,7 @@ export const STORE_SPECS: readonly StoreSpec[] = [
   },
   {
     store: 'profile', collection: 'bodyProfile', keyPath: 'id', module: null,
-    fields: ['id', 'name', 'dateOfBirth', 'heightCm', 'sex', 'activityLevel', 'unit', 'goalWeight', 'updatedAt'],
+    fields: ['id', 'name', 'dateOfBirth', 'heightCm', 'sex', 'activityLevel', 'unit', 'goalWeight', 'waterGoalMl', 'updatedAt'],
   },
   {
     store: 'nutritionLog', collection: 'foodLogs', keyPath: 'id', module: 'nutrition',
@@ -102,13 +102,24 @@ export const STORE_SPECS: readonly StoreSpec[] = [
     // the creation time ('cg_<ms>'). Trainer-set targets keep their own setBy.
     store: 'calorieGoalLog', collection: 'targets', keyPath: 'id', module: 'nutrition',
     fields: ['id', 'date', 'targetCalories', 'calculatedMaintenance', 'weightAtTime', 'note',
-      'proteinG', 'carbsG', 'fatG', 'fiberG', 'setBy', 'setByRole', 'updatedAt'],
+      'proteinG', 'carbsG', 'fatG', 'fiberG', 'waterMl', 'setBy', 'setByRole', 'updatedAt'],
     normalize: (r, uid) => ({
       ...r,
       setBy: r.setBy ?? uid,
       setByRole: r.setByRole ?? 'self',
       updatedAt: r.updatedAt ?? Number(TS_IN_ID.exec(String(r.id))?.[1] ?? 0),
     }),
+  },
+  {
+    // The user's bottles (docs/spec/nutrition.md §6). Defaults are stored only once changed.
+    store: 'bottles', collection: 'bottles', keyPath: 'id', module: 'nutrition',
+    fields: ['id', 'name', 'ml', 'kind', 'color', 'order', 'archived', 'updatedAt'],
+  },
+  {
+    // One doc per tap of a bottle (or typed amount); undo is a tombstone.
+    store: 'waterLog', collection: 'waterLogs', keyPath: 'id', module: 'nutrition',
+    fields: ['id', 'date', 'ml', 'bottleId', 'time', 'createdAt', 'updatedAt'],
+    window: {},
   },
   {
     // Workouts the trainer planned for this user; the trainer writes them.
@@ -208,9 +219,13 @@ export type Decision = 'pull' | 'push' | 'delete-local' | 'none';
  * Last-write-wins between a local record and the remote doc (either may be missing).
  * Ties keep what is there: equal updatedAt means the same write.
  */
-export function decide(local: Rec | undefined, remote: Rec | undefined): Decision {
+export function decide(local: Rec | undefined, remote: Rec | undefined, pendingDeleteAt?: number): Decision {
   if (!remote) return local ? 'push' : 'none';
   const r = updatedAtOf(remote);
+  // Deleted on this device and not yet confirmed (an undo right after a tap):
+  // an echo of the earlier write must not bring it back; the tombstone on its
+  // way settles the server's copy.
+  if (!local && pendingDeleteAt !== undefined && pendingDeleteAt >= r) return 'none';
   if (isTombstone(remote)) {
     if (!local) return 'none';
     return updatedAtOf(local) > r ? 'push' : 'delete-local';

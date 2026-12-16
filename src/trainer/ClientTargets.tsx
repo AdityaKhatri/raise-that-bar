@@ -6,6 +6,7 @@ import {
 } from '../lib/nutrients';
 import type { Grams, NutrientSet } from '../lib/nutrients';
 import { GramTargetFields, NutrientChecks } from '../components/NutrientFields/NutrientFields';
+import { MAX_GOAL_ML, MIN_GOAL_ML, formatMl, parseMl, suggestWaterMl } from '../lib/hydration';
 import { useOrg } from '../access/accountContext';
 import type { Bodyweight, CalorieGoalLog, ProfileRecord } from '../types';
 import { formatDay, targetOn } from './model';
@@ -63,12 +64,16 @@ function TargetForm({ client, shown, targets, body, weight, canWrite, onNotice }
   const [kcal, setKcal] = useState(current ? String(current.targetCalories) : '');
   // Every nutrient's target carries over, the hidden ones too; only the shown ones are edited.
   const [grams, setGrams] = useState<Grams>(() => gramsOf(current));
+  const [water, setWater] = useState(current?.waterMl ? String(current.waterMl) : '');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const value = Number(kcal);
   const valid = Number.isInteger(value) && value >= 800 && value <= 10000 && /^\d{4}-\d{2}-\d{2}$/.test(from);
   const byTrainer = client.targetsSetBy === 'trainer';
+  // Water goal (docs/spec/nutrition.md §6): empty = the client's own goal applies.
+  const waterMl = parseMl(water, MIN_GOAL_ML, MAX_GOAL_ML);
+  const waterValid = water === '' || waterMl !== null;
 
   const weightKg = weight ? toKg(weight.weight, weight.unit ?? body?.unit ?? 'kg') : null;
   const estimate = maintenanceFor(body, weightKg);
@@ -80,6 +85,7 @@ function TargetForm({ client, shown, targets, body, weight, canWrite, onNotice }
       await setClientTarget({
         uid: client.uid, date: from, targetCalories: value,
         ...targetFields(grams),
+        ...(waterMl !== null ? { waterMl } : {}),
         ...(note.trim() ? { note: note.trim() } : {}),
       });
       onNotice({ text: `${clientName(client)}'s target is ${value.toLocaleString()} kcal from ${dayText(from)}.` });
@@ -114,7 +120,8 @@ function TargetForm({ client, shown, targets, body, weight, canWrite, onNotice }
         <div className="cl-card__title">Targets</div>
         <p className="cl-item__meta">
           {current
-            ? `Now ${current.targetCalories.toLocaleString()} kcal a day${currentGrams ? ` (${currentGrams})` : ''}, since ${dayText(current.date)}` +
+            ? `Now ${current.targetCalories.toLocaleString()} kcal a day${currentGrams ? ` (${currentGrams})` : ''}` +
+              `${current.waterMl ? `, ${formatMl(current.waterMl)} of water` : ''}, since ${dayText(current.date)}` +
               ` (set by ${current.setByRole === 'trainer' ? (current.setByName || 'a coach') : 'them'}).`
             : 'No target set yet.'}
           {upcoming.map(t => ` From ${dayText(t.date)}: ${t.targetCalories.toLocaleString()} kcal.`).join('')}
@@ -168,6 +175,37 @@ function TargetForm({ client, shown, targets, body, weight, canWrite, onNotice }
         )}
 
         <div className="cl-field">
+          <div className="cl-label-row">
+            <label className="cl-label" htmlFor="cl-water">Water a day (ml)</label>
+            <button
+              type="button"
+              className="btn ghost btn-sm"
+              disabled={!canWrite}
+              onClick={() => setWater(String(suggestWaterMl(weightKg)))}
+              title="35 ml per kg of their weight"
+            >Suggest</button>
+          </div>
+          <input
+            id="cl-water"
+            className="input cl-kcal"
+            type="number"
+            inputMode="numeric"
+            min={MIN_GOAL_ML}
+            max={MAX_GOAL_ML}
+            step={250}
+            placeholder={body?.waterGoalMl ? String(body.waterGoalMl) : 'e.g. 2500'}
+            value={water}
+            disabled={!canWrite}
+            onChange={e => setWater(e.target.value)}
+          />
+          <span className="cl-item__meta">
+            {body?.waterGoalMl ? `Their own goal: ${formatMl(body.waterGoalMl)}. ` : 'They have no water goal of their own. '}
+            Suggested: 35 ml per kg{weightKg ? '' : ' (2.5 L without their weight)'}. Leave it empty to keep their own goal.
+          </span>
+          {!waterValid && <div className="cl-hint cl-hint--error">Between {formatMl(MIN_GOAL_ML)} and {formatMl(MAX_GOAL_ML)}, in ml.</div>}
+        </div>
+
+        <div className="cl-field">
           <label className="cl-label" htmlFor="cl-target-note">Note (optional)</label>
           <input
             id="cl-target-note"
@@ -181,7 +219,7 @@ function TargetForm({ client, shown, targets, body, weight, canWrite, onNotice }
         </div>
         {kcal !== '' && !valid && <div className="cl-hint cl-hint--error">Enter a whole number between 800 and 10,000.</div>}
         {error && <div className="cl-hint cl-hint--error">{error}</div>}
-        <button className="btn btn-primary btn-sm" disabled={!canWrite || busy || !valid} onClick={save}>
+        <button className="btn btn-primary btn-sm" disabled={!canWrite || busy || !valid || !waterValid} onClick={save}>
           {busy ? 'Saving…' : 'Set targets'}
         </button>
       </section>

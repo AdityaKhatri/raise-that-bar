@@ -16,6 +16,9 @@ import './Progress.css';
 import { useNutrients } from '../../hooks/useNutrients';
 import { NUTRIENT_COLOR, NUTRIENT_LABEL, shownList } from '../../lib/nutrients';
 import type { Nutrient } from '../../lib/nutrients';
+import { getAllWaterLogs } from '../../db/waterLog';
+import { formatMl, totalsByDate, waterGoalFor } from '../../lib/hydration';
+import { ensureHistory } from '../../sync/history';
 
 interface Props {
   onBack: () => void;
@@ -455,10 +458,11 @@ function BodyTab({ bodyweightEntries }: { bodyweightEntries: BodyweightPoint[] }
 
 const NUTRITION_WINDOW_DAYS = 30;
 
-function NutritionTab({ nutritionDays, goals, unit }: {
+function NutritionTab({ nutritionDays, goals, unit, water }: {
   nutritionDays: Map<string, DaySummary>;
   goals: CalorieGoalLog[];
   unit: 'kg' | 'lb';
+  water?: WaterData;
 }) {
   const today = new Date();
   const shown = shownList(useNutrients());
@@ -511,7 +515,21 @@ function NutritionTab({ nutritionDays, goals, unit }: {
     };
   }).filter(x => x.points.length > 0);
 
+  // Water a day (docs/spec/nutrition.md §6.4): the days with any logged.
+  const waterBars = water ? days.map(d => ({ label: d.label, value: water.totals.get(d.date) ?? 0 })) : [];
+  const waterDays = waterBars.filter(b => b.value > 0);
+  const avgWater = waterDays.length ? Math.round(waterDays.reduce((s, b) => s + b.value, 0) / waterDays.length) : 0;
+  const waterSection = waterDays.length > 0 && (
+    <div className="prog-section">
+      <div className="prog-chart-label">
+        Water — last 30 days · avg {formatMl(avgWater)}/day{water?.goalMl ? ` · goal ${formatMl(water.goalMl)}` : ''}
+      </div>
+      <BarChart bars={waterBars} color="#3b9cf0" goalLine={water?.goalMl ?? undefined} />
+    </div>
+  );
+
   if (nutritionDays.size === 0) {
+    if (waterSection) return <div className="prog-tab-content">{waterSection}</div>;
     return (
       <div className="prog-tab-content">
         <div className="prog-empty"><span>No nutrition logs yet. Log meals from the Today tab.</span></div>
@@ -575,6 +593,7 @@ function NutritionTab({ nutritionDays, goals, unit }: {
           <LineChart points={points} color={NUTRIENT_COLOR[n]} />
         </div>
       ))}
+      {waterSection}
     </div>
   );
 }
@@ -600,6 +619,14 @@ export interface ProgressData {
   /** Sorted by date. */
   calorieGoals: CalorieGoalLog[];
   unit: 'kg' | 'lb';
+  /** The user's own water (Progress); absent for a client's (their coach sees it on the Nutrition tab). */
+  water?: WaterData;
+}
+
+interface WaterData {
+  /** ml per date. */
+  totals: Map<string, number>;
+  goalMl: number | null;
 }
 
 /**
@@ -641,7 +668,7 @@ export function ProgressTabs({ data, modules, loading = false }: {
         ) : tab === 'body' ? (
           <BodyTab bodyweightEntries={data.bodyweight} />
         ) : (
-          <NutritionTab nutritionDays={data.nutritionDays} goals={data.calorieGoals} unit={data.unit} />
+          <NutritionTab nutritionDays={data.nutritionDays} goals={data.calorieGoals} unit={data.unit} water={data.water} />
         )}
       </div>
     </>
@@ -653,15 +680,25 @@ export function ProgressView({ onBack }: Props) {
   const summaries = useTrainingSummaries();
   const nutritionDays = useNutritionDays();
   const bodyweight = useBodyweightSeries();
-  const [rest, setRest] = useState<Pick<ProgressData, 'exercises' | 'calorieGoals' | 'unit'> | null>(null);
+  const [rest, setRest] = useState<Pick<ProgressData, 'exercises' | 'calorieGoals' | 'unit' | 'water'> | null>(null);
 
   const load = useCallback(() => {
-    Promise.all([getAllExercises(), getAllCalorieGoals(), getProfile()]).then(([exercises, calorieGoals, p]) => {
-      setRest({ exercises, calorieGoals, unit: p.unit });
+    Promise.all([getAllExercises(), getAllCalorieGoals(), getProfile(), getAllWaterLogs()]).then(([exercises, calorieGoals, p, waterLogs]) => {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const active = calorieGoals.filter(g => g.date <= todayIso).at(-1) ?? null;
+      setRest({
+        exercises, calorieGoals, unit: p.unit,
+        water: { totals: totalsByDate(waterLogs), goalMl: waterGoalFor(active, p)?.ml ?? null },
+      });
     });
   }, []);
   useEffect(load, [load]);
-  useDataChanged(['exercises', 'calorieGoalLog', 'profile'], load);
+  useDataChanged(['exercises', 'calorieGoalLog', 'profile', 'waterLog'], load);
+  // The water chart covers 30 days; a new device may hold fewer (account sync).
+  useEffect(() => {
+    const from = new Date(Date.now() - NUTRITION_WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10);
+    ensureHistory(['waterLog'], from).catch(() => undefined);
+  }, []);
 
   const data: ProgressData | null = summaries && nutritionDays && bodyweight && rest
     ? { summaries, nutritionDays, bodyweight, ...rest }

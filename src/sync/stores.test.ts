@@ -97,6 +97,14 @@ describe('decide (last write wins)', () => {
   it('a tombstone for a record that is not here is ignored', () => {
     expect(decide(undefined, tombstone(6))).toBe('none');
   });
+
+  it('an unconfirmed local delete is not undone by the echo of an older write', () => {
+    expect(decide(undefined, rec(5), 6)).toBe('none');
+    expect(decide(undefined, rec(5), 5)).toBe('none');
+    // A newer write from another device still comes back.
+    expect(decide(undefined, rec(7), 6)).toBe('pull');
+    expect(decide(undefined, rec(5), undefined)).toBe('pull');
+  });
   it('treats a missing updatedAt as 0', () => {
     expect(decide({ id: 'a' }, rec(1))).toBe('pull');
   });
@@ -142,7 +150,7 @@ describe('change-only sync helpers', () => {
 
   it('dated stores pull a window first; small ones are pulled whole', () => {
     const windowed = STORE_SPECS.filter(s => s.window).map(s => s.store).sort();
-    expect(windowed).toEqual(['assignedWorkouts', 'bodyweight', 'nutritionComments', 'nutritionLog', 'plan', 'sessions']);
+    expect(windowed).toEqual(['assignedWorkouts', 'bodyweight', 'nutritionComments', 'nutritionLog', 'plan', 'sessions', 'waterLog']);
     for (const s of STORE_SPECS.filter(x => x.window)) expect(s.fields).toContain('date');
   });
 

@@ -23,6 +23,8 @@ import { useNutrients } from '../../hooks/useNutrients';
 import { gramsOf, gramsText, targetFields } from '../../lib/nutrients';
 import type { NutrientSet } from '../../lib/nutrients';
 import { GramTargetsCard, NutrientsToTrack } from './NutrientTargets';
+import { WaterGoalForm } from '../../components/Water/WaterCard';
+import { formatMl, waterGoalFor } from '../../lib/hydration';
 import './Profile.css';
 
 const TODAY = today();
@@ -367,6 +369,37 @@ export function ProfileView() {
             )}
             {/* Legacy mode has no admin or coach: the user picks what to track. */}
             {!account && <NutrientsToTrack value={nutrients} />}
+          </section>}
+
+          {/* ── Water goal (docs/spec/nutrition.md §6) ── */}
+          {modules.nutrition && <section className="profile-section">
+            <div className="profile-section-label">Water goal</div>
+            {(() => {
+              const water = waterGoalFor(activeGoal, profile);
+              if (water?.by === 'coach') {
+                return (
+                  <div className="profile-card">
+                    <div className="profile-field">
+                      <span className="profile-field-label">Water a day</span>
+                      <span style={{ fontFamily: 'var(--num)', fontSize: 14, color: 'var(--fg)' }}>{formatMl(water.ml)}</span>
+                    </div>
+                    <div className="profile-field last">
+                      <span className="profile-field-hint">Set by {water.byName || 'your coach'}. Ask them to change it.</span>
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <div className="profile-card cal-card">
+                  <WaterGoalForm
+                    key={profile.updatedAt}
+                    initial={profile.waterGoalMl ?? null}
+                    weightKg={latestBw ? toKg(latestBw.weight, latestBw.unit ?? profile.unit) : null}
+                    onSave={ml => saveProfile({ ...profile, waterGoalMl: ml })}
+                  />
+                </div>
+              );
+            })()}
           </section>}
 
           {/* ── Settings ── */}

@@ -42,6 +42,7 @@ import { useNutritionDays, useTrainingSummaries } from '../../hooks/useStats';
 import { lastPerformance, workoutDates } from '../../stats/derive';
 import type { PrevBest } from '../../stats/derive';
 import { useNutrients } from '../../hooks/useNutrients';
+import { WaterCard } from '../../components/Water/WaterCard';
 import { MORE_IS_FINE, NUTRIENTS, NUTRIENT_LABEL, NUTRIENT_SHORT, TARGET_FIELD, shownList } from '../../lib/nutrients';
 import type { Nutrient, NutrientSet } from '../../lib/nutrients';
 import './Today.css';
@@ -527,6 +528,9 @@ export function TodayView() {
               bumpNutrition();
             }}
           />}
+
+          {/* Water (docs/spec/nutrition.md §6) */}
+          {modules.nutrition && <WaterCard date={selectedNutritionDate} today={TODAY} target={calorieGoal} canWrite={canWrite} />}
         </div>
       </div>
 
