@@ -111,6 +111,17 @@ describe('adminCreateOrg', () => {
     await expectCode(a.call('adminCreateOrg', { ...base, contactEmail: 'not-an-email' }), 'invalid-argument');
     await expectCode(a.call('adminCreateOrg', { ...base, logo: 'data:image/svg+xml;base64,PHN2Zz4=' }), 'invalid-argument');
   });
+
+  it('sets the nutrients its clients see by default, when given', async () => {
+    const a = await adminUser();
+    const base = { name: 'Macro Club', expiresAt: inFuture(30), planModules: both, seatLimit: 1, coachLimit: 1 };
+    const nutrients = { protein: true, carbs: false, fiber: true, fat: true };
+    const { orgId } = await a.call<{ orgId: string }>('adminCreateOrg', { ...base, nutrients });
+    expect((await orgOf(orgId))!.nutrients).toEqual(nutrients);
+    const { orgId: plain } = await a.call<{ orgId: string }>('adminCreateOrg', base);
+    expect((await orgOf(plain))!.nutrients).toBeUndefined();
+    await expectCode(a.call('adminCreateOrg', { ...base, nutrients: { protein: true } }), 'invalid-argument');
+  });
 });
 
 describe('adminUpdateOrg', () => {
@@ -161,6 +172,21 @@ describe('adminUpdateOrg', () => {
     await expectCode(a.call('adminUpdateOrg', { orgId: 'missing', name: 'Y' }), 'not-found');
     const manager = await user(coachProfile(orgId));
     await expectCode(manager.call('adminUpdateOrg', { orgId, seatLimit: 50 }), 'permission-denied');
+  });
+
+  it('changes the org\'s default nutrients, leaving clients\' own alone', async () => {
+    const a = await adminUser();
+    const orgId = await seedOrg(adb());
+    const own = { protein: true, carbs: true, fiber: false, fat: false };
+    const c = await seedProfile(clientProfile(orgId, { nutrients: own }));
+    const nutrients = { protein: true, carbs: true, fiber: true, fat: true };
+    const res = await a.call<{ org: Record<string, unknown> }>('adminUpdateOrg', { orgId, nutrients });
+    expect(res.org).toMatchObject({ nutrients });
+    expect((await orgOf(orgId))!.nutrients).toEqual(nutrients);
+    expect((await profileOf(c))!.nutrients).toEqual(own);
+    await expectCode(a.call('adminUpdateOrg', { orgId, nutrients: { ...nutrients, fat: 1 } }), 'invalid-argument');
+    const manager = await user(coachProfile(orgId));
+    await expectCode(manager.call('orgUpdate', { nutrients }), 'invalid-argument');
   });
 });
 

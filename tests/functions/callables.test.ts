@@ -271,6 +271,31 @@ describe('adminUpdate', () => {
     await a.call('adminUpdate', { uid: coachUid, status: 'disabled' });
     expect((await profileOf(coachUid))!.status).toBe('disabled');
   });
+
+  it('sets a personal user\'s nutrients, and refuses them for a client or a coach', async () => {
+    const a = await client(await createUser({ admin: true }));
+    const u = await createUser();
+    await (await client(u)).call('requestAccess', { legacy: false });
+    const all = { protein: true, carbs: true, fiber: true, fat: true };
+    await a.call('adminUpdate', { uid: u.uid, nutrients: all });
+    expect((await profileOf(u.uid))!.nutrients).toEqual(all);
+    await expectCode(a.call('adminUpdate', { uid: u.uid, nutrients: { protein: true, carbs: true, fiber: true } }), 'invalid-argument');
+    await expectCode(a.call('adminUpdate', { uid: u.uid, nutrients: { ...all, sugar: true } }), 'invalid-argument');
+    await expectCode(a.call('adminUpdate', { uid: u.uid, nutrients: { ...all, fat: 'yes' } }), 'invalid-argument');
+
+    const orgId = await seedOrg(getAdminDb(admin));
+    const clientUid = `client_${seq++}`;
+    const coachUid = `coach_${seq++}`;
+    await getAdminDb(admin).collection('users').doc(clientUid).set({
+      email: 'cl@example.com', displayName: 'Client', source: 'invite', createdAt: AdminTimestamp.now(), ...clientProfile(orgId),
+    });
+    await getAdminDb(admin).collection('users').doc(coachUid).set({
+      email: 'co@example.com', displayName: 'Coach', source: 'invite', createdAt: AdminTimestamp.now(), ...coachProfile(orgId),
+    });
+    await expectCode(a.call('adminUpdate', { uid: clientUid, nutrients: all }), 'failed-precondition');
+    await expectCode(a.call('adminUpdate', { uid: coachUid, nutrients: all }), 'failed-precondition');
+    expect((await profileOf(clientUid))!.nutrients).toBeUndefined();
+  });
 });
 
 describe('adminChangeRole', () => {

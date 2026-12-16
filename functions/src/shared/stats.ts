@@ -42,6 +42,8 @@ export interface FoodLogLike {
   kcal: number;
   protein?: number | null;
   carbs?: number | null;
+  fat?: number | null;
+  fiber?: number | null;
   estimateState?: string;
   deleted?: boolean;
 }
@@ -89,6 +91,9 @@ export interface DaySummary {
   kcal: number;
   protein: number;
   carbs: number;
+  /** Fat and fiber sums; days summarised before they were logged have none (read through `daySummary`). */
+  fat: number;
+  fiber: number;
   meals: number;
   /** Meals still waiting for an AI estimate (their kcal count as 0). */
   pending: number;
@@ -187,14 +192,25 @@ export function summarizeSession(s: SessionLike): SessionSummary | null {
 export function summarizeDay(logs: FoodLogLike[]): DaySummary | null {
   const live = logs.filter(l => l.deleted !== true);
   if (live.length === 0) return null;
-  const day: DaySummary = { kcal: 0, protein: 0, carbs: 0, meals: live.length, pending: 0 };
+  const day: DaySummary = { kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: 0, meals: live.length, pending: 0 };
   for (const l of live) {
     day.kcal += num(l.kcal) ?? 0;
     day.protein += num(l.protein) ?? 0;
     day.carbs += num(l.carbs) ?? 0;
+    day.fat += num(l.fat) ?? 0;
+    day.fiber += num(l.fiber) ?? 0;
     if (l.estimateState === 'pending') day.pending++;
   }
   return day;
+}
+
+/** A stored day summary as read back: any total it lacks (fat, fiber on older days) is 0. */
+export function daySummary(v: Partial<DaySummary>): DaySummary {
+  return {
+    kcal: num(v.kcal) ?? 0, protein: num(v.protein) ?? 0, carbs: num(v.carbs) ?? 0,
+    fat: num(v.fat) ?? 0, fiber: num(v.fiber) ?? 0,
+    meals: num(v.meals) ?? 0, pending: num(v.pending) ?? 0,
+  };
 }
 
 /** The stored value of a session summary (the map key is the id). */

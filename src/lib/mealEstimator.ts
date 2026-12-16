@@ -50,7 +50,7 @@ export interface MealEstimateInput {
 }
 
 export type MealEstimateResult =
-  | { id: string; ok: true; title: string; kcal: number; protein: number | null; carbs: number | null }
+  | { id: string; ok: true; title: string; kcal: number; protein: number | null; carbs: number | null; fat: number | null; fiber: number | null }
   | { id: string; ok: false; error: string; /** Not sent: the day's AI estimates are used up. */ limited?: true };
 
 /** Shown when the day's estimates are used up; the meal stays pending for a bulk estimate tomorrow. */
@@ -59,7 +59,8 @@ export const AI_LIMIT_MESSAGE = "That's too many estimates in a day. Don't worry
 const BATCH_PROMPT = (meals: MealEstimateInput[]) =>
   `You are a nutrition estimator. You will receive a JSON array of meals a person ate, each with an "id" and a "description".
 Return ONLY a valid JSON array — no markdown, no explanation, nothing else — with exactly one object per input meal, keeping the same "id":
-[{"id":"<input id>","title":"brief meal name","total_cal":number,"total_protein":number,"total_carbs":number,"status":"success"}]
+[{"id":"<input id>","title":"brief meal name","total_cal":number,"total_protein":number,"total_carbs":number,"total_fat":number,"total_fiber":number,"status":"success"}]
+Protein, carbs, fat and fiber are in grams.
 Estimate each meal independently. Use status "failure" (other fields may be 0) only if that description is completely too vague to estimate even roughly (e.g. just "food" or "stuff").
 For anything with recognisable food items, always return "success" with your best estimate.
 
@@ -72,7 +73,16 @@ interface RawEstimate {
   total_cal?: number;
   total_protein?: number;
   total_carbs?: number;
+  total_fat?: number;
+  total_fiber?: number;
   status?: string;
+}
+
+/** Whole grams, or null when the AI left it out or sent something that is not a number. */
+function grams(v: unknown): number | null {
+  if (v == null) return null;
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
 async function requestEstimates(meals: MealEstimateInput[]): Promise<MealEstimateResult[]> {
@@ -93,8 +103,10 @@ async function requestEstimates(meals: MealEstimateInput[]): Promise<MealEstimat
       ok: true,
       title: r.title?.trim() || m.description,
       kcal,
-      protein: r.total_protein != null ? Math.round(Number(r.total_protein)) : null,
-      carbs: r.total_carbs != null ? Math.round(Number(r.total_carbs)) : null,
+      protein: grams(r.total_protein),
+      carbs: grams(r.total_carbs),
+      fat: grams(r.total_fat),
+      fiber: grams(r.total_fiber),
     };
   });
 }

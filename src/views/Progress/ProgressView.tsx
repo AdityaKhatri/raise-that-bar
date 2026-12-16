@@ -13,6 +13,9 @@ import {
 import type { BodyweightPoint, DaySummary, SessionSummary } from '../../stats/derive';
 import type { Modules } from '../../access/types';
 import './Progress.css';
+import { useNutrients } from '../../hooks/useNutrients';
+import { NUTRIENT_COLOR, NUTRIENT_LABEL, shownList } from '../../lib/nutrients';
+import type { Nutrient } from '../../lib/nutrients';
 
 interface Props {
   onBack: () => void;
@@ -458,8 +461,9 @@ function NutritionTab({ nutritionDays, goals, unit }: {
   unit: 'kg' | 'lb';
 }) {
   const today = new Date();
+  const shown = shownList(useNutrients());
   // `pending` = day has meals still awaiting AI estimates → its totals are incomplete
-  const days: { date: string; label: string; kcal: number; protein: number; carbs: number; pending: boolean }[] = [];
+  const days: ({ date: string; label: string; kcal: number; pending: boolean } & Record<Nutrient, number>)[] = [];
   for (let i = NUTRITION_WINDOW_DAYS - 1; i >= 0; i--) {
     const d = new Date(today);
     d.setDate(today.getDate() - i);
@@ -467,7 +471,9 @@ function NutritionTab({ nutritionDays, goals, unit }: {
     const label = i === 0 ? 'Today' : `${d.getMonth() + 1}/${d.getDate()}`;
     const day = nutritionDays.get(iso);
     days.push({
-      date: iso, label, kcal: day?.kcal ?? 0, protein: day?.protein ?? 0, carbs: day?.carbs ?? 0,
+      date: iso, label, kcal: day?.kcal ?? 0,
+      // Days summarised before fat and fiber were logged have none.
+      protein: day?.protein ?? 0, carbs: day?.carbs ?? 0, fat: day?.fat ?? 0, fiber: day?.fiber ?? 0,
       pending: (day?.pending ?? 0) > 0,
     });
   }
@@ -492,22 +498,18 @@ function NutritionTab({ nutritionDays, goals, unit }: {
   const completeDays = days.filter(d => !d.pending);
   const pendingDays = days.filter(d => d.pending).length;
   const daysWithKcal = completeDays.filter(d => d.kcal > 0);
-  const daysWithProtein = completeDays.filter(d => d.protein > 0);
-  const daysWithCarbs = completeDays.filter(d => d.carbs > 0);
   const avgKcal = daysWithKcal.length > 0
     ? Math.round(daysWithKcal.reduce((s, d) => s + d.kcal, 0) / daysWithKcal.length)
     : 0;
-  const avgProtein = daysWithProtein.length > 0
-    ? Math.round(daysWithProtein.reduce((s, d) => s + d.protein, 0) / daysWithProtein.length)
-    : 0;
-  const avgCarbs = daysWithCarbs.length > 0
-    ? Math.round(daysWithCarbs.reduce((s, d) => s + d.carbs, 0) / daysWithCarbs.length)
-    : 0;
-  const hasProtein = daysWithProtein.length > 0;
-  const hasCarbs = daysWithCarbs.length > 0;
-
-  const proteinPoints = daysWithProtein.map(d => ({ label: d.label, value: d.protein }));
-  const carbsPoints = daysWithCarbs.map(d => ({ label: d.label, value: d.carbs }));
+  // Per visible nutrient: the complete days with any of it logged, their average and chart.
+  const series = shown.map(n => {
+    const logged = completeDays.filter(d => d[n] > 0);
+    return {
+      n,
+      avg: logged.length > 0 ? Math.round(logged.reduce((s, d) => s + d[n], 0) / logged.length) : 0,
+      points: logged.map(d => ({ label: d.label, value: d[n] })),
+    };
+  }).filter(x => x.points.length > 0);
 
   if (nutritionDays.size === 0) {
     return (
@@ -525,18 +527,12 @@ function NutritionTab({ nutritionDays, goals, unit }: {
             <span className="prog-bw-stat-val">{avgKcal}</span>
             <span className="prog-bw-stat-label">Avg kcal/day</span>
           </div>
-          {hasProtein && (
-            <div className="prog-bw-stat">
-              <span className="prog-bw-stat-val">{avgProtein}g</span>
-              <span className="prog-bw-stat-label">Avg protein/day</span>
+          {series.map(({ n, avg }) => (
+            <div key={n} className="prog-bw-stat">
+              <span className="prog-bw-stat-val">{avg}g</span>
+              <span className="prog-bw-stat-label">Avg {NUTRIENT_LABEL[n].toLowerCase()}/day</span>
             </div>
-          )}
-          {hasCarbs && (
-            <div className="prog-bw-stat">
-              <span className="prog-bw-stat-val">{avgCarbs}g</span>
-              <span className="prog-bw-stat-label">Avg carbs/day</span>
-            </div>
-          )}
+          ))}
           <div className="prog-bw-stat">
             <span className="prog-bw-stat-val">{daysWithKcal.length}</span>
             <span className="prog-bw-stat-label">Days logged</span>
@@ -573,18 +569,12 @@ function NutritionTab({ nutritionDays, goals, unit }: {
           color="var(--grp-main)"
         />
       </div>
-      {hasProtein && (
-        <div className="prog-section">
-          <div className="prog-chart-label">Daily protein (g) — logged days</div>
-          <LineChart points={proteinPoints} color="#7c6af5" />
+      {series.map(({ n, points }) => (
+        <div key={n} className="prog-section">
+          <div className="prog-chart-label">Daily {NUTRIENT_LABEL[n].toLowerCase()} (g) — logged days</div>
+          <LineChart points={points} color={NUTRIENT_COLOR[n]} />
         </div>
-      )}
-      {hasCarbs && (
-        <div className="prog-section">
-          <div className="prog-chart-label">Daily carbs (g) — logged days</div>
-          <LineChart points={carbsPoints} color="#e6994a" />
-        </div>
-      )}
+      ))}
     </div>
   );
 }

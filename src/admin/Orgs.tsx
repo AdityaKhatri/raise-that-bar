@@ -11,7 +11,9 @@ import {
 } from './model';
 import type { AdminProfile, OrgMembers } from './model';
 import { ModuleChips, StateBadge } from './Badges';
-import { ModulesField, NewOrgFields, NumberField, OrgRoleField, UntilField } from './Fields';
+import { ModulesField, NewOrgFields, NumberField, NutrientsField, OrgRoleField, UntilField } from './Fields';
+import { DEFAULT_NUTRIENTS, sameNutrients, visibleNutrients } from '../lib/nutrients';
+import type { NutrientSet } from '../lib/nutrients';
 import type { NewOrgValues } from './Fields';
 
 const STATUS_LABEL = { active: 'Active', disabled: 'Disabled', closed: 'Closed' } as const;
@@ -135,9 +137,9 @@ function MigrateBanner({ count }: { count: number }) {
 // ─── Create ──────────────────────────────────────────────────────────────────
 
 function CreateOrg({ now, onDone, onCancel }: { now: number; onDone: (id: string) => void; onCancel: () => void }) {
-  const [form, setForm] = useState<NewOrgValues & { contactName: string; contactEmail: string; contactPhone: string }>(() => ({
+  const [form, setForm] = useState<NewOrgValues & { contactName: string; contactEmail: string; contactPhone: string; nutrients: NutrientSet }>(() => ({
     name: '', until: addMonthsInput(null, 1, now), planModules: { workout: true, nutrition: true }, seatLimit: 10, coachLimit: 3,
-    contactName: '', contactEmail: '', contactPhone: '',
+    contactName: '', contactEmail: '', contactPhone: '', nutrients: DEFAULT_NUTRIENTS,
   }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -152,6 +154,7 @@ function CreateOrg({ now, onDone, onCancel }: { now: number; onDone: (id: string
     try {
       const { orgId } = await adminCreateOrg({
         ...org, contactName: form.contactName.trim(), contactEmail: email, contactPhone: form.contactPhone.trim(),
+        ...(sameNutrients(form.nutrients, DEFAULT_NUTRIENTS) ? {} : { nutrients: form.nutrients }),
       });
       onDone(orgId);
     } catch (e) {
@@ -166,6 +169,12 @@ function CreateOrg({ now, onDone, onCancel }: { now: number; onDone: (id: string
         <h3 className="adm-section__title">New organization</h3>
         <NewOrgFields value={form} onChange={setForm} now={now} idPrefix="adm-new-org" />
         <ContactFields value={form} onChange={c => setForm(f => ({ ...f, ...c }))} idPrefix="adm-new-org" />
+        <NutrientsField
+          label="Nutrients shown to clients"
+          value={form.nutrients}
+          onChange={nutrients => setForm(f => ({ ...f, nutrients }))}
+          hint="Next to calories. A coach can change it for one client."
+        />
         <span className="adm-hint">Then invite its first manager from the organization's panel.</span>
         {error && <div className="gate-error" role="alert">{error}</div>}
         <div className="adm-actions">
@@ -275,6 +284,8 @@ function OrgEdit({ org, clients, coaches, now, onDone }: {
   const [seatLimit, setSeatLimit] = useState(org.seatLimit);
   const [coachLimit, setCoachLimit] = useState(org.coachLimit);
   const [status, setStatus] = useState<'active' | 'disabled'>(org.status === 'disabled' ? 'disabled' : 'active');
+  const orgNutrients = visibleNutrients(null, org);
+  const [nutrients, setNutrients] = useState<NutrientSet>(orgNutrients);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -289,6 +300,7 @@ function OrgEdit({ org, clients, coaches, now, onDone }: {
   if (seatLimit !== org.seatLimit) changes.seatLimit = seatLimit;
   if (coachLimit !== org.coachLimit) changes.coachLimit = coachLimit;
   if (status !== org.status) changes.status = status;
+  if (!sameNutrients(nutrients, orgNutrients)) changes.nutrients = nutrients;
   const dirty = Object.keys(changes).length > 1;
 
   function check(): string | null {
@@ -356,6 +368,12 @@ function OrgEdit({ org, clients, coaches, now, onDone }: {
         hint={`${clients} in use. Lowering it removes no one.`} />
       <NumberField id="adm-org-coaches" label="Coach seats" min={1} max={1000} value={coachLimit} onChange={setCoachLimit}
         hint={`${coaches} in use. Lowering it removes no one.`} />
+      <NutrientsField
+        label="Nutrients shown to clients"
+        value={nutrients}
+        onChange={setNutrients}
+        hint="Next to calories, for clients whose coaches haven't set their own."
+      />
       <div className="adm-field">
         <label className="adm-label" htmlFor="adm-org-status">Status</label>
         <select id="adm-org-status" className="adm-input adm-input--narrow" value={status} onChange={e => setStatus(e.target.value as 'active' | 'disabled')}>

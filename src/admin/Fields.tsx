@@ -1,4 +1,6 @@
 import type { Modules, OrgDoc, OrgRole } from '../access/types';
+import { NutrientChecks } from '../components/NutrientFields/NutrientFields';
+import type { NutrientSet } from '../lib/nutrients';
 import { addMonthsInput } from './model';
 import type { OrgChoiceForm } from './model';
 
@@ -48,6 +50,22 @@ export function ModulesField({ label, value, onChange, hint }: {
         Nutrition
       </label>
       {hint && <span className="adm-hint">{hint}</span>}
+    </fieldset>
+  );
+}
+
+/** Which nutrients are shown next to calories (docs/spec/nutrition.md §1). */
+export function NutrientsField({ label = 'Nutrients shown', value, onChange, hint }: {
+  label?: string;
+  value: NutrientSet;
+  onChange: (v: NutrientSet) => void;
+  hint?: string;
+}) {
+  return (
+    <fieldset className="adm-field">
+      <legend className="adm-label">{label}</legend>
+      <NutrientChecks value={value} onChange={onChange} checkClassName="adm-check" />
+      <span className="adm-hint">{hint ?? 'Next to calories. Every nutrient is still estimated and kept.'}</span>
     </fieldset>
   );
 }

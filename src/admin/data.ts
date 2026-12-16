@@ -140,8 +140,14 @@ export function errorMessage(e: unknown): string {
   if (code === 'functions/unavailable' || code === 'auth/network-request-failed' || code === 'unavailable') {
     return 'No connection. Check your internet and try again.';
   }
-  if (code === 'permission-denied' || code === 'functions/permission-denied') {
-    return 'Your account is not an admin.';
+  // A callable says why it refused (not an admin, a client's nutrients are their coaches', …).
+  if (code === 'functions/permission-denied') {
+    return e instanceof Error && e.message && e.message !== 'permission-denied' ? e.message : 'Your account is not an admin.';
+  }
+  // A Firestore read refused by the rules: the admin is checked before any read, so this
+  // means the deployed rules are older than this page.
+  if (code === 'permission-denied') {
+    return 'The database refused this read. The deployed security rules may be older than this page: deploy the latest rules.';
   }
   return e instanceof Error && e.message ? e.message : 'Something went wrong. Try again.';
 }

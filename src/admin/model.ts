@@ -3,6 +3,8 @@
 
 import { computeAccess } from '../access/computeAccess';
 import type { AccessProfile, AccessState, Modules, OrgDoc, OrgRole, ProfileStatus, Role } from '../access/types';
+import { sameNutrients, visibleNutrients } from '../lib/nutrients';
+import type { NutrientSet } from '../lib/nutrients';
 
 export interface AdminProfile extends AccessProfile {
   uid: string;
@@ -261,6 +263,8 @@ export interface EditForm {
   until: string;
   modules: Modules;
   status: ProfileStatus;
+  /** What the user sees next to calories; set here for personal users only (docs/spec/nutrition.md §1). */
+  nutrients: NutrientSet;
 }
 
 export function editFormFor(p: AdminProfile): EditForm {
@@ -268,7 +272,13 @@ export function editFormFor(p: AdminProfile): EditForm {
     until: p.expiresAt !== null ? dateInputFromExpiry(p.expiresAt) : '',
     modules: { ...p.modules },
     status: p.status,
+    nutrients: visibleNutrients(p, null),
   };
+}
+
+/** Whether the admin sets the nutrients this profile sees (a client's are their coaches'). */
+export function setsNutrients(p: Pick<AdminProfile, 'role'>): boolean {
+  return p.role === 'personal';
 }
 
 export interface UpdatePayload {
@@ -276,6 +286,7 @@ export interface UpdatePayload {
   expiresAt?: number;
   modules?: Modules;
   status?: ProfileStatus;
+  nutrients?: NutrientSet;
 }
 
 function sameModules(a: Modules | undefined, b: Modules): boolean {
@@ -302,6 +313,7 @@ export function buildUpdate(p: AdminProfile, f: EditForm): UpdatePayload | null 
   }
   if (!sameModules(p.modules, f.modules)) out.modules = { ...f.modules };
   if (f.status !== p.status) out.status = f.status;
+  if (setsNutrients(p) && !sameNutrients(visibleNutrients(p, null), f.nutrients)) out.nutrients = { ...f.nutrients };
   return Object.keys(out).length === 1 ? null : out;
 }
 

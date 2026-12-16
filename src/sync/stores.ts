@@ -85,7 +85,7 @@ export const STORE_SPECS: readonly StoreSpec[] = [
   },
   {
     store: 'nutritionLog', collection: 'foodLogs', keyPath: 'id', module: 'nutrition',
-    fields: ['id', 'date', 'name', 'category', 'kcal', 'protein', 'carbs', 'time', 'notes',
+    fields: ['id', 'date', 'name', 'category', 'kcal', 'protein', 'carbs', 'fat', 'fiber', 'time', 'notes',
       'aiDescription', 'estimateState', 'estimateError', 'createdAt', 'updatedAt'],
     // Meals waiting for an AI estimate are listed on Today whatever their date.
     window: { alsoEqual: { field: 'estimateState', value: 'pending' } },
@@ -102,7 +102,7 @@ export const STORE_SPECS: readonly StoreSpec[] = [
     // the creation time ('cg_<ms>'). Trainer-set targets keep their own setBy.
     store: 'calorieGoalLog', collection: 'targets', keyPath: 'id', module: 'nutrition',
     fields: ['id', 'date', 'targetCalories', 'calculatedMaintenance', 'weightAtTime', 'note',
-      'setBy', 'setByRole', 'updatedAt'],
+      'proteinG', 'carbsG', 'fatG', 'fiberG', 'setBy', 'setByRole', 'updatedAt'],
     normalize: (r, uid) => ({
       ...r,
       setBy: r.setBy ?? uid,

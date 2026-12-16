@@ -3,7 +3,7 @@ import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import {
   requireVerifiedUser, requireAdmin, asObject, parseUid, parseTimestamp,
-  parseModules, parseStatus, TRAINEE_FIELDS, TRAINER_FIELDS,
+  parseModules, parseStatus, parseNutrients, TRAINEE_FIELDS, TRAINER_FIELDS,
 } from './validate.js';
 import { parseOrgChoice, joinAsCoach } from './roles.js';
 import type { Profile, ProfileJson } from './types.js';
@@ -99,7 +99,8 @@ export const adminApprove = onCall(async req => {
   };
   const choice = role === 'trainer' ? parseOrgChoice(data, adminUid) : null;
   if (!choice) {
-    Object.assign(base, Object.fromEntries([...TRAINEE_FIELDS, ...TRAINER_FIELDS].map(f => [f, FieldValue.delete()])), {
+    // Stays personal: an admin-set `nutrients` is kept.
+    Object.assign(base, Object.fromEntries([...TRAINEE_FIELDS, ...TRAINER_FIELDS].filter(f => f !== 'nutrients').map(f => [f, FieldValue.delete()])), {
       role: 'personal',
       expiresAt: parseTimestamp(data.expiresAt, 'expiresAt'),
       modules: parseModules(data.modules, 'modules'),
@@ -149,6 +150,14 @@ export const adminUpdate = onCall(async req => {
   }
   if (data.modules !== undefined) update.modules = parseModules(data.modules, 'modules');
   if (data.status !== undefined) update.status = parseStatus(data.status);
+  if (data.nutrients !== undefined) {
+    if (current.role !== 'personal') {
+      throw new HttpsError('failed-precondition', current.role === 'trainee'
+        ? 'A client\'s nutrients are set by their coaches.'
+        : 'Only a personal user\'s nutrients are set here. A coach\'s follow their organization.');
+    }
+    update.nutrients = parseNutrients(data.nutrients);
+  }
   if (data.planModules !== undefined || data.seatLimit !== undefined) {
     throw new HttpsError('invalid-argument', 'A coach\'s plan and seats belong to their organization. Change the organization instead.');
   }

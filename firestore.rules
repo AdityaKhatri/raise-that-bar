@@ -93,14 +93,15 @@ rules_version = '2';
 //
 // foodLogs/{id}           (nutrition module)
 //   - id (== doc id), date, kcal: number (0..20000), estimateState: enum, updatedAt (required)
-//   - name (<= 200), category: enum, protein/carbs: number (0..5000), time (<= 5),
+//   - name (<= 200), category: enum, protein/carbs/fat/fiber: number (0..5000), time (<= 5),
 //     notes (<= 2000), aiDescription (<= 2000), estimateError (<= 500),
 //     createdAt: string (<= 40) (optional)
 //
 // targets/{id}            (nutrition module; versioned calorie goals)
 //   - id (== doc id), date (effective from), targetCalories: number (0..20000),
 //     setBy == caller uid, setByRole == 'self', updatedAt (required)
-//   - calculatedMaintenance / weightAtTime: number|null, note: string (<= 1000) (optional)
+//   - calculatedMaintenance / weightAtTime: number|null, note: string (<= 1000),
+//     proteinG/carbsG/fatG/fiberG: whole grams (0..2000), absent = no target (optional)
 //   Coach-set targets are written by trainerSetTargets (Admin SDK, with setByName), never here.
 //
 // stats/{id}              (read by owner and trainer; written only by Cloud Functions)
@@ -259,6 +260,7 @@ service cloud.firestore {
     function num(d, f, lo, hi) { return d[f] is number && d[f] >= lo && d[f] <= hi; }
     function optNum(d, f, lo, hi) { return !(f in d) || num(d, f, lo, hi); }
     function optNumOrNull(d, f, lo, hi) { return !(f in d) || d[f] == null || num(d, f, lo, hi); }
+    function optInt(d, f, lo, hi) { return !(f in d) || (d[f] is int && d[f] >= lo && d[f] <= hi); }
     function optBool(d, f) { return !(f in d) || d[f] is bool; }
     function optList(d, f, max) { return !(f in d) || (d[f] is list && d[f].size() <= max); }
     function optIn(d, f, values) { return !(f in d) || d[f] in values; }
@@ -452,7 +454,7 @@ service cloud.firestore {
     }
 
     function isValidFoodLog(d, id) {
-      return d.keys().hasOnly(['id', 'date', 'name', 'category', 'kcal', 'protein', 'carbs', 'time',
+      return d.keys().hasOnly(['id', 'date', 'name', 'category', 'kcal', 'protein', 'carbs', 'fat', 'fiber', 'time',
                                'notes', 'aiDescription', 'estimateState', 'estimateError',
                                'createdAt', 'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['id', 'date', 'kcal', 'estimateState', 'updatedAt'])
@@ -465,6 +467,8 @@ service cloud.firestore {
           && optIn(d, 'category', ['breakfast', 'lunch', 'dinner', 'snack', 'misc'])
           && optNum(d, 'protein', 0, 5000)
           && optNum(d, 'carbs', 0, 5000)
+          && optNum(d, 'fat', 0, 5000)
+          && optNum(d, 'fiber', 0, 5000)
           && optStr(d, 'time', 5)
           && optStr(d, 'notes', 2000)
           && optStr(d, 'aiDescription', 2000)
@@ -474,7 +478,8 @@ service cloud.firestore {
 
     function isValidOwnTarget(d, id) {
       return d.keys().hasOnly(['id', 'date', 'targetCalories', 'calculatedMaintenance',
-                               'weightAtTime', 'note', 'setBy', 'setByRole', 'updatedAt', 'syncedAt'])
+                               'weightAtTime', 'note', 'proteinG', 'carbsG', 'fatG', 'fiberG',
+                               'setBy', 'setByRole', 'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['id', 'date', 'targetCalories', 'setBy', 'setByRole', 'updatedAt'])
           && d.id == id && str(d, 'id', 100)
           && isDate(d.date)
@@ -484,7 +489,11 @@ service cloud.firestore {
           && validUpdatedAt(d)
           && optNumOrNull(d, 'calculatedMaintenance', 0, 20000)
           && optNumOrNull(d, 'weightAtTime', 0, 1000)
-          && optStr(d, 'note', 1000);
+          && optStr(d, 'note', 1000)
+          && optInt(d, 'proteinG', 0, 2000)
+          && optInt(d, 'carbsG', 0, 2000)
+          && optInt(d, 'fatG', 0, 2000)
+          && optInt(d, 'fiberG', 0, 2000);
     }
 
     // ===============================================================

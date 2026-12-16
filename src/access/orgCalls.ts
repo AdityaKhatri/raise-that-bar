@@ -1,5 +1,6 @@
 import { httpsCallable } from 'firebase/functions';
 import { firebase } from '../lib/firebase';
+import type { NutrientSet } from '../lib/nutrients';
 import { inviteErrorMessage } from './invites';
 import type { Modules, OrgDoc, OrgRole } from './types';
 
@@ -39,6 +40,8 @@ export interface NewOrgFields {
   contactName?: string;
   contactEmail?: string;
   contactPhone?: string;
+  /** What the org's clients see next to calories, unless a coach sets theirs (docs/spec/nutrition.md §1). */
+  nutrients?: NutrientSet;
 }
 
 export const adminCreateOrg = (data: NewOrgFields) => call<{ orgId: string }>('adminCreateOrg', data);

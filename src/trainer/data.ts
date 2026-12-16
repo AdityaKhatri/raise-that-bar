@@ -8,7 +8,8 @@ import { uid as newId } from '../lib/ids';
 import { toProfile } from '../access/profile';
 import { inviteErrorMessage } from '../access/invites';
 import type { AccessProfile, Modules } from '../access/types';
-import type { AssignedWorkout, CalorieGoalLog, Exercise, NutritionComment, Session, SessionComment, Workout } from '../types';
+import type { NutrientSet, TargetField } from '../lib/nutrients';
+import type { AssignedWorkout, Bodyweight, CalorieGoalLog, Exercise, NutritionComment, Session, SessionComment, Workout } from '../types';
 import { usePagedQuery } from '../lib/pagedQuery';
 import type { Paged } from '../lib/pagedQuery';
 import { addDays } from '../lib/date';
@@ -168,6 +169,18 @@ export function useClientTargets(clientUid: string, from: string, to: string): {
   ), [clientUid, from, key]);
   const prior = before?.key === key ? before.docs : null;
   return { docs: [...(prior ?? []), ...inRange.docs], loaded: inRange.loaded && prior !== null };
+}
+
+/** A client's latest bodyweight entry, live; null while loading, undefined when none. */
+export function useLatestBodyweight(clientUid: string): Bodyweight | null | undefined {
+  const [state, setState] = useState<{ key: string; entry: Bodyweight | undefined } | null>(null);
+  useEffect(() => onSnapshot(
+    // Tombstones have no date, so the query skips them.
+    query(collection(db(), 'users', clientUid, 'bodyweight'), orderBy('date', 'desc'), limit(1)),
+    snap => setState({ key: clientUid, entry: snap.docs[0]?.data() as Bodyweight | undefined }),
+    () => setState({ key: clientUid, entry: undefined }),
+  ), [clientUid]);
+  return state?.key === clientUid ? state.entry : null;
 }
 
 /** The server-kept stats docs (functions/src/stats.ts) of a client's months or years. */
@@ -373,13 +386,16 @@ async function call(name: string, data: unknown): Promise<void> {
   }
 }
 
-export const updateClient = (data: { uid: string; modules?: Modules; expiresAt?: number }) =>
+/** `nutrients: null` puts the client back on the team's default (docs/spec/nutrition.md §5). */
+export const updateClient = (data: { uid: string; modules?: Modules; expiresAt?: number; nutrients?: NutrientSet | null }) =>
   call('trainerUpdateTrainee', data);
 
 export const removeClient = (uid: string) => call('trainerRemoveTrainee', { uid });
 
 /** A new calorie target from `date`; from then on only the trainer sets the client's targets. */
-export const setClientTarget = (data: { uid: string; date: string; targetCalories: number; note?: string }) =>
+export const setClientTarget = (data: {
+  uid: string; date: string; targetCalories: number; note?: string;
+} & Partial<Record<TargetField, number>>) =>
   call('trainerSetTargets', data);
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────

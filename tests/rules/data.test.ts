@@ -336,6 +336,16 @@ describe('targets', () => {
     await assertFails(setDoc(ref('traineeT1', 'traineeT1', 'targets', 'cg_trainer'), target('cg_trainer', 'traineeT1')));
     await assertFails(setDoc(ref('traineeT1', 'traineeT1', 'targets', 'cg_trainer'), tomb()));
   });
+  it('owner sets daily gram targets with the kcal target: whole grams 0..2000', async () => {
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'targets', 'cg_g1'),
+      { ...target('cg_g1', 'alice'), proteinG: 150, carbsG: 250, fatG: 70, fiberG: 35 }));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'targets', 'cg_g2'), { ...target('cg_g2', 'alice'), proteinG: 0 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'targets', 'cg_g3'), { ...target('cg_g3', 'alice'), proteinG: 2001 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'targets', 'cg_g4'), { ...target('cg_g4', 'alice'), fatG: -1 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'targets', 'cg_g5'), { ...target('cg_g5', 'alice'), fiberG: 30.5 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'targets', 'cg_g6'), { ...target('cg_g6', 'alice'), carbsG: '200' }));
+    await assertFails(setDoc(ref('alice', 'alice', 'targets', 'cg_g7'), { ...target('cg_g7', 'alice'), sugarG: 50 }));
+  });
 });
 
 describe('validation', () => {
@@ -359,6 +369,12 @@ describe('validation', () => {
   it('rejects out-of-range numbers', async () => {
     await assertFails(setDoc(ref('alice', 'alice', 'bodyweight', '2026-12-12'), { ...bodyweight('2026-12-12'), weight: -5 }));
     await assertFails(setDoc(ref('alice', 'alice', 'foodLogs', 'nl_n'), { ...foodLog('nl_n'), kcal: -1 }));
+  });
+  it('food logs carry fat and fiber grams (0..5000)', async () => {
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'foodLogs', 'nl_f1'), { ...foodLog('nl_f1'), fat: 18.5, fiber: 9 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'foodLogs', 'nl_f2'), { ...foodLog('nl_f2'), fat: -1 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'foodLogs', 'nl_f3'), { ...foodLog('nl_f3'), fiber: 5001 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'foodLogs', 'nl_f4'), { ...foodLog('nl_f4'), fiber: '9' }));
   });
   it('the doc id must match the record key', async () => {
     await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'other'), session('v5')));

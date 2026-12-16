@@ -5,7 +5,7 @@ import type { CallableRequest } from 'firebase-functions/v2/https';
 import {
   requireAdmin, requireVerifiedUser, asObject, parseUid, parseTimestamp, parseSeatLimit,
   parseOrgId, parseOrgRole, parseOrgName, parseText, parseContactEmail, parseLogo, parseCoachLimit,
-  parsePlanModules, LEGACY_TRAINEE_FIELDS,
+  parsePlanModules, parseNutrients, LEGACY_TRAINEE_FIELDS,
 } from './validate.js';
 import {
   db, userRef, orgRef, deleted, displayName, requireCoach, requireClient, readMembers,
@@ -40,6 +40,7 @@ function parseOrgFields(data: Record<string, unknown>, partial: boolean): Partia
   if (has('contactEmail')) out.contactEmail = parseContactEmail(data.contactEmail);
   if (has('contactPhone')) out.contactPhone = parseText(data.contactPhone, 'contactPhone', 40);
   if (has('logo')) out.logo = parseLogo(data.logo);
+  if (has('nutrients')) out.nutrients = parseNutrients(data.nutrients);
   return out;
 }
 

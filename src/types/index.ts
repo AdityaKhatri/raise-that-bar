@@ -1,3 +1,5 @@
+import type { NutrientSet } from '../lib/nutrients';
+
 // ─── View Routing ────────────────────────────────────────────────────────────
 export type ViewId = 'today' | 'plan' | 'workouts' | 'library' | 'profile' | 'progress' | 'editor' | 'analyze' | 'clients';
 
@@ -218,6 +220,8 @@ export interface NutritionLog {
   kcal: number;            // 0 while pending
   protein?: number;        // grams
   carbs?: number;          // grams
+  fat?: number;            // grams
+  fiber?: number;          // grams
   time?: string;           // "HH:MM" — optional meal time
   notes: string;
   aiDescription?: string;  // raw description entered for AI estimation
@@ -234,6 +238,11 @@ export interface CalorieGoalLog {
   calculatedMaintenance: number; // TDEE at time of setting
   weightAtTime: number;          // snapshot from bodyweight log
   note: string;
+  /** Daily gram targets set with the calorie target (docs/spec/nutrition.md §2); absent = none. */
+  proteinG?: number;
+  carbsG?: number;
+  fatG?: number;
+  fiberG?: number;
   /** Account mode: who set it (sync fills in the user's own uid / 'self'). */
   setBy?: string;
   setByRole?: 'self' | 'trainer';
@@ -252,6 +261,8 @@ export interface Preferences {
   unit: 'kg' | 'lb';
   restTimerSound: boolean;
   theme: 'system' | 'light' | 'dark';
+  /** Legacy mode: the nutrients the user tracks (account mode: set by the admin or coach). */
+  nutrients?: NutrientSet;
 }
 
 // ─── CSV / Library ────────────────────────────────────────────────────────────

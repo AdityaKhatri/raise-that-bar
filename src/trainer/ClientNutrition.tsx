@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { today } from '../lib/date';
+import { NUTRIENTS, NUTRIENT_LABEL, NUTRIENT_SHORT } from '../lib/nutrients';
 import type { NutritionComment, NutritionLog } from '../types';
 import { newDayComment, removeDayComment, saveDayComment, useClientDocsBetween, useClientTargets } from './data';
 import { CommentThread } from './CommentThread';
@@ -73,8 +74,11 @@ export function ClientNutrition({ clientUid, trainer, canComment, onNotice, init
             <div className="cl-nut__stats">
               <Stat label="Days on target" value={a.noTarget ? 'No target' : a.logged ? `${a.hit} of ${a.logged}` : '–'} />
               <Stat label="Avg kcal" value={a.avgKcal?.toLocaleString() ?? '–'} />
-              <Stat label="Avg protein" value={avg(d => d.protein) != null ? `${avg(d => d.protein)} g` : '–'} />
-              <Stat label="Avg carbs" value={avg(d => d.carbs) != null ? `${avg(d => d.carbs)} g` : '–'} />
+              {/* Coaches see every nutrient, whatever the client sees (docs/spec/nutrition.md §1). */}
+              {NUTRIENTS.map(n => {
+                const v = avg(d => d[n]);
+                return <Stat key={n} label={`Avg ${NUTRIENT_LABEL[n].toLowerCase()}`} value={v != null ? `${v} g` : '–'} />;
+              })}
               <Stat label="Meals logged" value={String(meals)} />
             </div>
             <p className="cl-item__meta">Counts and averages cover finished days logged in full: today, and days with a meal waiting for an AI estimate, are left out.</p>
@@ -154,8 +158,7 @@ function Day({ day, isToday, comments, ...commentProps }: CommentProps & { day: 
         {badge && <span className={`cl-badge cl-badge--${badge.tone}`}>{badge.text}</span>}
         <span className="cl-nday__totals">
           <strong>{day.kcal.toLocaleString()}</strong>{day.target ? ` / ${day.target.toLocaleString()}` : ''} kcal
-          {day.protein > 0 && <> · {day.protein} g protein</>}
-          {day.carbs > 0 && <> · {day.carbs} g carbs</>}
+          {NUTRIENTS.filter(n => day[n] > 0).map(n => <span key={n}> · {day[n]} g {NUTRIENT_LABEL[n].toLowerCase()}</span>)}
           {day.pending > 0 && <span className="cl-ov__warn"> · {day.pending} waiting</span>}
         </span>
       </header>
@@ -199,8 +202,9 @@ function Meal({ meal }: { meal: NutritionLog }) {
           <>
             <span className="cl-meal__kcal">{meal.kcal.toLocaleString()} kcal</span>
             <span className="cl-meal__macros">
-              {meal.protein != null && <span>{meal.protein} g P</span>}
-              {meal.carbs != null && <span>{meal.carbs} g C</span>}
+              {NUTRIENTS.filter(n => meal[n] != null).map(n => (
+                <span key={n} title={NUTRIENT_LABEL[n]}>{meal[n]} g {NUTRIENT_SHORT[n]}</span>
+              ))}
             </span>
           </>
         )}

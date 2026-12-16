@@ -2,7 +2,7 @@ import './setup.js';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import {
-  requireVerifiedUser, asObject, parseUid, parseTimestamp, parseModules, TRAINEE_FIELDS,
+  requireVerifiedUser, asObject, parseUid, parseTimestamp, parseModules, parseNutrients, TRAINEE_FIELDS,
 } from './validate.js';
 import { requireCoach, requireClient, displayName } from './org.js';
 import type { Modules, Profile } from './types.js';
@@ -14,9 +14,10 @@ const db = () => getFirestore();
 const userRef = (uid: string) => db().collection('users').doc(uid);
 
 /**
- * Coach: change a client's modules and/or access end date, with the same
- * limits as an invite: modules within the org's plan (at least one on),
- * access no later than the org's end date.
+ * Coach: change a client's modules, access end date and/or nutrients shown,
+ * with the same limits as an invite: modules within the org's plan (at least
+ * one on), access no later than the org's end date. `nutrients: null` goes
+ * back to the org's default (docs/spec/nutrition.md §1).
  */
 export const trainerUpdateTrainee = onCall(async req => {
   const caller = requireVerifiedUser(req);
@@ -24,7 +25,8 @@ export const trainerUpdateTrainee = onCall(async req => {
   const uid = parseUid(data.uid);
   const modules: Modules | undefined = data.modules === undefined ? undefined : parseModules(data.modules, 'modules');
   const expiresAt = data.expiresAt === undefined ? undefined : parseTimestamp(data.expiresAt, 'expiresAt');
-  if (!modules && !expiresAt) throw new HttpsError('invalid-argument', 'Nothing to update.');
+  const nutrients = data.nutrients === undefined ? undefined : data.nutrients === null ? null : parseNutrients(data.nutrients);
+  if (!modules && !expiresAt && nutrients === undefined) throw new HttpsError('invalid-argument', 'Nothing to update.');
 
   await db().runTransaction(async tx => {
     const { orgId, org } = await requireCoach(tx, caller.uid);
@@ -45,6 +47,7 @@ export const trainerUpdateTrainee = onCall(async req => {
       }
       update.expiresAt = expiresAt;
     }
+    if (nutrients !== undefined) update.nutrients = nutrients ?? FieldValue.delete();
     tx.update(userRef(uid), update);
   });
   return { ok: true };
@@ -110,6 +113,17 @@ function parseKcal(v: unknown): number {
   return v;
 }
 
+/** Optional daily gram target: a whole number from 0 to 2000, or absent. */
+function parseGrams(v: unknown, field: string): number | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > 2000) {
+    throw new HttpsError('invalid-argument', `\`${field}\` must be a whole number of grams from 0 to 2000.`);
+  }
+  return v;
+}
+
+const GRAM_FIELDS = ['proteinG', 'carbsG', 'fatG', 'fiberG'] as const;
+
 function parseNote(v: unknown): string {
   if (v === undefined || v === null) return '';
   if (typeof v !== 'string' || v.length > 300) throw new HttpsError('invalid-argument', '`note` must be text of at most 300 characters.');
@@ -117,7 +131,8 @@ function parseNote(v: unknown): string {
 }
 
 /**
- * Trainer: set a client's daily calorie target from `date` on (spec §2, "Who
+ * Trainer: set a client's daily calorie target (and optional gram targets
+ * proteinG, carbsG, fatG, fiberG) from `date` on (spec §2, "Who
  * sets targets"). Adds a versioned target doc with setByRole 'trainer' and sets
  * targetsSetBy 'trainer' on the client, in one transaction; from then on only
  * the trainer changes the client's targets. The doc has the shape the app
@@ -131,6 +146,12 @@ export const trainerSetTargets = onCall(async req => {
   const date = parseDate(data.date);
   const targetCalories = parseKcal(data.targetCalories);
   const note = parseNote(data.note);
+  // Daily gram targets, versioned with the kcal target (docs/spec/nutrition.md §2); only those given are written.
+  const grams: Record<string, number> = {};
+  for (const f of GRAM_FIELDS) {
+    const g = parseGrams(data[f], f);
+    if (g !== undefined) grams[f] = g;
+  }
   const now = Date.now();
   const id = `cg_${now}`;
 
@@ -152,6 +173,7 @@ export const trainerSetTargets = onCall(async req => {
       id, date, targetCalories,
       calculatedMaintenance: typeof maintenance === 'number' ? maintenance : targetCalories,
       weightAtTime: typeof weight === 'number' ? weight : 0,
+      ...grams,
       note, setBy: caller.uid, setByName: displayName(me), setByRole: 'trainer', updatedAt: now,
       // Clients sync changes by syncedAt (firestore.rules); the commit time, like a client's serverTimestamp().
       syncedAt: FieldValue.serverTimestamp(),

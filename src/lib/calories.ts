@@ -50,3 +50,37 @@ export function kcalStatus(total: number, goal: number | null): KcalStatus {
   if (ratio >= 1 - KCAL_HIT_TOLERANCE) return 'hit';
   return 'partial';
 }
+
+/** Daily gram targets (docs/spec/nutrition.md §3). */
+export interface MacroTargets {
+  proteinG: number | null;
+  carbsG: number;
+  fatG: number;
+  fiberG: number;
+}
+
+const round5 = (n: number) => Math.max(0, Math.round(n / 5) * 5);
+
+/**
+ * Starting points for gram targets from a calorie target: protein 1.8 g per kg
+ * (none without a weight), fat 25% of kcal, fiber 14 g per 1,000 kcal, carbs
+ * what is left after protein and fat. Rounded to 5 g.
+ */
+export function suggestMacros(kcal: number, weightKg: number | null): MacroTargets {
+  const proteinG = weightKg && weightKg > 0 ? round5(weightKg * 1.8) : null;
+  const fatG = round5((kcal * 0.25) / 9);
+  const fiberG = round5((kcal / 1000) * 14);
+  const carbsG = round5((kcal - (proteinG ?? 0) * 4 - fatG * 9) / 4);
+  return { proteinG, carbsG, fatG, fiberG };
+}
+
+/** BMR × activity level, rounded; null when a detail is missing. */
+export function maintenanceFor(
+  p: { heightCm: number | null; dateOfBirth: string | null; sex: 'male' | 'female' | null; activityLevel: number | null } | null,
+  weightKg: number | null,
+): { bmr: number; maintenance: number; age: number } | null {
+  const age = getAge(p?.dateOfBirth ?? null);
+  if (!p || !weightKg || !p.heightCm || !p.sex || !p.activityLevel || age === null) return null;
+  const bmr = Math.round(calculateBMR(weightKg, p.heightCm, age, p.sex));
+  return { bmr, maintenance: Math.round(bmr * p.activityLevel), age };
+}

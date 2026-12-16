@@ -90,14 +90,16 @@ describe('nutrition stats', () => {
       id, date: '2026-11-05', name: 'Meal', category: 'lunch', kcal: 0, notes: '', estimateState: 'user-updated',
       createdAt: new Date().toISOString(), updatedAt: Date.now(), syncedAt: stamp(), ...extra,
     });
-    await log('n1', { kcal: 600, protein: 30, carbs: 70 });
+    await log('n1', { kcal: 600, protein: 30, carbs: 70, fat: 18, fiber: 9 });
     await log('n2', { kcal: 0, estimateState: 'pending' });
     const d = await eventually(`users/${uid}/stats/nutrition_2026`, x => x?.days?.['2026-11-05']?.meals === 2);
     expect(d!.year).toBe(2026);
-    expect(d!.days['2026-11-05']).toEqual({ kcal: 600, protein: 30, carbs: 70, meals: 2, pending: 1 });
+    // Fat and fiber are summed like protein and carbs; a log without them adds 0.
+    expect(d!.days['2026-11-05']).toEqual({ kcal: 600, protein: 30, carbs: 70, fat: 18, fiber: 9, meals: 2, pending: 1 });
 
-    await log('n2', { kcal: 400, protein: 20, carbs: 10, estimateState: 'ai-triggered' });
-    await eventually(`users/${uid}/stats/nutrition_2026`, x => x?.days?.['2026-11-05']?.kcal === 1000 && x.days['2026-11-05'].pending === 0);
+    await log('n2', { kcal: 400, protein: 20, carbs: 10, fat: 12.5, fiber: 4, estimateState: 'ai-triggered' });
+    const both = await eventually(`users/${uid}/stats/nutrition_2026`, x => x?.days?.['2026-11-05']?.kcal === 1000 && x.days['2026-11-05'].pending === 0);
+    expect(both!.days['2026-11-05']).toEqual({ kcal: 1000, protein: 50, carbs: 80, fat: 30.5, fiber: 13, meals: 2, pending: 0 });
 
     // Moving a log to another day updates both days; deleting the last one removes the day.
     await log('n2', { date: '2026-11-06', kcal: 400, protein: 20, carbs: 10, estimateState: 'ai-triggered' });

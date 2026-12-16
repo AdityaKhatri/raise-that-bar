@@ -167,7 +167,7 @@ export function closeOrg(
 
 /** A new org doc (createdBy: the admin). */
 export function newOrg(
-  fields: Pick<Org, 'name' | 'expiresAt' | 'planModules' | 'seatLimit' | 'coachLimit'> & Partial<Pick<Org, 'contactName' | 'contactEmail' | 'contactPhone' | 'status'>>,
+  fields: Pick<Org, 'name' | 'expiresAt' | 'planModules' | 'seatLimit' | 'coachLimit'> & Partial<Pick<Org, 'contactName' | 'contactEmail' | 'contactPhone' | 'status' | 'nutrients'>>,
   createdBy: string,
 ): Org {
   const now = Timestamp.now();

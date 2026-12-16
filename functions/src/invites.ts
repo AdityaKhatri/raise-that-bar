@@ -314,7 +314,11 @@ export const acceptInvite = onCall(async req => {
       // An invite never shortens access a personal user already has.
       const current = me?.role === 'personal' && me.status === 'active' ? me.expiresAt : null;
       if (current && current.toMillis() > invite.accessExpiresAt.toMillis()) update.expiresAt = current;
-      for (const f of [...TRAINEE_FIELDS, ...TRAINER_FIELDS]) update[f] = FieldValue.delete();
+      // A personal user stays personal and keeps an admin-set `nutrients`; a former client or coach loses theirs.
+      for (const f of [...TRAINEE_FIELDS, ...TRAINER_FIELDS]) {
+        if (f === 'nutrients' && me?.role === 'personal') continue;
+        update[f] = FieldValue.delete();
+      }
     }
 
     if (me) {

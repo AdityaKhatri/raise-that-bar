@@ -1,7 +1,7 @@
 import { HttpsError } from 'firebase-functions/v2/https';
 import type { CallableRequest } from 'firebase-functions/v2/https';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
-import type { Modules, OrgRole, ProfileStatus } from './types.js';
+import type { Modules, NutrientSet, OrgRole, ProfileStatus } from './types.js';
 
 // ─── Caller checks ───────────────────────────────────────────────────────────
 
@@ -37,8 +37,13 @@ export async function requireAdmin(req: CallableRequest<unknown>): Promise<strin
 
 /** Trainee fields from before organizations (ADR 0005); deleted wherever trainee fields are. */
 export const LEGACY_TRAINEE_FIELDS = ['trainerId', 'trainerName', 'trainerStatus', 'trainerExpiresAt', 'trainerPlanModules'];
-/** Trainee-only fields, cleared when a profile stops being a trainee. */
-export const TRAINEE_FIELDS = ['orgId', 'leadCoachId', 'leadCoachName', 'targetsSetBy', ...LEGACY_TRAINEE_FIELDS];
+/**
+ * Trainee-only fields, cleared when a profile stops being a trainee. `nutrients`
+ * is here so a client's coach-set choice goes when they leave, and a personal
+ * user's admin-set one goes when they join an org (its default applies); paths
+ * that keep someone personal (approve, personal invite) keep it.
+ */
+export const TRAINEE_FIELDS = ['orgId', 'leadCoachId', 'leadCoachName', 'targetsSetBy', 'nutrients', ...LEGACY_TRAINEE_FIELDS];
 /** Trainer-only fields, cleared when a profile stops being a trainer (planModules and seatLimit: before ADR 0005). */
 export const TRAINER_FIELDS = ['orgId', 'orgRole', 'planModules', 'seatLimit'];
 
@@ -146,6 +151,20 @@ export function parseCoachLimit(v: unknown): number {
     throw new HttpsError('invalid-argument', '`coachLimit` must be a whole number from 1 to 1000.');
   }
   return v;
+}
+
+/** Mirrors DEFAULT_NUTRIENTS in src/lib/nutrients.ts (docs/spec/nutrition.md §1). */
+export const DEFAULT_NUTRIENTS: NutrientSet = { protein: true, carbs: true, fiber: true, fat: false };
+const NUTRIENT_KEYS = ['protein', 'carbs', 'fiber', 'fat'] as const;
+
+/** Exactly { protein, carbs, fiber, fat }, each a boolean. */
+export function parseNutrients(v: unknown, field = 'nutrients'): NutrientSet {
+  const o = v as Record<string, unknown> | null;
+  const ok = !!o && typeof o === 'object' && !Array.isArray(o)
+    && Object.keys(o).length === NUTRIENT_KEYS.length
+    && NUTRIENT_KEYS.every(k => typeof o[k] === 'boolean');
+  if (!ok) throw new HttpsError('invalid-argument', `\`${field}\` must be { protein, carbs, fiber, fat }, each true or false.`);
+  return { protein: o!.protein as boolean, carbs: o!.carbs as boolean, fiber: o!.fiber as boolean, fat: o!.fat as boolean };
 }
 
 export function parsePlanModules(v: unknown): Modules {

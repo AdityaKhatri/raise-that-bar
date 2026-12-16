@@ -185,6 +185,8 @@ export interface NutritionDay {
   kcal: number;
   protein: number;
   carbs: number;
+  fat: number;
+  fiber: number;
   /** Meals still waiting for an AI estimate (their kcal is 0). */
   pending: number;
   target: number | null;
@@ -211,7 +213,11 @@ export function nutritionDays(logs: NutritionLog[], targets: CalorieGoalLog[], d
     const pending = meals.filter(l => l.estimateState === 'pending').length;
     const target = targetOn(targets, date)?.targetCalories ?? null;
     const status: DayStatus = pending > 0 ? 'pending' : kcal <= 0 ? 'empty' : kcalStatus(kcal, target);
-    return { date, meals, mealCount: meals.length, kcal, protein: sum(l => l.protein), carbs: sum(l => l.carbs), pending, target, status };
+    return {
+      date, meals, mealCount: meals.length, kcal,
+      protein: sum(l => l.protein), carbs: sum(l => l.carbs), fat: sum(l => l.fat), fiber: sum(l => l.fiber),
+      pending, target, status,
+    };
   });
 }
 
@@ -226,7 +232,11 @@ export function nutritionDaysFromTotals(totals: Map<string, DaySummary>, targets
     const pending = t?.pending ?? 0;
     const target = targetOn(targets, date)?.targetCalories ?? null;
     const status: DayStatus = pending > 0 ? 'pending' : kcal <= 0 ? 'empty' : kcalStatus(kcal, target);
-    return { date, meals: [], mealCount: t?.meals ?? 0, kcal, protein: t?.protein ?? 0, carbs: t?.carbs ?? 0, pending, target, status };
+    return {
+      date, meals: [], mealCount: t?.meals ?? 0, kcal,
+      protein: t?.protein ?? 0, carbs: t?.carbs ?? 0, fat: t?.fat ?? 0, fiber: t?.fiber ?? 0,
+      pending, target, status,
+    };
   });
 }
 

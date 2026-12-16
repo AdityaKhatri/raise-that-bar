@@ -37,7 +37,9 @@ const TRAINER: Account = { uid: 'local_subina', email: 'subina@example.com', nam
 const COACH: Account = { uid: 'local_ravi', email: 'ravi@example.com', name: 'Ravi' };
 const ORG = { id: 'local_org_subina', name: 'Subina\'s team', seatLimit: 5, coachLimit: 3 };
 const CLIENTS = [
-  { uid: 'local_client_asha', email: 'asha@example.com', name: 'Asha', modules: both, expiresAt: inDays(300), sex: 'female' as const, bodyweight: 66, strength: 0.9 },
+  { uid: 'local_client_asha', email: 'asha@example.com', name: 'Asha', modules: both, expiresAt: inDays(300), sex: 'female' as const, bodyweight: 66, strength: 0.9,
+    // Her coaches show her fat too (the default hides it).
+    nutrients: { protein: true, carbs: true, fiber: true, fat: true } },
   // Workouts only, and access ending soon, to see the module gating and the warning badge.
   { uid: 'local_client_bikash', email: 'bikash@example.com', name: 'Bikash', modules: { workout: true, nutrition: false }, expiresAt: inDays(10), sex: 'male' as const, bodyweight: 80, strength: 1.4 },
 ];
@@ -111,7 +113,8 @@ for (const c of CLIENTS) {
   const docs = sampleClientDocs({ uid: c.uid, name: c.name, modules: c.modules, sex: c.sex, bodyweight: c.bodyweight, strength: c.strength,
     trainer: lead, coEditor: { uid: COACH.uid, name: COACH.name } });
   await writeClient(db, db.collection('users').doc(c.uid),
-    traineeProfile({ email: c.email, name: c.name, modules: c.modules, expiresAt: c.expiresAt }, ORG.id, lead), docs);
+    traineeProfile({ email: c.email, name: c.name, modules: c.modules, expiresAt: c.expiresAt,
+      nutrients: 'nutrients' in c ? c.nutrients : undefined }, ORG.id, lead), docs);
   console.log(`  ${c.name} <${c.email}>: ${countDocs(docs)}`);
 }
 

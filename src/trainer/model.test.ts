@@ -194,8 +194,8 @@ describe('nutritionDaysFromTotals', () => {
   const target = (date: string, kcal: number) => ({ id: `cg_${date}`, date, targetCalories: kcal, calculatedMaintenance: 2200, weightAtTime: 70, note: '', updatedAt: 1 });
   it('matches nutritionDays from the day totals: status, target in force, meal count', () => {
     const totals = new Map([
-      ['2026-12-13', { kcal: 1700, protein: 90, carbs: 200, meals: 3, pending: 0 }],
-      ['2026-12-14', { kcal: 400, protein: 20, carbs: 50, meals: 2, pending: 1 }],
+      ['2026-12-13', { kcal: 1700, protein: 90, carbs: 200, fat: 50, fiber: 25, meals: 3, pending: 0 }],
+      ['2026-12-14', { kcal: 400, protein: 20, carbs: 50, fat: 10, fiber: 5, meals: 2, pending: 1 }],
     ]);
     const days = nutritionDaysFromTotals(totals, [target('2026-11-01', 1700)], ['2026-12-12', '2026-12-13', '2026-12-14']);
     expect(days.map(d => [d.date, d.status, d.kcal, d.mealCount, d.target])).toEqual([
