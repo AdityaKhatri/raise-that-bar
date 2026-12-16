@@ -7,6 +7,8 @@ export type OrgRole = 'manager' | 'coach';
 export type OrgStatus = 'active' | 'disabled' | 'closed';
 export type ProfileStatus = 'pending' | 'active' | 'disabled';
 export type Modules = { workout: boolean; nutrition: boolean };
+/** Nutrients a user sees (docs/spec/nutrition.md §1). Mirrors src/lib/nutrients.ts. */
+export type NutrientSet = { protein: boolean; carbs: boolean; fiber: boolean; fat: boolean };
 
 export type Profile = {
   email: string;
@@ -23,6 +25,8 @@ export type Profile = {
   leadCoachId?: string;
   leadCoachName?: string;
   targetsSetBy?: 'self' | 'trainer';
+  /** Nutrients shown: a personal user's set by the admin, a client's by a coach; absent = the org's, else the default. */
+  nutrients?: NutrientSet;
   /** Self-signup on its free trial: no grace after expiresAt. Cleared once access is granted another way. */
   trial?: boolean;
   /** Before ADR 0005 only; adminMigrateOrgs moves and deletes them. */
@@ -88,6 +92,8 @@ export type Org = {
   planModules: Modules;
   seatLimit: number;
   coachLimit: number;
+  /** Default nutrients shown to the org's clients and coaches. */
+  nutrients?: NutrientSet;
   createdAt: Timestamp;
   createdBy: string;
   updatedAt: Timestamp;

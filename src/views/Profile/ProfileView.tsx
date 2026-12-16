@@ -19,13 +19,21 @@ import { ContactLine } from '../../access/ContactLine';
 import { OrgLogo } from '../../components/OrgLogo/OrgLogo';
 import { useDataChanged } from '../../hooks/useDataChanged';
 import { ensureAllHistory } from '../../sync/history';
+import { useNutrients } from '../../hooks/useNutrients';
+import { gramsOf, gramsText, targetFields } from '../../lib/nutrients';
+import type { NutrientSet } from '../../lib/nutrients';
+import { GramTargetsCard, NutrientsToTrack } from './NutrientTargets';
+import { WaterGoalForm } from '../../components/Water/WaterCard';
+import { formatMl, waterGoalFor } from '../../lib/hydration';
 import './Profile.css';
 
 const TODAY = today();
 
 export function ProfileView() {
   const modules = useModules();
-  const accountProfile = useAccount()?.profile ?? null;
+  const account = useAccount();
+  const accountProfile = account?.profile ?? null;
+  const nutrients = useNutrients();
   // A trainer who sets targets owns them: shown here, changed only by the trainer.
   const targetsByTrainer = accountProfile?.targetsSetBy === 'trainer';
   const [profile, setProfileState] = useState<ProfileRecord>({
@@ -86,6 +94,8 @@ export function ProfileView() {
       calculatedMaintenance: tdee ?? kcal,
       weightAtTime: latestBw.weight,
       note: '',
+      // The gram targets carry over to the new kcal goal (Suggest refits them).
+      ...targetFields(gramsOf(activeGoal)),
     });
     setActiveGoal(goal);
     setGoalToast(`Goal set to ${kcal.toLocaleString()} kcal`);
@@ -235,7 +245,7 @@ export function ProfileView() {
             <div className="profile-section-label">Calorie goal</div>
 
             {targetsByTrainer ? (
-              <TrainerGoal goal={activeGoal} />
+              <TrainerGoal goal={activeGoal} shown={nutrients} />
             ) : !canShowCalorieSection ? (
               <div className="profile-card">
                 <div className="profile-field last">
@@ -336,12 +346,60 @@ export function ProfileView() {
                   </div>
                 )}
 
+                {canCalculate && activeGoal && (
+                  <GramTargetsCard
+                    key={activeGoal.id}
+                    goal={activeGoal}
+                    shown={nutrients}
+                    weightKg={toKg(latestBw!.weight, latestBw!.unit ?? profile.unit)}
+                    date={TODAY}
+                    onSaved={g => {
+                      setActiveGoal(g);
+                      setGoalToast('Saved your gram targets');
+                      setTimeout(() => setGoalToast(''), 2500);
+                    }}
+                  />
+                )}
+
                 {/* Toast */}
                 {goalToast && (
                   <div className="cal-toast">{goalToast}</div>
                 )}
               </>
             )}
+            {/* Legacy mode has no admin or coach: the user picks what to track. */}
+            {!account && <NutrientsToTrack value={nutrients} />}
+          </section>}
+
+          {/* ── Water goal (docs/spec/nutrition.md §6) ── */}
+          {modules.nutrition && <section className="profile-section">
+            <div className="profile-section-label">Water goal</div>
+            {(() => {
+              const water = waterGoalFor(activeGoal, profile);
+              if (water?.by === 'coach') {
+                return (
+                  <div className="profile-card">
+                    <div className="profile-field">
+                      <span className="profile-field-label">Water a day</span>
+                      <span style={{ fontFamily: 'var(--num)', fontSize: 14, color: 'var(--fg)' }}>{formatMl(water.ml)}</span>
+                    </div>
+                    <div className="profile-field last">
+                      <span className="profile-field-hint">Set by {water.byName || 'your coach'}. Ask them to change it.</span>
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <div className="profile-card cal-card">
+                  <WaterGoalForm
+                    key={profile.updatedAt}
+                    initial={profile.waterGoalMl ?? null}
+                    weightKg={latestBw ? toKg(latestBw.weight, latestBw.unit ?? profile.unit) : null}
+                    onSave={ml => saveProfile({ ...profile, waterGoalMl: ml })}
+                  />
+                </div>
+              );
+            })()}
           </section>}
 
           {/* ── Settings ── */}
@@ -728,7 +786,8 @@ function CoachedByField({ org, leadCoachName }: { org: OrgDoc | null; leadCoachN
 }
 
 /** The calorie target the trainer set: read-only here. */
-function TrainerGoal({ goal }: { goal: CalorieGoalLog | null }) {
+function TrainerGoal({ goal, shown }: { goal: CalorieGoalLog | null; shown: NutrientSet }) {
+  const grams = goal ? gramsText(gramsOf(goal), shown) : '';
   return (
     <div className="profile-card">
       <div className="profile-field">
@@ -737,6 +796,12 @@ function TrainerGoal({ goal }: { goal: CalorieGoalLog | null }) {
           {goal ? `${goal.targetCalories.toLocaleString()} kcal` : 'Not set yet'}
         </span>
       </div>
+      {grams && (
+        <div className="profile-field">
+          <span className="profile-field-label">Grams a day</span>
+          <span style={{ fontFamily: 'var(--body)', fontSize: 14, color: 'var(--fg)' }}>{grams}</span>
+        </div>
+      )}
       {goal?.note && (
         <div className="profile-field">
           <span className="profile-field-hint">{goal.note}</span>

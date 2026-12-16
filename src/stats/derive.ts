@@ -8,7 +8,7 @@
 // the two.
 
 import {
-  BODYWEIGHT_DOC, NUTRITION_PREFIX, TRAINING_PREFIX, summarizeDay,
+  BODYWEIGHT_DOC, NUTRITION_PREFIX, TRAINING_PREFIX, daySummary, summarizeDay,
 } from '../../functions/src/shared/stats';
 import type { BodyweightEntry, DaySummary, FoodLogLike, SessionSummary } from '../../functions/src/shared/stats';
 import { addDays } from '../lib/date';
@@ -20,7 +20,8 @@ export type { BodyweightEntry, DaySummary, ExerciseSummary, SessionSummary } fro
 export interface StatsDoc {
   id: string;
   sessions?: Record<string, Omit<SessionSummary, 'id'>>;
-  days?: Record<string, DaySummary>;
+  /** Days summarised before fat and fiber were logged lack them (daySummary fills 0). */
+  days?: Record<string, Partial<DaySummary>>;
   entries?: Record<string, BodyweightEntry>;
   updatedAt?: number;
 }
@@ -44,7 +45,8 @@ export function daysFromDocs(docs: StatsDoc[]): Map<string, DaySummary> {
   const out = new Map<string, DaySummary>();
   for (const d of docs) {
     if (!d.id.startsWith(NUTRITION_PREFIX) || !d.days) continue;
-    for (const [date, day] of Object.entries(d.days)) out.set(date, day);
+    // Days summarised before fat and fiber were logged lack them: read as 0.
+    for (const [date, day] of Object.entries(d.days)) out.set(date, daySummary(day));
   }
   return out;
 }

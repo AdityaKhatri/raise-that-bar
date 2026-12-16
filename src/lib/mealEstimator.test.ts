@@ -11,7 +11,7 @@ const { estimateMeals, AI_LIMIT_MESSAGE } = await import('./mealEstimator');
 const { today } = await import('./date');
 
 function geminiReply(ids: string[]) {
-  const text = JSON.stringify(ids.map(id => ({ id, title: `Meal ${id}`, total_cal: 400, total_protein: 20, total_carbs: 50, status: 'success' })));
+  const text = JSON.stringify(ids.map(id => ({ id, title: `Meal ${id}`, total_cal: 400, total_protein: 20, total_carbs: 50, total_fat: 12, total_fiber: 6, status: 'success' })));
   return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }), { status: 200 });
 }
 
@@ -32,6 +32,7 @@ describe('estimateMeals daily limit', () => {
     const results = await estimateMeals(meals(5));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(results.slice(0, 3).every(r => r.ok)).toBe(true);
+    expect(results[0]).toMatchObject({ protein: 20, carbs: 50, fat: 12, fiber: 6 });
     expect(results.slice(3)).toEqual([
       { id: 'm3', ok: false, error: AI_LIMIT_MESSAGE, limited: true },
       { id: 'm4', ok: false, error: AI_LIMIT_MESSAGE, limited: true },

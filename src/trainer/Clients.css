@@ -358,6 +358,28 @@
 .cl-check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--fg); cursor: pointer; }
 .cl-check.is-off { color: var(--fg-mute); cursor: default; }
 
+/* ── Body and estimate, targets (ClientTargets.tsx) ── */
+
+.cl-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cl-body,
+.cl-body__estimate { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 10px; margin: 0; }
+.cl-body__estimate { padding-top: 12px; border-top: 1px solid var(--line); }
+.cl-body__stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cl-body__stat dd { margin: 0; }
+.cl-body__val { font-family: var(--num); font-size: 15px; color: var(--fg); }
+.cl-body__sub { font-size: 11px; color: var(--fg-mute); }
+.cl-presets { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.cl-preset {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 8px 2px; background: var(--bg); color: var(--fg);
+  border: 1px solid var(--line); border-radius: 6px; cursor: pointer;
+}
+.cl-preset:hover:not(:disabled) { border-color: var(--line-2); background: var(--surface-2); }
+.cl-preset.is-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.cl-preset:disabled { cursor: default; opacity: 0.6; }
+.cl-preset__label { font-family: var(--num); font-size: 12px; font-weight: 700; }
+.cl-preset__sub { font-family: var(--num); font-size: 10px; color: var(--fg-mute); }
+
 /* ── Team ───────────────────────────────────────────────────────────────── */
 
 .cl-team { display: flex; flex-direction: column; gap: 14px; }

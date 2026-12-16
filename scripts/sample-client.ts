@@ -6,6 +6,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import type { DocumentData, DocumentReference, Firestore } from 'firebase-admin/firestore';
 
 export type Modules = { workout: boolean; nutrition: boolean };
+export type NutrientSet = { protein: boolean; carbs: boolean; fiber: boolean; fat: boolean };
 export interface ClientDoc { coll: string; id: string; data: DocumentData }
 
 export interface SampleOptions {
@@ -25,7 +26,7 @@ export interface SampleOptions {
 
 export const SUBCOLLECTIONS = [
   'sessions', 'workouts', 'plan', 'exercises', 'bodyweight', 'bodyProfile', 'foodLogs', 'targets', 'assignedWorkouts', 'sessionComments',
-  'nutritionComments',
+  'nutritionComments', 'bottles', 'waterLogs',
 ];
 
 /**
@@ -34,7 +35,7 @@ export const SUBCOLLECTIONS = [
  * as lead coach. Their access is their own `expiresAt` within the org's.
  */
 export function traineeProfile(
-  o: { email: string; name: string; modules: Modules; expiresAt: Timestamp | null },
+  o: { email: string; name: string; modules: Modules; expiresAt: Timestamp | null; nutrients?: NutrientSet },
   orgId: string,
   lead: { uid: string; name: string } | null,
 ): DocumentData {
@@ -52,6 +53,8 @@ export function traineeProfile(
     ...(lead ? { approvedBy: lead.uid, leadCoachId: lead.uid, leadCoachName: lead.name } : {}),
     orgId,
     targetsSetBy: 'self',
+    // Nutrients shown, set by a coach (docs/spec/nutrition.md §1); absent = the org's default.
+    ...(o.nutrients ? { nutrients: { ...o.nutrients } } : {}),
   };
 }
 
@@ -104,27 +107,27 @@ const TEMPLATES = [
   { id: 'w_sample_upper', name: 'Upper Body A', blocks: UPPER },
   { id: 'w_sample_lower', name: 'Lower Body A', blocks: LOWER },
 ];
-// [name, kcal, protein, carbs, what the client typed when the AI estimated it]
+// [name, kcal, protein, carbs, fat, fiber, what the client typed when the AI estimated it]
 const MEALS = [
   { category: 'breakfast', time: '08:00', options: [
-    ['Oats with banana and peanut butter', 480, 16, 70, 'bowl of oats with a banana and a spoon of peanut butter'],
-    ['Eggs and toast', 420, 24, 35, '2 scrambled eggs, 2 slices brown toast with butter'],
-    ['Greek yogurt with granola', 380, 22, 48, 'greek yogurt 200g with granola and honey'],
+    ['Oats with banana and peanut butter', 480, 16, 70, 14, 9, 'bowl of oats with a banana and a spoon of peanut butter'],
+    ['Eggs and toast', 420, 24, 35, 20, 5, '2 scrambled eggs, 2 slices brown toast with butter'],
+    ['Greek yogurt with granola', 380, 22, 48, 10, 3, 'greek yogurt 200g with granola and honey'],
   ] },
   { category: 'lunch', time: '13:00', options: [
-    ['Dal bhat with chicken curry', 720, 38, 95, 'dal bhat with chicken curry and saag, one refill of rice'],
-    ['Chicken rice bowl', 650, 42, 80, 'chicken rice bowl from the canteen'],
-    ['Veg momo (10)', 560, 18, 82, '10 veg momos with achar'],
+    ['Dal bhat with chicken curry', 720, 38, 95, 22, 12, 'dal bhat with chicken curry and saag, one refill of rice'],
+    ['Chicken rice bowl', 650, 42, 80, 16, 4, 'chicken rice bowl from the canteen'],
+    ['Veg momo (10)', 560, 18, 82, 18, 6, '10 veg momos with achar'],
   ] },
   { category: 'snack', time: '16:30', options: [
-    ['Protein shake', 180, 30, 6, 'one scoop whey in water'],
-    ['Apple and almonds', 240, 6, 25, 'an apple and a handful of almonds'],
-    ['Roasted chana', 210, 11, 30, 'small bowl of roasted chana'],
+    ['Protein shake', 180, 30, 6, 2, 0, 'one scoop whey in water'],
+    ['Apple and almonds', 240, 6, 25, 14, 6, 'an apple and a handful of almonds'],
+    ['Roasted chana', 210, 11, 30, 4, 9, 'small bowl of roasted chana'],
   ] },
   { category: 'dinner', time: '20:00', options: [
-    ['Grilled fish with vegetables', 520, 40, 30, 'grilled fish fillet with mixed vegetables'],
-    ['Chicken thukpa', 560, 34, 60, 'big bowl of chicken thukpa'],
-    ['Paneer with roti', 610, 28, 55, 'paneer curry with 2 roti'],
+    ['Grilled fish with vegetables', 520, 40, 30, 24, 7, 'grilled fish fillet with mixed vegetables'],
+    ['Chicken thukpa', 560, 34, 60, 16, 5, 'big bowl of chicken thukpa'],
+    ['Paneer with roti', 610, 28, 55, 32, 6, 'paneer curry with 2 roti'],
   ] },
 ] as const;
 
@@ -173,7 +176,8 @@ export function sampleClientDocs(o: SampleOptions): ClientDoc[] {
 
   put('bodyProfile', 'profile', {
     id: 'profile', name: o.name, dateOfBirth: '1996-04-12', heightCm: o.sex === 'female' ? 165 : 176, sex: o.sex,
-    activityLevel: 1.55, unit: 'kg', goalWeight: Math.round(o.bodyweight - 4), updatedAt: now - 43 * DAY,
+    activityLevel: 1.55, unit: 'kg', goalWeight: Math.round(o.bodyweight - 4),
+    ...(o.modules.nutrition ? { waterGoalMl: 2500 } : {}), updatedAt: now - 43 * DAY,
   });
 
   // Bodyweight every other day, drifting down.
@@ -285,7 +289,7 @@ export function sampleClientDocs(o: SampleOptions): ClientDoc[] {
       MEALS.forEach((m, i) => {
         if (m.category === 'snack' && offset % 3 === 0) return;
         if (offset === 0 && i >= 2) return; // today is still going
-        const [name, kcal, protein, carbs, typed] = m.options[(offset + 21 + i) % m.options.length];
+        const [name, kcal, protein, carbs, fat, fiber, typed] = m.options[(offset + 21 + i) % m.options.length];
         const [h, min] = m.time.split(':').map(Number);
         const at = dayAt(offset, h, min);
         const id = `nl_sample_${date}_${i}`;
@@ -301,11 +305,35 @@ export function sampleClientDocs(o: SampleOptions): ClientDoc[] {
         // Every third meal was estimated by the AI from what the client typed.
         const ai = (offset + i) % 3 === 0;
         put('foodLogs', id, {
-          id, date, name, category: m.category, kcal, protein, carbs, time: m.time,
+          id, date, name, category: m.category, kcal, protein, carbs, fat, fiber, time: m.time,
           notes: m.category === 'lunch' && offset % 4 === 0 ? 'Ate out with friends, portion was big.' : '',
           ...(ai ? { aiDescription: typed } : {}),
           estimateState: ai ? 'ai-triggered' : 'user-updated', createdAt: at.toISOString(), updatedAt: at.getTime(),
         });
+      });
+    }
+    // Hydration (docs/spec/nutrition.md §6): a bottle of their own next to the
+    // defaults, and six days of taps (goal 2.5 L: reached on most past days,
+    // today still going).
+    put('bottles', 'bt_sample_tumbler', {
+      id: 'bt_sample_tumbler', name: 'Gym tumbler', ml: 750, kind: 'tumbler', color: 'coral', order: 3,
+      archived: false, updatedAt: dayAt(-10, 18).getTime(),
+    });
+    const WATER_DAYS: [number, [string, string | null, number][]][] = [
+      [-5, [['08:30', 'bt_default_500', 500], ['11:00', 'bt_sample_tumbler', 750], ['14:00', 'bt_default_1000', 1000], ['19:30', 'bt_default_300', 300]]],
+      [-4, [['09:00', 'bt_default_500', 500], ['13:15', 'bt_default_500', 500], ['17:45', 'bt_sample_tumbler', 750]]],
+      [-3, [['08:15', 'bt_default_1000', 1000], ['12:30', 'bt_sample_tumbler', 750], ['16:00', 'bt_default_500', 500], ['21:00', 'bt_default_300', 300]]],
+      [-2, [['08:45', 'bt_default_500', 500], ['11:30', 'bt_sample_tumbler', 750], ['15:00', 'bt_default_1000', 1000], ['20:00', null, 250]]],
+      [-1, [['07:50', 'bt_sample_tumbler', 750], ['12:00', 'bt_default_1000', 1000], ['18:10', 'bt_sample_tumbler', 750]]],
+      [0, [['08:10', 'bt_default_500', 500], ['10:40', 'bt_sample_tumbler', 375]]],
+    ];
+    for (const [offset, taps] of WATER_DAYS) {
+      const date = iso(dayAt(offset));
+      taps.forEach(([time, bottleId, ml], k) => {
+        const [h, min] = time.split(':').map(Number);
+        const at = dayAt(offset, h, min);
+        const id = `wl_sample_${date}_${k}`;
+        put('waterLogs', id, { id, date, ml, bottleId, time, createdAt: at.toISOString(), updatedAt: at.getTime() });
       });
     }
     if (o.trainer) {

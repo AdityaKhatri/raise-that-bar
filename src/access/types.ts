@@ -2,6 +2,8 @@
 // Timestamps are converted to epoch ms when the doc is read, so everything here
 // is plain data. Keep in step with functions/src/types.ts.
 
+import type { NutrientSet } from '../lib/nutrients';
+
 export type Role = 'admin' | 'trainer' | 'trainee' | 'personal';
 export type ProfileStatus = 'pending' | 'active' | 'disabled';
 export type Modules = { workout: boolean; nutrition: boolean };
@@ -34,6 +36,8 @@ export interface AccessProfile {
   leadCoachId?: string;
   leadCoachName?: string;
   targetsSetBy?: 'self' | 'trainer';
+  /** Nutrients shown (docs/spec/nutrition.md §1): a personal user's set by the admin, a client's by a coach. */
+  nutrients?: NutrientSet;
   /** Self-signup on its free trial (no grace after expiresAt). */
   trial?: boolean;
   /** Before organizations; the admin view shows them until adminMigrateOrgs moves the trainer. */
@@ -66,6 +70,8 @@ export interface OrgDoc extends OrgInfo {
   logo: string | null;
   seatLimit: number;
   coachLimit: number;
+  /** The default nutrients shown to the org's clients and coaches. */
+  nutrients?: NutrientSet;
   createdAt: number;
   updatedAt: number;
 }

@@ -112,6 +112,20 @@ describe('trainerUpdateTrainee', () => {
     const dc = await user(clientProfile(d.orgId));
     await expectCode(d.call('trainerUpdateTrainee', { uid: dc.uid, expiresAt: inFuture(10) }), 'permission-denied');
   });
+
+  it('sets the nutrients a client sees, and null goes back to the org\'s default', async () => {
+    const t = await coach();
+    const c = await user(clientProfile(t.orgId));
+    const all = { protein: true, carbs: true, fiber: true, fat: true };
+    await t.call('trainerUpdateTrainee', { uid: c.uid, nutrients: all });
+    expect((await profileOf(c.uid))?.nutrients).toEqual(all);
+    await t.call('trainerUpdateTrainee', { uid: c.uid, nutrients: null });
+    const p = await profileOf(c.uid);
+    expect(p && 'nutrients' in p).toBe(false);
+    expect(p?.orgId).toBe(t.orgId);
+    await expectCode(t.call('trainerUpdateTrainee', { uid: c.uid, nutrients: { protein: true } }), 'invalid-argument', /nutrients/);
+    await expectCode(t.call('trainerUpdateTrainee', { uid: c.uid, nutrients: 'all' }), 'invalid-argument', /nutrients/);
+  });
 });
 
 describe('trainerRemoveTrainee', () => {
@@ -207,6 +221,36 @@ describe('trainerSetTargets', () => {
     const c = await user(nutritionClient(t.orgId));
     const r = await t.call('trainerSetTargets', { uid: c.uid, date: '2026-12-10', targetCalories: 2100 }) as { id: string };
     expect(await doc(`users/${c.uid}/targets/${r.id}`)).toMatchObject({ calculatedMaintenance: 2100, weightAtTime: 0, note: '' });
+  });
+
+  it('writes the gram targets given with the kcal target, and only those', async () => {
+    const t = await nutritionCoach();
+    const c = await user(nutritionClient(t.orgId));
+    const r = await t.call('trainerSetTargets', {
+      uid: c.uid, date: '2026-12-10', targetCalories: 2100, proteinG: 140, carbsG: 230, fiberG: 30,
+    }) as { id: string };
+    const written = await doc(`users/${c.uid}/targets/${r.id}`);
+    expect(written).toMatchObject({ targetCalories: 2100, proteinG: 140, carbsG: 230, fiberG: 30 });
+    expect(written && 'fatG' in written).toBe(false);
+    const ok = { uid: c.uid, date: '2026-12-11', targetCalories: 2100 };
+    await expectCode(t.call('trainerSetTargets', { ...ok, proteinG: 2001 }), 'invalid-argument', /proteinG/);
+    await expectCode(t.call('trainerSetTargets', { ...ok, fatG: -5 }), 'invalid-argument', /fatG/);
+    await expectCode(t.call('trainerSetTargets', { ...ok, carbsG: 200.5 }), 'invalid-argument', /carbsG/);
+    await expectCode(t.call('trainerSetTargets', { ...ok, fiberG: '30' }), 'invalid-argument', /fiberG/);
+  });
+
+  it('writes a water goal given with the targets (docs/spec/nutrition.md §6)', async () => {
+    const t = await nutritionCoach();
+    const c = await user(nutritionClient(t.orgId));
+    const r = await t.call('trainerSetTargets', { uid: c.uid, date: '2026-12-10', targetCalories: 2100, waterMl: 3000 }) as { id: string };
+    expect(await doc(`users/${c.uid}/targets/${r.id}`)).toMatchObject({ waterMl: 3000 });
+    const none = await t.call('trainerSetTargets', { uid: c.uid, date: '2026-12-11', targetCalories: 2100, waterMl: null }) as { id: string };
+    const written = await doc(`users/${c.uid}/targets/${none.id}`);
+    expect(written && 'waterMl' in written).toBe(false);
+    const ok = { uid: c.uid, date: '2026-12-12', targetCalories: 2100 };
+    await expectCode(t.call('trainerSetTargets', { ...ok, waterMl: 499 }), 'invalid-argument', /waterMl/);
+    await expectCode(t.call('trainerSetTargets', { ...ok, waterMl: 8001 }), 'invalid-argument', /waterMl/);
+    await expectCode(t.call('trainerSetTargets', { ...ok, waterMl: 2500.5 }), 'invalid-argument', /waterMl/);
   });
 
   it('only a coach of the client\'s open org, with Nutrition on, and with a valid target', async () => {

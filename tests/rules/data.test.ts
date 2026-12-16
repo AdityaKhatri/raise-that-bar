@@ -132,6 +132,13 @@ const dayComment = (id: string, authorId: string, updatedAt = NOW) => ({
   id, date: '2026-12-10', text: 'Good protein today, add some veg at dinner.', authorId, authorName: 'Coach X',
   createdAt: NOW, updatedAt, syncedAt: stamp(),
 });
+const bottle = (id: string, updatedAt = NOW) => ({
+  id, name: 'Gym tumbler', ml: 750, kind: 'tumbler', color: 'coral', order: 3, archived: false, updatedAt, syncedAt: stamp(),
+});
+const waterLog = (id: string, updatedAt = NOW) => ({
+  id, date: '2026-12-10', ml: 500, bottleId: 'bt_default_500', time: '09:10',
+  createdAt: new Date(NOW).toISOString(), updatedAt, syncedAt: stamp(),
+});
 const tomb = (updatedAt = NOW) => ({ deleted: true, updatedAt, syncedAt: stamp() });
 const omit = (d: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== key));
 const orgWorkout = (id: string, updatedBy: string) => ({
@@ -166,6 +173,8 @@ beforeAll(async () => {
     await setDoc(doc(fs, 'users', 'traineeT1', 'sessionComments', 'cOld'), comment('cOld', 'trainerY'));
     await setDoc(doc(fs, 'users', 'traineeT1', 'nutritionComments', 'nc1'), dayComment('nc1', 'trainerX'));
     await setDoc(doc(fs, 'users', 'traineeT1', 'nutritionComments', 'ncOld'), dayComment('ncOld', 'trainerY'));
+    await setDoc(doc(fs, 'users', 'traineeT1', 'bottles', 'bt_1'), bottle('bt_1'));
+    await setDoc(doc(fs, 'users', 'traineeT1', 'waterLogs', 'wl_1'), waterLog('wl_1'));
     await setDoc(doc(fs, 'users', 'traineeT1', 'stats', 'training_2026'), {
       id: 'training_2026', year: 2026, sessions: {}, updatedAt: NOW, syncedAt: stamp(),
     });
@@ -336,6 +345,16 @@ describe('targets', () => {
     await assertFails(setDoc(ref('traineeT1', 'traineeT1', 'targets', 'cg_trainer'), target('cg_trainer', 'traineeT1')));
     await assertFails(setDoc(ref('traineeT1', 'traineeT1', 'targets', 'cg_trainer'), tomb()));
   });
+  it('owner sets daily gram targets with the kcal target: whole grams 0..2000', async () => {
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'targets', 'cg_g1'),
+      { ...target('cg_g1', 'alice'), proteinG: 150, carbsG: 250, fatG: 70, fiberG: 35 }));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'targets', 'cg_g2'), { ...target('cg_g2', 'alice'), proteinG: 0 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'targets', 'cg_g3'), { ...target('cg_g3', 'alice'), proteinG: 2001 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'targets', 'cg_g4'), { ...target('cg_g4', 'alice'), fatG: -1 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'targets', 'cg_g5'), { ...target('cg_g5', 'alice'), fiberG: 30.5 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'targets', 'cg_g6'), { ...target('cg_g6', 'alice'), carbsG: '200' }));
+    await assertFails(setDoc(ref('alice', 'alice', 'targets', 'cg_g7'), { ...target('cg_g7', 'alice'), sugarG: 50 }));
+  });
 });
 
 describe('validation', () => {
@@ -360,6 +379,12 @@ describe('validation', () => {
     await assertFails(setDoc(ref('alice', 'alice', 'bodyweight', '2026-12-12'), { ...bodyweight('2026-12-12'), weight: -5 }));
     await assertFails(setDoc(ref('alice', 'alice', 'foodLogs', 'nl_n'), { ...foodLog('nl_n'), kcal: -1 }));
   });
+  it('food logs carry fat and fiber grams (0..5000)', async () => {
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'foodLogs', 'nl_f1'), { ...foodLog('nl_f1'), fat: 18.5, fiber: 9 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'foodLogs', 'nl_f2'), { ...foodLog('nl_f2'), fat: -1 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'foodLogs', 'nl_f3'), { ...foodLog('nl_f3'), fiber: 5001 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'foodLogs', 'nl_f4'), { ...foodLog('nl_f4'), fiber: '9' }));
+  });
   it('the doc id must match the record key', async () => {
     await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'other'), session('v5')));
     await assertFails(setDoc(ref('alice', 'alice', 'bodyweight', '2026-12-13'), bodyweight('2026-12-12')));
@@ -378,6 +403,68 @@ describe('validation', () => {
     await assertSucceeds(setDoc(ref('alice', 'alice', 'sessions', 'v8'), session('v8')));
     await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'v8'), { ...session('v8', NOW + 1), notes: 'x'.repeat(6000) }));
     await assertFails(setDoc(ref('alice', 'alice', 'sessions', 'v8'), { id: 'v8', updatedAt: NOW + 1, syncedAt: stamp() }));
+  });
+});
+
+describe('hydration (bottles, waterLogs; docs/spec/nutrition.md §6)', () => {
+  it('owner writes a bottle and a water log, and tombstones them', async () => {
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'bottles', 'bt_a'), bottle('bt_a', NOW - 10)));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'bottles', 'bt_default_500'),
+      { id: 'bt_default_500', name: '', ml: 500, kind: 'bottle', color: 'ocean', order: 1, archived: true, updatedAt: NOW, syncedAt: stamp() }));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'bottles', 'bt_a'), tomb(NOW)));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'waterLogs', 'wl_a'), waterLog('wl_a', NOW - 10)));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'waterLogs', 'wl_b'), { ...waterLog('wl_b'), bottleId: null, ml: 120 }));
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'waterLogs', 'wl_a'), tomb(NOW)));
+    await assertFails(deleteDoc(ref('alice', 'alice', 'waterLogs', 'wl_b')));
+  });
+  it('bottles are validated: size, kind, colour, name, no extra fields', async () => {
+    await assertFails(setDoc(ref('alice', 'alice', 'bottles', 'bt_v1'), { ...bottle('bt_v1'), ml: 49 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'bottles', 'bt_v2'), { ...bottle('bt_v2'), ml: 3001 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'bottles', 'bt_v3'), { ...bottle('bt_v3'), kind: 'bucket' }));
+    await assertFails(setDoc(ref('alice', 'alice', 'bottles', 'bt_v4'), { ...bottle('bt_v4'), color: '#ff0000' }));
+    await assertFails(setDoc(ref('alice', 'alice', 'bottles', 'bt_v5'), { ...bottle('bt_v5'), name: 'x'.repeat(41) }));
+    await assertFails(setDoc(ref('alice', 'alice', 'bottles', 'bt_v6'), { ...bottle('bt_v6'), sticker: 'star' }));
+    await assertFails(setDoc(ref('alice', 'alice', 'bottles', 'bt_v7'), { ...bottle('bt_v7'), id: 'other' }));
+    await assertFails(setDoc(ref('alice', 'alice', 'bottles', 'bt_v8'), omit(bottle('bt_v8'), 'kind')));
+  });
+  it('water logs are validated: amount, date, bottle, no extra fields', async () => {
+    await assertFails(setDoc(ref('alice', 'alice', 'waterLogs', 'wl_v1'), { ...waterLog('wl_v1'), ml: 0 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'waterLogs', 'wl_v2'), { ...waterLog('wl_v2'), ml: 3001 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'waterLogs', 'wl_v3'), { ...waterLog('wl_v3'), date: '10/12/2026' }));
+    await assertFails(setDoc(ref('alice', 'alice', 'waterLogs', 'wl_v4'), { ...waterLog('wl_v4'), bottleId: 5 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'waterLogs', 'wl_v5'), { ...waterLog('wl_v5'), kcal: 0 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'waterLogs', 'wl_v6'), omit(waterLog('wl_v6'), 'date')));
+  });
+  it('an older write cannot overwrite a newer water log', async () => {
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'waterLogs', 'wl_n'), waterLog('wl_n', NOW)));
+    await assertFails(setDoc(ref('alice', 'alice', 'waterLogs', 'wl_n'), tomb(NOW - 1000)));
+  });
+  it('the org\'s coaches read a client\'s bottles and water; others do not', async () => {
+    await assertSucceeds(getDoc(ref('trainerX', 'traineeT1', 'bottles', 'bt_1')));
+    await assertSucceeds(getDocs(collection(db('trainerX2'), 'users', 'traineeT1', 'waterLogs')));
+    await assertFails(getDoc(ref('trainerY', 'traineeT1', 'waterLogs', 'wl_1')));
+    await assertFails(getDoc(ref('bob', 'traineeT1', 'bottles', 'bt_1')));
+  });
+  it('coaches cannot write a client\'s bottles or water', async () => {
+    await assertFails(setDoc(ref('trainerX', 'traineeT1', 'bottles', 'bt_x'), bottle('bt_x')));
+    await assertFails(setDoc(ref('trainerX', 'traineeT1', 'waterLogs', 'wl_x'), waterLog('wl_x')));
+  });
+  it('the nutrition module gates them', async () => {
+    await assertFails(setDoc(ref('noNutrition', 'noNutrition', 'bottles', 'bt_1'), bottle('bt_1')));
+    await assertFails(setDoc(ref('noNutrition', 'noNutrition', 'waterLogs', 'wl_1'), waterLog('wl_1')));
+    await assertFails(setDoc(ref('traineeZ', 'traineeZ', 'waterLogs', 'wl_1'), waterLog('wl_1')));
+    await assertFails(setDoc(ref('expired', 'expired', 'waterLogs', 'wl_1'), waterLog('wl_1')));
+  });
+  it('the body profile takes a water goal of 500..8000 ml, or null', async () => {
+    await assertSucceeds(setDoc(ref('carol', 'carol', 'bodyProfile', 'profile'), { ...bodyProfile(), waterGoalMl: 2500 }));
+    await assertSucceeds(setDoc(ref('carol', 'carol', 'bodyProfile', 'profile'), { ...bodyProfile(), waterGoalMl: null, updatedAt: NOW + 1 }));
+    await assertFails(setDoc(ref('carol', 'carol', 'bodyProfile', 'profile'), { ...bodyProfile(), waterGoalMl: 499, updatedAt: NOW + 2 }));
+    await assertFails(setDoc(ref('carol', 'carol', 'bodyProfile', 'profile'), { ...bodyProfile(), waterGoalMl: 8001, updatedAt: NOW + 2 }));
+  });
+  it('an own target may carry a whole-ml water goal', async () => {
+    await assertSucceeds(setDoc(ref('alice', 'alice', 'targets', 'cg_w1'), { ...target('cg_w1', 'alice'), waterMl: 3000 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'targets', 'cg_w2'), { ...target('cg_w2', 'alice'), waterMl: 400 }));
+    await assertFails(setDoc(ref('alice', 'alice', 'targets', 'cg_w3'), { ...target('cg_w3', 'alice'), waterMl: 2500.5 }));
   });
 });
 

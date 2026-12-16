@@ -14,7 +14,6 @@ import { getAllNutritionLogs, getNutritionLogsByDate, addNutritionLog, deleteNut
 import { AI_LIMIT_MESSAGE, estimateMeals, isDescriptionDetailed, MAX_MEALS_PER_REQUEST, MIN_DESC_WORDS } from '../../lib/mealEstimator';
 import { aiEstimatesLeft } from '../../lib/aiQuota';
 import { HelpButton, HelpLink } from '../../help/HelpButton';
-import { getAllBodyweight } from '../../db/bodyweight';
 import { getActiveGoalForDate, getAllCalorieGoals } from '../../db/calorieGoalLog';
 import { kcalStatus } from '../../lib/calories';
 import { useSessionComments } from '../../hooks/useSessionComments';
@@ -42,6 +41,10 @@ import { useHistory } from '../../hooks/useHistory';
 import { useNutritionDays, useTrainingSummaries } from '../../hooks/useStats';
 import { lastPerformance, workoutDates } from '../../stats/derive';
 import type { PrevBest } from '../../stats/derive';
+import { useNutrients } from '../../hooks/useNutrients';
+import { WaterCard } from '../../components/Water/WaterCard';
+import { MORE_IS_FINE, NUTRIENTS, NUTRIENT_LABEL, NUTRIENT_SHORT, TARGET_FIELD, shownList } from '../../lib/nutrients';
+import type { Nutrient, NutrientSet } from '../../lib/nutrients';
 import './Today.css';
 
 const TODAY = today();
@@ -119,11 +122,11 @@ export function TodayView() {
   // AI estimates left today (DAILY_AI_ESTIMATES a day); null until read.
   const [aiLeft, setAiLeft] = useState<number | null>(null);
   const online = useOnline();
+  const nutrients = useNutrients();
   const [allGoals, setAllGoals] = useState<CalorieGoalLog[]>([]);
   const [calorieGoal, setCalorieGoal] = useState<CalorieGoalLog | null>(null);
   const [showAddMeal, setShowAddMeal] = useState(false);
   const [editingLog, setEditingLog] = useState<NutritionLog | null>(null);
-  const [proteinGoalG, setProteinGoalG] = useState<number | null>(null);
   // Dates with a finished workout, all history: week ticks and the streak.
   const summaries = useTrainingSummaries(session?.id ?? null);
   const weekSessionDates = useMemo(() => workoutDates(summaries ?? []), [summaries]);
@@ -148,16 +151,12 @@ export function TodayView() {
 
   const loadGoalsAndWeight = useCallback(() => {
     getAllCalorieGoals().then(setAllGoals);
-    getAllBodyweight().then(bws => {
-      const latest = bws.sort((a, b) => a.date.localeCompare(b.date)).at(-1);
-      if (latest) setProteinGoalG(Math.round(latest.weight * 2));
-    });
   }, []);
   useEffect(() => {
     import('../../db/meta').then(m => m.getProfile()).then(p => { if (p.name) setProfileName(p.name); });
     loadGoalsAndWeight();
   }, [loadGoalsAndWeight]);
-  useDataChanged(['calorieGoalLog', 'bodyweight'], loadGoalsAndWeight);
+  useDataChanged(['calorieGoalLog'], loadGoalsAndWeight);
 
   const loadDayNutrition = useCallback(() => {
     Promise.all([
@@ -223,6 +222,8 @@ export function TodayView() {
           kcal: r.kcal,
           protein: r.protein ?? undefined,
           carbs: r.carbs ?? undefined,
+          fat: r.fat ?? undefined,
+          fiber: r.fiber ?? undefined,
           estimateState: 'ai-triggered' as const,
           estimateError: undefined,
         };
@@ -512,7 +513,7 @@ export function TodayView() {
             logs={nutritionLogs}
             comments={commentsByDay.get(selectedNutritionDate) ?? []}
             goal={calorieGoal}
-            proteinGoalG={proteinGoalG}
+            nutrients={nutrients}
             pendingTotal={pendingLogs.length}
             aiLeft={aiLeft}
             estimatingAll={estimatingAll}
@@ -527,6 +528,9 @@ export function TodayView() {
               bumpNutrition();
             }}
           />}
+
+          {/* Water (docs/spec/nutrition.md §6) */}
+          {modules.nutrition && <WaterCard date={selectedNutritionDate} today={TODAY} target={calorieGoal} canWrite={canWrite} />}
         </div>
       </div>
 
@@ -538,9 +542,11 @@ export function TodayView() {
 
       {showAddMeal && (
         <AddMealSheet
+          nutrients={nutrients}
           onClose={() => setShowAddMeal(false)}
           onSave={async (entry) => {
-            const log = await addNutritionLog({ ...entry, protein: entry.protein ?? undefined, carbs: entry.carbs ?? undefined, time: entry.time || undefined, date: selectedNutritionDate });
+            const { macros, ...rest } = entry;
+            const log = await addNutritionLog({ ...rest, ...macroFields(macros), time: entry.time || undefined, date: selectedNutritionDate });
             setNutritionLogs(prev => [...prev, log].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
             bumpNutrition();
             setShowAddMeal(false);
@@ -551,9 +557,11 @@ export function TodayView() {
       {editingLog && (
         <AddMealSheet
           initialLog={editingLog}
+          nutrients={nutrients}
           onClose={() => setEditingLog(null)}
           onSave={async (entry) => {
-            const saved = await updateNutritionLog({ ...editingLog, ...entry, protein: entry.protein ?? undefined, carbs: entry.carbs ?? undefined, time: entry.time || undefined });
+            const { macros, ...rest } = entry;
+            const saved = await updateNutritionLog({ ...editingLog, ...rest, ...macroFields(macros), time: entry.time || undefined });
             replaceLogs([saved]);
             bumpNutrition();
             setEditingLog(null);
@@ -757,12 +765,13 @@ const CATEGORY_DISPLAY: Record<MealCategory, string> = {
   misc: 'Misc',
 };
 
-function NutritionSection({ logs, comments, goal, proteinGoalG, pendingTotal, aiLeft, estimatingAll, estimateSummary, online, onEstimateAll, onAdd, onEdit, onDelete }: {
+function NutritionSection({ logs, comments, goal, nutrients, pendingTotal, aiLeft, estimatingAll, estimateSummary, online, onEstimateAll, onAdd, onEdit, onDelete }: {
   logs: NutritionLog[];
   /** The trainer's comments on this day of eating. */
   comments: NutritionComment[];
   goal: CalorieGoalLog | null;
-  proteinGoalG: number | null;
+  /** The nutrients this user sees (docs/spec/nutrition.md §1). */
+  nutrients: NutrientSet;
   pendingTotal: number;            // pending meals across ALL dates
   aiLeft: number | null;           // AI estimates left today
   estimatingAll: boolean;
@@ -776,14 +785,17 @@ function NutritionSection({ logs, comments, goal, proteinGoalG, pendingTotal, ai
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const totalKcal = logs.reduce((sum, l) => sum + l.kcal, 0);
-  const totalProtein = logs.reduce((sum, l) => sum + (l.protein ?? 0), 0);
-  const totalCarbs = logs.reduce((sum, l) => sum + (l.carbs ?? 0), 0);
   const goalKcal = goal?.targetCalories ?? null;
   const kcalProgress = goalKcal ? Math.min(totalKcal / goalKcal, 1) : 0;
   const kcalOver = goalKcal && totalKcal > goalKcal;
-  const proteinOver = proteinGoalG && totalProtein > proteinGoalG;
-  const hasProteinData = logs.some(l => l.protein != null);
-  const hasCarbsData = logs.some(l => l.carbs != null);
+  const shown = shownList(nutrients);
+  // One pill per visible nutrient with a target or anything logged today.
+  const pills = shown.map(n => ({
+    n,
+    total: logs.reduce((sum, l) => sum + (l[n] ?? 0), 0),
+    target: goal?.[TARGET_FIELD[n]] ?? null,
+    logged: logs.some(l => l[n] != null),
+  })).filter(p => p.target != null || p.logged);
   const pendingToday = logs.filter(l => l.estimateState === 'pending').length;
   const pendingElsewhere = pendingTotal - pendingToday;
   // Meals one tap sends: the request cap, or fewer when today's AI estimates run low.
@@ -819,14 +831,18 @@ function NutritionSection({ logs, comments, goal, proteinGoalG, pendingTotal, ai
           <span className="nutrition-stat__label">{goalKcal ? `/ ${goalKcal.toLocaleString()} kcal` : 'kcal'}</span>
           {pendingToday > 0 && <span className="nutrition-stat__pending">+{pendingToday} pending</span>}
         </div>
-        {(hasProteinData || hasCarbsData) && (
-          <div className="nutrition-pills-group">
-            {hasProteinData && (
-              <span className={`nutrition-protein-pill${proteinOver ? ' --over' : ''}`}>{totalProtein}g prot</span>
-            )}
-            {hasCarbsData && (
-              <span className="nutrition-carbs-pill">{totalCarbs}g carb</span>
-            )}
+        {pills.length > 0 && (
+          // Three or more pills get their own row under the kcal.
+          <div className={`nutrition-pills-group${pills.length > 2 ? ' --row' : ''}`}>
+            {pills.map(({ n, total, target }) => (
+              <span
+                key={n}
+                className={`nutrient-pill nutrient-pill--${n}${target != null && !MORE_IS_FINE[n] && total > target ? ' --over' : ''}`}
+                title={target != null ? `${NUTRIENT_LABEL[n]}: ${total} of ${target} g` : `${NUTRIENT_LABEL[n]}: ${total} g`}
+              >
+                {target != null ? `${total} / ${target}g` : `${total}g`} {NUTRIENT_LABEL[n].toLowerCase()}
+              </span>
+            ))}
           </div>
         )}
       </div>
@@ -914,12 +930,9 @@ function NutritionSection({ logs, comments, goal, proteinGoalG, pendingTotal, ai
                     </span>
                   )}
                   {log.estimateState !== 'pending' && <div className="nutrition-log-row__macros">
-                    {log.protein != null && (
-                      <span className="nutrition-log-row__protein">{log.protein}g P</span>
-                    )}
-                    {log.carbs != null && (
-                      <span className="nutrition-log-row__carbs">{log.carbs}g C</span>
-                    )}
+                    {shown.filter(n => log[n] != null).map(n => (
+                      <span key={n} className={`nutrient-num nutrient-num--${n}`} title={NUTRIENT_LABEL[n]}>{log[n]}g {NUTRIENT_SHORT[n]}</span>
+                    ))}
                   </div>}
                 </div>
                 {confirmDeleteId === log.id ? (
@@ -999,8 +1012,8 @@ interface MealEntry {
   name: string;
   category: MealCategory;
   kcal: number;
-  protein: number | null;
-  carbs: number | null;
+  /** Grams of every nutrient, the hidden ones included (docs/spec/nutrition.md §1). */
+  macros: Macros;
   time: string;
   notes: string;
   aiDescription: string;
@@ -1008,7 +1021,20 @@ interface MealEntry {
   estimateError: undefined;
 }
 
-function AddMealSheet({ onClose, onSave, initialLog }: {
+type Macros = Record<Nutrient, number | null>;
+const NO_MACROS: Macros = { protein: null, carbs: null, fiber: null, fat: null };
+
+function macrosOf(log: Partial<Record<Nutrient, number | null | undefined>> | undefined): Macros {
+  return { protein: log?.protein ?? null, carbs: log?.carbs ?? null, fiber: log?.fiber ?? null, fat: log?.fat ?? null };
+}
+
+/** Food-log fields from the sheet's grams: a cleared one is removed (undefined). */
+function macroFields(m: Macros): Pick<NutritionLog, Nutrient> {
+  return { protein: m.protein ?? undefined, carbs: m.carbs ?? undefined, fiber: m.fiber ?? undefined, fat: m.fat ?? undefined };
+}
+
+function AddMealSheet({ nutrients, onClose, onSave, initialLog }: {
+  nutrients: NutrientSet;
   onClose: () => void;
   onSave: (entry: MealEntry) => void;
   initialLog?: NutritionLog;
@@ -1017,8 +1043,7 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
   const [name, setName] = useState(initialLog?.name ?? '');
   const [category, setCategory] = useState<MealCategory>(initialLog?.category ?? 'misc');
   const [kcal, setKcal] = useState(initialLog?.kcal && initialLog.estimateState !== 'pending' ? String(initialLog.kcal) : '');
-  const [protein, setProtein] = useState<number | null>(initialLog?.protein ?? null);
-  const [carbs, setCarbs] = useState<number | null>(initialLog?.carbs ?? null);
+  const [macros, setMacros] = useState<Macros>(() => macrosOf(initialLog));
   const [time, setTime] = useState(() => {
     if (initialLog?.time) return initialLog.time;
     const now = new Date();
@@ -1032,9 +1057,9 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
   useEffect(() => { aiEstimatesLeft().then(setAiLeft).catch(() => {}); }, []);
   const limitReached = aiLeft === 0;
   // Numbers as last filled by AI — if the user leaves them untouched, the log stays 'ai-triggered'
-  const [aiFilled, setAiFilled] = useState<{ kcal: string; protein: number | null; carbs: number | null } | null>(
+  const [aiFilled, setAiFilled] = useState<{ kcal: string; macros: Macros } | null>(
     initialLog?.estimateState === 'ai-triggered'
-      ? { kcal: String(initialLog.kcal), protein: initialLog.protein ?? null, carbs: initialLog.carbs ?? null }
+      ? { kcal: String(initialLog.kcal), macros: macrosOf(initialLog) }
       : null
   );
   const online = useOnline();
@@ -1060,11 +1085,11 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
       setAiError(r.error);
       return;
     }
-    const filled = { kcal: String(r.kcal), protein: r.protein, carbs: r.carbs };
+    // All four, the hidden ones too: they are saved with the meal.
+    const filled = { kcal: String(r.kcal), macros: macrosOf(r) };
     if (!name.trim() || aiFilled) setName(r.title);
     setKcal(filled.kcal);
-    setProtein(filled.protein);
-    setCarbs(filled.carbs);
+    setMacros(filled.macros);
     setAiFilled(filled);
     setAiState('success');
   }
@@ -1073,18 +1098,16 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
     const base = { category, time: time || '', notes, aiDescription: description.trim(), estimateError: undefined };
     if (!hasNumbers) {
       // Saved for later — AI fills kcal/macros (and the name, if blank) on "Estimate all"
-      return { ...base, name: name.trim(), kcal: 0, protein: null, carbs: null, estimateState: 'pending' };
+      return { ...base, name: name.trim(), kcal: 0, macros: NO_MACROS, estimateState: 'pending' };
     }
     const untouchedAi = !!aiFilled
       && aiFilled.kcal === String(Math.round(Number(kcal)))
-      && aiFilled.protein === protein
-      && aiFilled.carbs === carbs;
+      && NUTRIENTS.every(n => aiFilled.macros[n] === macros[n]);
     return {
       ...base,
       name: name.trim() || description.trim(),
       kcal: Math.round(Number(kcal)),
-      protein,
-      carbs,
+      macros,
       estimateState: untouchedAi ? 'ai-triggered' : 'user-updated',
     };
   }
@@ -1170,7 +1193,7 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
           <div className="meal-ai-hint">Add a bit more detail (at least {MIN_DESC_WORDS} words) so it can be estimated.</div>
         )}
 
-        {/* Filled fields — name, kcal, protein */}
+        {/* Filled fields: name, kcal, the visible nutrients */}
         <div className="meal-field">
           <input
             className="input"
@@ -1191,27 +1214,26 @@ function AddMealSheet({ onClose, onSave, initialLog }: {
             onChange={e => setKcal(e.target.value)}
           />
           <span className="meal-kcal-unit">kcal</span>
-          <input
-            className="input meal-kcal-input meal-macro-input"
-            type="number"
-            inputMode="numeric"
-            placeholder="–"
-            aria-label="Protein (g)"
-            value={protein ?? ''}
-            onChange={e => setProtein(e.target.value ? Math.round(Number(e.target.value)) : null)}
-          />
-          <span className="meal-kcal-unit">g prot</span>
-          <input
-            className="input meal-kcal-input meal-macro-input"
-            type="number"
-            inputMode="numeric"
-            placeholder="–"
-            aria-label="Carbs (g)"
-            value={carbs ?? ''}
-            onChange={e => setCarbs(e.target.value ? Math.round(Number(e.target.value)) : null)}
-          />
-          <span className="meal-kcal-unit">g carb</span>
         </div>
+
+        {shownList(nutrients).length > 0 && (
+          <div className="meal-field meal-macro-row">
+            {shownList(nutrients).map(n => (
+              <label key={n} className="meal-macro">
+                <input
+                  className="input meal-kcal-input meal-macro-input"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  placeholder="–"
+                  value={macros[n] ?? ''}
+                  onChange={e => setMacros(m => ({ ...m, [n]: e.target.value ? Math.max(0, Math.round(Number(e.target.value))) : null }))}
+                />
+                <span className="meal-kcal-unit">g {NUTRIENT_LABEL[n].toLowerCase()}</span>
+              </label>
+            ))}
+          </div>
+        )}
 
         {/* Time + Notes */}
         <div className="meal-field meal-kcal-row">

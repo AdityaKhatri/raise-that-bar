@@ -3,12 +3,13 @@ import type { ReactNode } from 'react';
 import { approve, changeRole, update } from './data';
 import {
   addMonthsInput, buildApprove, buildMakeTrainer, buildUpdate, editFormFor, endOf, formatDate, formatExpiry,
-  hasOwnEnd, makeTrainerFormFor, newOrgForm, orgMembers, personalOutcome, relativeDays, roleChangeFor,
+  hasOwnEnd, makeTrainerFormFor, newOrgForm, orgMembers, personalOutcome, relativeDays, roleChangeFor, setsNutrients,
 } from './model';
 import type { AdminProfile, ApproveForm, EditForm, OrgChoiceForm, OrgMembers } from './model';
 import type { OrgDoc, ProfileStatus } from '../access/types';
 import { ModuleChips, StateBadge } from './Badges';
-import { ModulesField, OrgChoiceFields, UntilField } from './Fields';
+import { ModulesField, NutrientsField, OrgChoiceFields, UntilField } from './Fields';
+import { NUTRIENT_LABEL, shownList, visibleNutrients } from '../lib/nutrients';
 import { useOrgsById } from './orgsContext';
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -34,7 +35,7 @@ export function UserPanel({ p, profiles, orgs, now, onSelect, onOpenOrg }: {
   const end = endOf(p, byId);
 
   // Re-mount the edit form whenever the stored profile changes, so it always starts from the server values.
-  const formKey = JSON.stringify([p.expiresAt, p.modules, p.status, p.role, p.orgId]);
+  const formKey = JSON.stringify([p.expiresAt, p.modules, p.status, p.role, p.orgId, p.nutrients]);
 
   return (
     <div className="adm-panel">
@@ -52,6 +53,12 @@ export function UserPanel({ p, profiles, orgs, now, onSelect, onOpenOrg }: {
           {p.role === 'trainer' && end !== null && <span className="adm-dim"> · the organization's</span>}
         </Fact>
         <Fact label="Modules"><ModuleChips modules={p.modules} /></Fact>
+        {p.role !== 'admin' && (
+          <Fact label="Nutrients shown">
+            {shownList(visibleNutrients(p, org)).map(n => NUTRIENT_LABEL[n]).join(', ') || 'Calories only'}
+            {p.role === 'trainee' && <span className="adm-dim">{p.nutrients ? ' · set by a coach' : " · the organization's default"}</span>}
+          </Fact>
+        )}
         <Fact label="Source">{SOURCE_LABEL[p.source] ?? p.source}</Fact>
         <Fact label="Joined">{p.createdAt ? formatDate(p.createdAt) : '—'}</Fact>
         {p.approvedAt && (
@@ -206,6 +213,9 @@ function EditSection({ p, now, onDone }: { p: AdminProfile; now: number; onDone:
         <UntilField value={form.until} onChange={until => setForm(f => ({ ...f, until }))} current={p.expiresAt} now={now} />
       )}
       <ModulesField label="Modules" value={form.modules} onChange={modules => setForm(f => ({ ...f, modules }))} hint={moduleHint} />
+      {setsNutrients(p) && (
+        <NutrientsField value={form.nutrients} onChange={nutrients => setForm(f => ({ ...f, nutrients }))} />
+      )}
       <div className="adm-field">
         <label className="adm-label" htmlFor="adm-status">Status</label>
         <select

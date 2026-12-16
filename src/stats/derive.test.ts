@@ -150,14 +150,14 @@ describe('server docs and merging', () => {
   });
 
   it('mergeDays: a partly held old day keeps the server total', () => {
-    const server = new Map([['2026-10-02', { kcal: 2100, protein: 120, carbs: 200, meals: 3, pending: 1 }]]);
+    const server = new Map([['2026-10-02', { kcal: 2100, protein: 120, carbs: 200, fat: 0, fiber: 0, meals: 3, pending: 1 }]]);
     const local = [
       { date: '2026-10-02', kcal: 0, estimateState: 'pending' },
       { date: '2026-11-20', kcal: 500, protein: 30, estimateState: 'user-updated' },
     ];
     const merged = mergeDays(server, local, '2026-11-06');
     expect(merged.get('2026-10-02')?.kcal).toBe(2100);
-    expect(merged.get('2026-11-20')).toEqual({ kcal: 500, protein: 30, carbs: 0, meals: 1, pending: 0 });
+    expect(merged.get('2026-11-20')).toEqual({ kcal: 500, protein: 30, carbs: 0, fat: 0, fiber: 0, meals: 1, pending: 0 });
     expect(summarizeDay([])).toBeNull();
   });
 

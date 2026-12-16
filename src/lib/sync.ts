@@ -23,6 +23,9 @@ export interface BackupData {
     profile?: unknown;
     nutritionLog?: unknown[];
     calorieGoalLog?: unknown[];
+    // v8 stores: hydration (optional — older backups won't have these)
+    bottles?: unknown[];
+    waterLog?: unknown[];
   };
 }
 
@@ -44,7 +47,7 @@ export async function exportToBackup(): Promise<BackupData> {
   const deviceId = await getOrCreateDeviceId();
 
   const [exercises, workouts, plan, sessions, bodyweight, preferences,
-    profileRows, nutritionLog, calorieGoalLog] =
+    profileRows, nutritionLog, calorieGoalLog, bottles, waterLog] =
     await Promise.all([
       idbGetAll<unknown>(db, 'exercises'),
       idbGetAll<unknown>(db, 'workouts'),
@@ -55,6 +58,8 @@ export async function exportToBackup(): Promise<BackupData> {
       idbGetAll<unknown>(db, 'profile'),
       idbGetAll<unknown>(db, 'nutritionLog'),
       idbGetAll<unknown>(db, 'calorieGoalLog'),
+      idbGetAll<unknown>(db, 'bottles'),
+      idbGetAll<unknown>(db, 'waterLog'),
     ]);
 
   return {
@@ -72,6 +77,8 @@ export async function exportToBackup(): Promise<BackupData> {
       profile: profileRows[0] ?? null,
       nutritionLog,
       calorieGoalLog,
+      bottles,
+      waterLog,
     },
   };
 }
@@ -160,5 +167,12 @@ export async function mergeFromBackup(data: BackupData): Promise<void> {
     const localCg = await idbGetAll<RecordWithId>(db, 'calorieGoalLog');
     const merged = mergeById(localCg, data.stores.calorieGoalLog as RecordWithId[]);
     await idbPutMany(db, 'calorieGoalLog', merged);
+  }
+  // Hydration: merge by id, newer updatedAt wins.
+  for (const store of ['bottles', 'waterLog'] as const) {
+    const incoming = data.stores[store];
+    if (!incoming?.length) continue;
+    const local = await idbGetAll<RecordWithId>(db, store);
+    await idbPutMany(db, store, mergeById(local, incoming as RecordWithId[]));
   }
 }

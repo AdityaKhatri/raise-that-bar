@@ -1,3 +1,5 @@
+import type { NutrientSet } from '../lib/nutrients';
+
 // ─── View Routing ────────────────────────────────────────────────────────────
 export type ViewId = 'today' | 'plan' | 'workouts' | 'library' | 'profile' | 'progress' | 'editor' | 'analyze' | 'clients';
 
@@ -196,6 +198,8 @@ export interface ProfileRecord {
   activityLevel: number | null; // 1.2 | 1.375 | 1.55 | 1.725 | 1.9
   unit: 'kg' | 'lb';
   goalWeight: number | null;
+  /** The user's own daily water goal in ml (docs/spec/nutrition.md §6); a coach's on the target wins. */
+  waterGoalMl?: number | null;
   updatedAt: number;
 }
 
@@ -218,6 +222,8 @@ export interface NutritionLog {
   kcal: number;            // 0 while pending
   protein?: number;        // grams
   carbs?: number;          // grams
+  fat?: number;            // grams
+  fiber?: number;          // grams
   time?: string;           // "HH:MM" — optional meal time
   notes: string;
   aiDescription?: string;  // raw description entered for AI estimation
@@ -234,12 +240,44 @@ export interface CalorieGoalLog {
   calculatedMaintenance: number; // TDEE at time of setting
   weightAtTime: number;          // snapshot from bodyweight log
   note: string;
+  /** Daily gram targets set with the calorie target (docs/spec/nutrition.md §2); absent = none. */
+  proteinG?: number;
+  carbsG?: number;
+  fatG?: number;
+  fiberG?: number;
+  /** Daily water goal in ml, set by a coach with the targets (§6); absent = none. */
+  waterMl?: number;
   /** Account mode: who set it (sync fills in the user's own uid / 'self'). */
   setBy?: string;
   setByRole?: 'self' | 'trainer';
   /** The coach who set it (trainerSetTargets, ADR 0005). Pulled, never pushed. */
   setByName?: string;
   updatedAt?: number;
+}
+
+// ─── Hydration (docs/spec/nutrition.md §6) ───────────────────────────────────
+export type BottleKind = 'bottle' | 'tumbler' | 'cup' | 'mug' | 'glass' | 'shaker' | 'flask';
+export type BottleColor = 'ocean' | 'sky' | 'mint' | 'lime' | 'sunny' | 'peach' | 'coral' | 'berry' | 'grape' | 'slate';
+
+export interface Bottle {
+  id: string;              // 'bt_<timestamp>' or 'bt_default_<ml>'
+  name: string;            // optional label; '' shows "<size> <kind>"
+  ml: number;              // 50..3000
+  kind: BottleKind;
+  color: BottleColor;
+  order: number;
+  archived: boolean;
+  updatedAt: number;
+}
+
+export interface WaterLog {
+  id: string;              // 'wl_<timestamp>'
+  date: string;            // "YYYY-MM-DD"
+  ml: number;              // 1..3000
+  bottleId: string | null; // null = a typed amount
+  time: string;            // "HH:MM"
+  createdAt: string;       // ISO datetime
+  updatedAt: number;
 }
 
 // ─── Meta ─────────────────────────────────────────────────────────────────────
@@ -252,6 +290,8 @@ export interface Preferences {
   unit: 'kg' | 'lb';
   restTimerSound: boolean;
   theme: 'system' | 'light' | 'dark';
+  /** Legacy mode: the nutrients the user tracks (account mode: set by the admin or coach). */
+  nutrients?: NutrientSet;
 }
 
 // ─── CSV / Library ────────────────────────────────────────────────────────────

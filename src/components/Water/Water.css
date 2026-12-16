@@ -1,0 +1,402 @@
+/* Water (docs/spec/nutrition.md §6). Mobile only; wide screens in styles/desktop.css. */
+
+.water-section {
+  --water: #3b9cf0;
+  --water-deep: #1f6fc4;
+  padding: 16px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+}
+
+/* ─── The day's glass ─── */
+.water-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.water-glass {
+  position: relative;
+  flex: none;
+}
+.water-glass svg { display: block; overflow: visible; }
+
+.water-glass__level {
+  transition: transform 900ms cubic-bezier(.2, .9, .25, 1.15);
+}
+.water-glass__wave {
+  fill: var(--water);
+  animation: water-wave 3.2s linear infinite;
+}
+.water-glass__wave--back {
+  fill: var(--water-deep);
+  opacity: .45;
+  animation-duration: 4.6s;
+  animation-direction: reverse;
+}
+@keyframes water-wave {
+  from { transform: translateX(0); }
+  to { transform: translateX(-60px); }
+}
+
+.water-glass__outline {
+  fill: color-mix(in srgb, var(--water) 6%, transparent);
+  stroke: var(--fg-mute);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+.water-glass__ticks { stroke: var(--fg-mute); stroke-width: 2; stroke-linecap: round; opacity: .6; }
+.water-glass__shine { stroke: #fff; stroke-opacity: .35; stroke-width: 4; stroke-linecap: round; }
+.water-glass.--reached .water-glass__outline { stroke: var(--water); }
+.water-glass.--reached .water-glass__shine { stroke-opacity: .7; animation: water-shine 2.4s ease-in-out infinite; }
+@keyframes water-shine { 50% { stroke-opacity: .25; } }
+
+/* Goal reached: droplets burst out of the glass. */
+.water-splash {
+  position: absolute;
+  left: 50%;
+  top: 18%;
+  pointer-events: none;
+}
+.water-splash i {
+  position: absolute;
+  width: 8px;
+  height: 11px;
+  border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%;
+  background: var(--water);
+  opacity: 0;
+  --a: calc(var(--i) * 36deg - 90deg);
+  animation: water-drop 1.1s cubic-bezier(.15, .7, .3, 1) forwards;
+  animation-delay: calc(var(--i) * 18ms);
+}
+@keyframes water-drop {
+  0% { opacity: 1; transform: rotate(var(--a)) translateY(0) scale(.6); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(var(--a)) translateY(-64px) scale(1); }
+}
+
+/* ─── Numbers ─── */
+.water-stats {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+.water-stats__total { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.water-stats__val { font-family: var(--num); font-size: 30px; font-weight: 600; line-height: 1; color: var(--fg); }
+.water-stats__of { font-family: var(--num); font-size: 13px; color: var(--fg-mute); }
+.water-stats__left { font-size: 13px; color: var(--fg-dim); }
+.water-stats__left.--done { color: var(--water); font-weight: 600; }
+.water-stats__by { font-size: 11px; color: var(--fg-mute); }
+.water-streak {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--water-deep);
+  background: color-mix(in srgb, var(--water) 14%, transparent);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.water-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+/* ─── Shelf ─── */
+.water-shelf {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 18px 2px 8px;
+  margin: 0 -2px;
+  border-bottom: 3px solid var(--line-2);
+  border-radius: 0 0 2px 2px;
+  scrollbar-width: none;
+}
+.water-shelf::-webkit-scrollbar { display: none; }
+
+.water-bottle,
+.water-shelf__other {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 64px;
+  padding: 4px 6px 2px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.water-bottle__art {
+  position: relative;
+  display: block;
+  transform-origin: 70% 90%;
+  transition: transform 160ms ease;
+}
+.water-bottle__art svg { display: block; filter: drop-shadow(0 3px 4px rgb(0 0 0 / .18)); }
+.water-bottle:hover .water-bottle__art { transform: translateY(-3px); }
+.water-bottle:active .water-bottle__art { transform: scale(.94); }
+.water-bottle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+.water-bottle__size { font-family: var(--num); font-size: 11px; color: var(--fg-dim); }
+.water-bottle__name {
+  font-size: 10px;
+  color: var(--fg-mute);
+  max-width: 76px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A tap: the bottle tips, pours three drops and stands up again. */
+.water-bottle.--pour .water-bottle__art { animation: water-pour 720ms cubic-bezier(.3, .7, .3, 1); }
+@keyframes water-pour {
+  0% { transform: none; }
+  35% { transform: translate(-6px, -10px) rotate(-38deg); }
+  65% { transform: translate(-6px, -10px) rotate(-42deg); }
+  100% { transform: none; }
+}
+.water-bottle__drops { position: absolute; left: 4px; top: 0; pointer-events: none; }
+.water-bottle__drops i {
+  position: absolute;
+  width: 5px;
+  height: 7px;
+  border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%;
+  background: var(--water);
+  opacity: 0;
+}
+.water-bottle.--pour .water-bottle__drops i { animation: water-fall 520ms ease-in 220ms forwards; }
+.water-bottle.--pour .water-bottle__drops i:nth-child(2) { left: 6px; animation-delay: 300ms; }
+.water-bottle.--pour .water-bottle__drops i:nth-child(3) { left: -4px; animation-delay: 360ms; }
+@keyframes water-fall {
+  0% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(34px); }
+}
+
+.water-bubble {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--water);
+  color: #fff;
+  font-family: var(--num);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: water-bubble 1.05s ease-out forwards;
+}
+@keyframes water-bubble {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(.7); }
+  20% { opacity: 1; transform: translate(-50%, -8px) scale(1.08); }
+  100% { opacity: 0; transform: translate(-50%, -44px) scale(1); }
+}
+
+.water-shelf__other {
+  align-self: stretch;
+  justify-content: center;
+  min-width: 70px;
+  border: 1.5px dashed var(--line-2);
+  border-radius: 10px;
+  color: var(--fg-dim);
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+.water-shelf__other span[aria-hidden] { font-size: 18px; color: var(--water); line-height: 1; }
+
+.water-hint { font-size: 11px; color: var(--fg-mute); }
+
+.water-undo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--water) 12%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--water) 35%, transparent);
+  font-size: 13px;
+  animation: water-in 200ms ease-out;
+}
+@keyframes water-in { from { opacity: 0; transform: translateY(4px); } }
+
+/* ─── The day's taps ─── */
+.water-taps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.water-tap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--fg-dim);
+}
+.water-tap svg { flex: none; }
+.water-tap__time { font-family: var(--num); color: var(--fg-mute); }
+.water-tap__x {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--fg-mute);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.water-tap__x:hover { color: var(--fg); background: var(--surface-2, transparent); }
+
+/* ─── Goal form ─── */
+.water-goal-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.water-goal-form__field { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--fg-dim); }
+.water-goal-form__field .input { width: 96px; font-family: var(--num); }
+.water-goal-form__hint { flex-basis: 100%; font-size: 11px; color: var(--fg-mute); }
+.water-goal-form__actions { display: flex; gap: 8px; margin-left: auto; }
+.water-goal-form__actions .btn.primary { flex: none; min-height: 36px; }
+
+/* ─── Sheets ─── */
+.water-sheet { max-height: 92dvh; overflow-y: auto; }
+.water-sheet .bottom-sheet-body { gap: 0; }
+.water-parts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 4px 0 16px; }
+.water-part {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 4px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--water, #3b9cf0) 8%, transparent);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+.water-part:active { transform: scale(.96); }
+.water-part__frac { font-size: 22px; line-height: 1; }
+.water-part__ml { font-family: var(--num); font-size: 12px; color: var(--fg-dim); }
+.water-other { display: flex; align-items: flex-end; gap: 8px; }
+.water-other label { flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--fg-dim); }
+.water-other .input { font-family: var(--num); }
+.water-other .btn.primary { flex: none; }
+.water-parts__edit { margin-top: 8px; }
+
+.bottle-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.bottle-list__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.bottle-list__row svg { flex: none; }
+.bottle-list__name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 14px; }
+.bottle-list__name small { font-family: var(--num); font-size: 11px; color: var(--fg-mute); }
+.bottle-list__actions { display: flex; align-items: center; gap: 2px; }
+.bottle-list__actions .icon-btn { width: 32px; height: 32px; }
+.bottle-list--hidden .bottle-list__row { opacity: .7; }
+.bottle-list__label { margin-top: 14px; font-size: 11px; color: var(--fg-mute); }
+.bottle-list__add { margin-top: 14px; width: 100%; }
+
+.bottle-editor { display: flex; flex-direction: column; gap: 14px; }
+.bottle-editor__preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 0 10px;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--bottle-glow) 22%, transparent), transparent 70%);
+}
+.bottle-editor__caption { font-size: 13px; color: var(--fg-dim); }
+.bottle-wiggle { transform-origin: 50% 100%; animation: bottle-wiggle 520ms ease-out; }
+@keyframes bottle-wiggle {
+  0% { transform: scale(.92) rotate(0); }
+  30% { transform: scale(1.04) rotate(-6deg); }
+  55% { transform: rotate(5deg); }
+  80% { transform: rotate(-2deg); }
+  100% { transform: none; }
+}
+.bottle-editor__group { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.bottle-editor__group legend,
+.bottle-editor__name > span { font-size: 12px; color: var(--fg-dim); padding: 0; margin-bottom: 8px; }
+.bottle-editor__name > span { margin-bottom: 0; }
+.bottle-editor__name small { color: var(--fg-mute); }
+
+.bottle-kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.bottle-kind {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 2px 6px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: none;
+  color: var(--fg-dim);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.bottle-kind.--on { border-color: var(--fg-dim); color: var(--fg); background: var(--surface-2, transparent); }
+
+.bottle-sizes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.bottle-sizes .chip { font-family: var(--num); height: 36px; }
+.bottle-sizes__own { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-mute); }
+.bottle-sizes__own .input { width: 84px; font-family: var(--num); }
+
+.bottle-colors { display: flex; flex-wrap: wrap; gap: 10px; }
+.bottle-color {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid var(--swatch-deep);
+  background: var(--swatch);
+  cursor: pointer;
+  transition: transform 140ms ease;
+}
+.bottle-color.--on { transform: scale(1.15); box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--swatch-deep); }
+
+.bottle-editor__actions { display: flex; gap: 8px; }
+
+.water-sheet .field-error { font-size: 11px; color: var(--color-danger, #e53e3e); }
+
+@media (prefers-reduced-motion: reduce) {
+  .water-glass__level { transition: none; }
+  .water-glass__wave,
+  .water-glass.--reached .water-glass__shine,
+  .water-bottle.--pour .water-bottle__art,
+  .water-bottle.--pour .water-bottle__drops i,
+  .bottle-wiggle,
+  .water-undo { animation: none; }
+  .water-splash, .water-bubble { display: none; }
+}
+
+/* Inside a Profile card, the card is the frame. */
+.profile-card .water-goal-form { border: 0; padding: 4px 0; }

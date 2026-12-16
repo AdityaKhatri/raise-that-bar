@@ -89,19 +89,29 @@ rules_version = '2';
 //   - id == 'profile', updatedAt (required)
 //   - name: string (<= 100), dateOfBirth: YYYY-MM-DD|null, heightCm: number|null,
 //     sex: 'male'|'female'|null, activityLevel: number|null, unit: 'kg'|'lb',
-//     goalWeight: number|null (optional)
+//     goalWeight: number|null, waterGoalMl: number (500..8000)|null (optional)
 //
 // foodLogs/{id}           (nutrition module)
 //   - id (== doc id), date, kcal: number (0..20000), estimateState: enum, updatedAt (required)
-//   - name (<= 200), category: enum, protein/carbs: number (0..5000), time (<= 5),
+//   - name (<= 200), category: enum, protein/carbs/fat/fiber: number (0..5000), time (<= 5),
 //     notes (<= 2000), aiDescription (<= 2000), estimateError (<= 500),
 //     createdAt: string (<= 40) (optional)
 //
 // targets/{id}            (nutrition module; versioned calorie goals)
 //   - id (== doc id), date (effective from), targetCalories: number (0..20000),
 //     setBy == caller uid, setByRole == 'self', updatedAt (required)
-//   - calculatedMaintenance / weightAtTime: number|null, note: string (<= 1000) (optional)
+//   - calculatedMaintenance / weightAtTime: number|null, note: string (<= 1000),
+//     proteinG/carbsG/fatG/fiberG: whole grams (0..2000), absent = no target (optional)
+//     waterMl: whole ml (500..8000), a daily water goal (optional)
 //   Coach-set targets are written by trainerSetTargets (Admin SDK, with setByName), never here.
+//
+// bottles/{id}            (nutrition module; docs/spec/nutrition.md §6)
+//   - id (== doc id), ml: number (50..3000), kind: enum, color: enum, updatedAt (required)
+//   - name: string (<= 40), order: number (0..1000), archived: bool (optional)
+//
+// waterLogs/{id}          (nutrition module; one doc per tap of a bottle)
+//   - id (== doc id), date, ml: number (1..3000), updatedAt (required)
+//   - bottleId: string (<= 100)|null, time: string (<= 5), createdAt: string (<= 40) (optional)
 //
 // stats/{id}              (read by owner and trainer; written only by Cloud Functions)
 //   Per-user stats derived from sessions, foodLogs and bodyweight
@@ -259,6 +269,7 @@ service cloud.firestore {
     function num(d, f, lo, hi) { return d[f] is number && d[f] >= lo && d[f] <= hi; }
     function optNum(d, f, lo, hi) { return !(f in d) || num(d, f, lo, hi); }
     function optNumOrNull(d, f, lo, hi) { return !(f in d) || d[f] == null || num(d, f, lo, hi); }
+    function optInt(d, f, lo, hi) { return !(f in d) || (d[f] is int && d[f] >= lo && d[f] <= hi); }
     function optBool(d, f) { return !(f in d) || d[f] is bool; }
     function optList(d, f, max) { return !(f in d) || (d[f] is list && d[f].size() <= max); }
     function optIn(d, f, values) { return !(f in d) || d[f] in values; }
@@ -438,7 +449,7 @@ service cloud.firestore {
 
     function isValidBodyProfile(d) {
       return d.keys().hasOnly(['id', 'name', 'dateOfBirth', 'heightCm', 'sex', 'activityLevel',
-                               'unit', 'goalWeight', 'updatedAt', 'syncedAt'])
+                               'unit', 'goalWeight', 'waterGoalMl', 'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['id', 'updatedAt'])
           && d.id == 'profile'
           && validUpdatedAt(d)
@@ -448,11 +459,12 @@ service cloud.firestore {
           && optIn(d, 'sex', ['male', 'female', null])
           && optNumOrNull(d, 'activityLevel', 1, 3)
           && optIn(d, 'unit', ['kg', 'lb'])
-          && optNumOrNull(d, 'goalWeight', 0, 1000);
+          && optNumOrNull(d, 'goalWeight', 0, 1000)
+          && optNumOrNull(d, 'waterGoalMl', 500, 8000);
     }
 
     function isValidFoodLog(d, id) {
-      return d.keys().hasOnly(['id', 'date', 'name', 'category', 'kcal', 'protein', 'carbs', 'time',
+      return d.keys().hasOnly(['id', 'date', 'name', 'category', 'kcal', 'protein', 'carbs', 'fat', 'fiber', 'time',
                                'notes', 'aiDescription', 'estimateState', 'estimateError',
                                'createdAt', 'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['id', 'date', 'kcal', 'estimateState', 'updatedAt'])
@@ -465,6 +477,8 @@ service cloud.firestore {
           && optIn(d, 'category', ['breakfast', 'lunch', 'dinner', 'snack', 'misc'])
           && optNum(d, 'protein', 0, 5000)
           && optNum(d, 'carbs', 0, 5000)
+          && optNum(d, 'fat', 0, 5000)
+          && optNum(d, 'fiber', 0, 5000)
           && optStr(d, 'time', 5)
           && optStr(d, 'notes', 2000)
           && optStr(d, 'aiDescription', 2000)
@@ -474,7 +488,8 @@ service cloud.firestore {
 
     function isValidOwnTarget(d, id) {
       return d.keys().hasOnly(['id', 'date', 'targetCalories', 'calculatedMaintenance',
-                               'weightAtTime', 'note', 'setBy', 'setByRole', 'updatedAt', 'syncedAt'])
+                               'weightAtTime', 'note', 'proteinG', 'carbsG', 'fatG', 'fiberG', 'waterMl',
+                               'setBy', 'setByRole', 'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['id', 'date', 'targetCalories', 'setBy', 'setByRole', 'updatedAt'])
           && d.id == id && str(d, 'id', 100)
           && isDate(d.date)
@@ -484,7 +499,37 @@ service cloud.firestore {
           && validUpdatedAt(d)
           && optNumOrNull(d, 'calculatedMaintenance', 0, 20000)
           && optNumOrNull(d, 'weightAtTime', 0, 1000)
-          && optStr(d, 'note', 1000);
+          && optStr(d, 'note', 1000)
+          && optInt(d, 'proteinG', 0, 2000)
+          && optInt(d, 'carbsG', 0, 2000)
+          && optInt(d, 'fatG', 0, 2000)
+          && optInt(d, 'fiberG', 0, 2000)
+          && optInt(d, 'waterMl', 500, 8000);
+    }
+
+    function isValidBottle(d, id) {
+      return d.keys().hasOnly(['id', 'name', 'ml', 'kind', 'color', 'order', 'archived', 'updatedAt', 'syncedAt'])
+          && d.keys().hasAll(['id', 'ml', 'kind', 'color', 'updatedAt'])
+          && d.id == id && str(d, 'id', 100)
+          && num(d, 'ml', 50, 3000)
+          && d.kind in ['bottle', 'tumbler', 'cup', 'mug', 'glass', 'shaker', 'flask']
+          && d.color in ['ocean', 'sky', 'mint', 'lime', 'sunny', 'peach', 'coral', 'berry', 'grape', 'slate']
+          && validUpdatedAt(d)
+          && optStr(d, 'name', 40)
+          && optNum(d, 'order', 0, 1000)
+          && optBool(d, 'archived');
+    }
+
+    function isValidWaterLog(d, id) {
+      return d.keys().hasOnly(['id', 'date', 'ml', 'bottleId', 'time', 'createdAt', 'updatedAt', 'syncedAt'])
+          && d.keys().hasAll(['id', 'date', 'ml', 'updatedAt'])
+          && d.id == id && str(d, 'id', 100)
+          && isDate(d.date)
+          && num(d, 'ml', 1, 3000)
+          && validUpdatedAt(d)
+          && optStrOrNull(d, 'bottleId', 100)
+          && optStr(d, 'time', 5)
+          && optStr(d, 'createdAt', 40);
     }
 
     // ===============================================================
@@ -609,6 +654,25 @@ service cloud.firestore {
                       && (isValidFoodLog(request.resource.data, id) || isTombstone(request.resource.data));
         allow update: if stamped() && ownerCanWrite(uid, 'nutrition') && notOlder()
                       && (isValidFoodLog(request.resource.data, id) || isTombstone(request.resource.data));
+        allow delete: if false;
+      }
+
+      // Hydration (docs/spec/nutrition.md §6): the owner's bottles and water taps.
+      match /bottles/{id} {
+        allow read: if canRead(uid);
+        allow create: if stamped() && ownerCanWrite(uid, 'nutrition')
+                      && (isValidBottle(request.resource.data, id) || isTombstone(request.resource.data));
+        allow update: if stamped() && ownerCanWrite(uid, 'nutrition') && notOlder()
+                      && (isValidBottle(request.resource.data, id) || isTombstone(request.resource.data));
+        allow delete: if false;
+      }
+
+      match /waterLogs/{id} {
+        allow read: if canRead(uid);
+        allow create: if stamped() && ownerCanWrite(uid, 'nutrition')
+                      && (isValidWaterLog(request.resource.data, id) || isTombstone(request.resource.data));
+        allow update: if stamped() && ownerCanWrite(uid, 'nutrition') && notOlder()
+                      && (isValidWaterLog(request.resource.data, id) || isTombstone(request.resource.data));
         allow delete: if false;
       }
 
