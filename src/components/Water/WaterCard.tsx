@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BottleArt } from './BottleArt';
 import { BottleSheet } from './BottleSheet';
-import { BottomSheet } from '../BottomSheet/BottomSheet';
+import { Modal } from '../Modal/Modal';
 import {
   MAX_GOAL_ML, MAX_LOG_ML, MIN_GOAL_ML, bottleLabel, fillOf, formatMl, goalStreak, mergeBottles, parseMl,
   partsOf, shelfBottles, shelfHeight, suggestWaterMl, totalMl, totalsByDate, waterGoalFor,
@@ -296,8 +296,8 @@ function PartsSheet({ bottle, onClose, onAdd, onEdit }: {
   const [text, setText] = useState('');
   const ml = parseMl(text, 1, MAX_LOG_ML);
   return (
-    <BottomSheet open onClose={onClose} title={bottle ? `Part of ${bottleLabel(bottle)}` : 'Other amount'} className="water-sheet">
-      <div className="bottom-sheet-body">
+    <Modal open onClose={onClose} title={bottle ? `Part of ${bottleLabel(bottle)}` : 'Other amount'}>
+      <div className="water-sheet">
       {bottle && (
         <div className="water-parts">
           {partsOf(bottle.ml).map(p => (
@@ -328,7 +328,7 @@ function PartsSheet({ bottle, onClose, onAdd, onEdit }: {
       </form>
       {bottle && <button className="btn ghost btn-sm water-parts__edit" onClick={() => onEdit(bottle)}>Edit this bottle</button>}
       </div>
-    </BottomSheet>
+    </Modal>
   );
 }
 

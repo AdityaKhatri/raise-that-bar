@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import './Modal.css';
 
 interface ModalProps {
@@ -10,6 +11,12 @@ interface ModalProps {
   size?: 'sm' | 'md' | 'lg' | 'full';
 }
 
+/**
+ * The app's popup: a sheet from the bottom on phones, a centred dialog on wide
+ * screens. Drawn into document.body so no ancestor can clip it or keep it under
+ * the bottom nav (iOS Safari gives a scrolling list, such as Today's, its own
+ * stacking context).
+ */
 export function Modal({ open, onClose, title, headerRight, children, size = 'md' }: ModalProps) {
   const backdropRef = useRef<HTMLDivElement>(null);
 
@@ -24,7 +31,7 @@ export function Modal({ open, onClose, title, headerRight, children, size = 'md'
 
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div
       className="modal-backdrop"
       ref={backdropRef}
@@ -46,6 +53,7 @@ export function Modal({ open, onClose, title, headerRight, children, size = 'md'
         )}
         <div className="modal-body">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

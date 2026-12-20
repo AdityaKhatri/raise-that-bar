@@ -282,8 +282,8 @@
 .water-goal-form__actions .btn.primary { flex: none; min-height: 36px; }
 
 /* ─── Sheets ─── */
-.water-sheet { max-height: 92dvh; overflow-y: auto; }
-.water-sheet .bottom-sheet-body { gap: 0; }
+/* The body of the water popups (Modal). */
+.water-sheet { display: flex; flex-direction: column; }
 .water-parts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 4px 0 16px; }
 .water-part {
   display: flex;
