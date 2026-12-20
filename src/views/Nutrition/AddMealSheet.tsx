@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useFitVisualViewport } from '../../hooks/useFitVisualViewport';
 import { AI_LIMIT_MESSAGE, estimateMeals, isDescriptionDetailed, MIN_DESC_WORDS } from '../../lib/mealEstimator';
 import { aiEstimatesLeft } from '../../lib/aiQuota';
 import { HelpButton, HelpLink } from '../../help/HelpButton';
@@ -37,6 +38,8 @@ export function AddMealSheet({ nutrients, onClose, onSave, initialLog }: {
   onSave: (entry: MealEntry) => void;
   initialLog?: NutritionLog;
 }) {
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useFitVisualViewport(overlayRef);
   const [description, setDescription] = useState(initialLog?.aiDescription ?? '');
   const [name, setName] = useState(initialLog?.name ?? '');
   const [category, setCategory] = useState<MealCategory>(initialLog?.category ?? 'misc');
@@ -111,7 +114,7 @@ export function AddMealSheet({ nutrients, onClose, onSave, initialLog }: {
   }
 
   return (
-    <div className="meal-sheet-overlay" onClick={onClose}>
+    <div className="meal-sheet-overlay" ref={overlayRef} onClick={onClose}>
       <div className="meal-sheet" onClick={e => e.stopPropagation()}>
         <div className="meal-sheet__header">
           <span className="meal-sheet__title">{initialLog ? 'Edit meal' : 'Add meal'}</span>

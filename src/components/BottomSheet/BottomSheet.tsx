@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { useFitVisualViewport } from '../../hooks/useFitVisualViewport';
 import './BottomSheet.css';
 
 interface BottomSheetProps {
@@ -11,6 +12,8 @@ interface BottomSheetProps {
 }
 
 export function BottomSheet({ open, onClose, title, className, children }: BottomSheetProps) {
+  const backdropRef = useRef<HTMLDivElement>(null);
+  useFitVisualViewport(backdropRef, open);
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -23,7 +26,7 @@ export function BottomSheet({ open, onClose, title, className, children }: Botto
   if (!open) return null;
 
   return (
-    <div className="bottom-sheet-backdrop" onClick={onClose}>
+    <div className="bottom-sheet-backdrop" ref={backdropRef} onClick={onClose}>
       <div className={`bottom-sheet${className ? ` ${className}` : ''}`} role="dialog" aria-modal="true" aria-label={title} onClick={e => e.stopPropagation()}>
         <div className="bottom-sheet__header">
           {title && <span className="bottom-sheet__title">{title}</span>}
