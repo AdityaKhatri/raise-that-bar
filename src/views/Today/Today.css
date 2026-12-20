@@ -106,6 +106,19 @@
   color: var(--accent);
 }
 
+/* Workouts, calories and water streaks (docs/spec/nutrition.md §7.4). */
+.week-ring { --water: #3b9cf0; }
+.week-streaks { display: flex; align-items: center; gap: 12px; }
+.week-streak--kcal .week-streak__count { color: var(--kcal); }
+.week-streak--water .week-streak__count { color: var(--water); }
+
+/* The water drop under each day. */
+.week-drop { display: block; margin-top: -4px; }
+.week-drop__track { fill: none; stroke: var(--line-2); stroke-width: 1.2; }
+.week-drop__fill { fill: var(--water); opacity: 0.55; }
+.week-drop--met .week-drop__track { stroke: var(--water); }
+.week-drop--met .week-drop__fill { opacity: 1; }
+
 /* Days row with connectors */
 .week-ring__days {
   display: flex;
@@ -1161,6 +1174,29 @@
 }
 
 /* ─── Nutrition section ───────────────────────────────────────────────────── */
+/* Today's nutrition card: tap to open the Nutrition tab (§7.4). */
+.nutri-summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 12px 14px;
+  text-align: left;
+  font-family: var(--body);
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+button.nutri-summary { cursor: pointer; }
+button.nutri-summary:hover { background: var(--surface-2); }
+.nutri-summary__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.nutri-summary__pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.nutri-summary__line { font-size: 12px; line-height: 1.4; color: var(--fg-mute); }
+.nutri-summary__line b { color: var(--fg); font-weight: 600; }
+.nutri-summary__chev { flex: none; color: var(--fg-mute); }
+.nutri-summary .nutrition-bar, .nutri-summary .nutrition-bar__fill { display: block; }
+
 .nutrition-section {
   padding: 0 20px 24px;
   display: flex;

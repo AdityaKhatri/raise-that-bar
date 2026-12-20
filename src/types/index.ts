@@ -1,7 +1,7 @@
 import type { NutrientSet } from '../lib/nutrients';
 
 // ─── View Routing ────────────────────────────────────────────────────────────
-export type ViewId = 'today' | 'plan' | 'workouts' | 'library' | 'profile' | 'progress' | 'editor' | 'analyze' | 'clients';
+export type ViewId = 'today' | 'plan' | 'nutrition' | 'workouts' | 'library' | 'profile' | 'progress' | 'editor' | 'analyze' | 'clients';
 
 // ─── Exercises ───────────────────────────────────────────────────────────────
 export type EquipmentType =

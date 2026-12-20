@@ -280,8 +280,14 @@ export function sampleClientDocs(o: SampleOptions): ClientDoc[] {
   if (o.modules.nutrition) {
     const goalAt = dayAt(-42, 9);
     const maintenance = Math.round(o.bodyweight * 32.5 / 50) * 50;
+    const kcal = maintenance - 450;
+    // Gram targets as suggestMacros (src/lib/calories.ts) gives them, so the plate fills against them.
+    const r5 = (g: number) => Math.round(g / 5) * 5;
+    const proteinG = r5(o.bodyweight * 1.8), fatG = r5(kcal * 0.25 / 9), fiberG = r5(kcal / 1000 * 14);
+    const carbsG = r5((kcal - proteinG * 4 - fatG * 9) / 4);
     put('targets', `cg_${goalAt.getTime()}`, {
-      id: `cg_${goalAt.getTime()}`, date: iso(goalAt), targetCalories: maintenance - 450, calculatedMaintenance: maintenance,
+      id: `cg_${goalAt.getTime()}`, date: iso(goalAt), targetCalories: kcal, calculatedMaintenance: maintenance,
+      proteinG, carbsG, fatG, fiberG,
       weightAtTime: o.bodyweight, note: 'Slow cut', setBy: o.uid, setByRole: 'self', updatedAt: goalAt.getTime(),
     });
     for (let offset = -20; offset <= 0; offset++) {
