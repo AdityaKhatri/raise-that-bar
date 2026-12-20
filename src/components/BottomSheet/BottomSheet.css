@@ -1,6 +1,8 @@
 .bottom-sheet-backdrop {
   position: fixed;
-  inset: 0;
+  /* The visible part of the screen, above an on-screen keyboard (useFitVisualViewport). */
+  inset: var(--vv-top, 0px) 0 auto;
+  height: var(--vv-height, 100%);
   z-index: 400;
   display: flex;
   flex-direction: column;
@@ -14,12 +16,15 @@
   background: rgba(0, 0, 0, 0.45);
 }
 
+.bottom-sheet-backdrop[data-keyboard] .bottom-sheet { padding-bottom: 8px; }
+
 .bottom-sheet {
   position: relative;
   background: var(--surface);
   border-radius: 12px 12px 0 0;
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
-  overflow: hidden;
+  max-height: var(--vv-height, 100dvh);
+  overflow-y: auto;
 }
 
 .bottom-sheet__header {

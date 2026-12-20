@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useFitVisualViewport } from '../../hooks/useFitVisualViewport';
 import './Modal.css';
 
 interface ModalProps {
@@ -19,6 +20,7 @@ interface ModalProps {
  */
 export function Modal({ open, onClose, title, headerRight, children, size = 'md' }: ModalProps) {
   const backdropRef = useRef<HTMLDivElement>(null);
+  useFitVisualViewport(backdropRef, open);
 
   useEffect(() => {
     if (!open) return;
