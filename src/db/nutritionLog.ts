@@ -25,11 +25,6 @@ export async function getNutritionLogsByDate(date: string): Promise<NutritionLog
   return logs.map(backfillLog);
 }
 
-export async function getPendingNutritionLogs(): Promise<NutritionLog[]> {
-  const all = await getAllNutritionLogs();
-  return all.filter(l => l.estimateState === 'pending');
-}
-
 export async function addNutritionLog(entry: Omit<NutritionLog, 'id' | 'createdAt' | 'updatedAt'>): Promise<NutritionLog> {
   const db = await getDb();
   const record: NutritionLog = {

@@ -56,9 +56,6 @@ export function isStandalonePwa(): boolean {
   return false;
 }
 
-/** @deprecated Use isStandalonePwa() */
-export const isIosPwa = isStandalonePwa;
-
 // ─── OAuth redirect flow (iOS PWA) ───────────────────────────────────────────
 //
 // GIS uses window.open() (popup) which is broken in iOS PWA standalone mode.

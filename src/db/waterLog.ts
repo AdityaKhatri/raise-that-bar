@@ -1,13 +1,7 @@
-import { getDb, idbGetAll, idbGetByIndex, idbPut, idbDelete } from './connection';
+import { getDb, idbGetAll, idbPut, idbDelete } from './connection';
 import type { WaterLog } from '../types';
 
 // One record per tap of a bottle or typed amount (docs/spec/nutrition.md §6.1).
-
-export async function getWaterLogsByDate(date: string): Promise<WaterLog[]> {
-  const db = await getDb();
-  const logs = await idbGetByIndex<WaterLog>(db, 'waterLog', 'date', date);
-  return logs.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-}
 
 export async function getAllWaterLogs(): Promise<WaterLog[]> {
   const db = await getDb();

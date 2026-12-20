@@ -1,12 +1,7 @@
-import { getDb, idbGet, idbGetAll, idbPut, idbPutMany, idbDelete } from './connection';
+import { getDb, idbGetAll, idbPut, idbPutMany, idbDelete } from './connection';
 import { setMeta } from './meta';
 import { parsedRowToExercise, type ParsedLibraryRow } from '../lib/csv';
 import type { Exercise } from '../types';
-
-export async function getExercise(id: string): Promise<Exercise | undefined> {
-  const db = await getDb();
-  return idbGet<Exercise>(db, 'exercises', id);
-}
 
 export async function getAllExercises(): Promise<Exercise[]> {
   const db = await getDb();

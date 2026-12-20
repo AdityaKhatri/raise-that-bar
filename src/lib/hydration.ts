@@ -58,14 +58,6 @@ export function shelfBottles(stored: readonly Bottle[]): Bottle[] {
   return mergeBottles(stored).filter(b => !b.archived);
 }
 
-export function isBottleKind(v: unknown): v is BottleKind {
-  return typeof v === 'string' && (BOTTLE_KINDS as readonly string[]).includes(v);
-}
-
-export function isBottleColor(v: unknown): v is BottleColor {
-  return typeof v === 'string' && v in BOTTLE_COLORS;
-}
-
 /** "750 ml", "1 L", "1.25 L". */
 export function formatMl(ml: number): string {
   const v = Math.round(ml);
