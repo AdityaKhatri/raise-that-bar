@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BottleArt } from './BottleArt';
 import { BottleSheet } from './BottleSheet';
-import { BottomSheet } from '../BottomSheet/BottomSheet';
+import { Modal } from '../Modal/Modal';
 import {
   MAX_GOAL_ML, MAX_LOG_ML, MIN_GOAL_ML, bottleLabel, fillOf, formatMl, goalStreak, mergeBottles, parseMl,
   partsOf, shelfBottles, shelfHeight, suggestWaterMl, totalMl, totalsByDate, waterGoalFor,
@@ -14,8 +14,9 @@ import { useDataChanged } from '../../hooks/useDataChanged';
 import type { Bottle, CalorieGoalLog, ProfileRecord, WaterLog } from '../../types';
 import './Water.css';
 
-// Today's water card (docs/spec/nutrition.md §6.2): the day's glass, the
-// bottle shelf (tap = the whole bottle, hold = part of it), undo, the goal.
+// The water card (docs/spec/nutrition.md §6.2): the day's glass, the bottle
+// shelf (tap = the whole bottle, hold = part of it), undo, the goal. Today shows
+// only the shelf (variant "shelf", §7.4); the Nutrition tab shows it all.
 
 const LB_TO_KG = 0.45359237;
 const UNDO_MS = 5000;
@@ -23,12 +24,16 @@ const LONG_PRESS_MS = 450;
 
 interface Bubble { key: number; text: string; bottleId: string | null }
 
-export function WaterCard({ date, today, target, canWrite }: {
+export function WaterCard({ date, today, target, canWrite, variant = 'full', onChange }: {
   date: string;
   today: string;
   /** The calorie target active on `date`: a coach's may carry the water goal. */
   target: CalorieGoalLog | null;
   canWrite: boolean;
+  /** "shelf": the total, a bar and the bottles only (Today). */
+  variant?: 'full' | 'shelf';
+  /** After a tap is added or removed here. */
+  onChange?: () => void;
 }) {
   const [stored, setStored] = useState<Bottle[]>([]);
   const [logs, setLogs] = useState<WaterLog[]>([]);
@@ -77,6 +82,7 @@ export function WaterCard({ date, today, target, canWrite }: {
     const log = await addWaterLog(date, ml, bottle?.id ?? null);
     setLogs(prev => [...prev, log]);
     load();
+    onChange?.();
     navigator.vibrate?.(12);
     if (bottle) {
       setPouring(bottle.id);
@@ -95,6 +101,7 @@ export function WaterCard({ date, today, target, canWrite }: {
     await deleteWaterLog(id);
     setLogs(prev => prev.filter(l => l.id !== id));
     load();
+    onChange?.();
     if (undo?.id === id) setUndo(null);
   }
 
@@ -107,16 +114,29 @@ export function WaterCard({ date, today, target, canWrite }: {
     load();
   }
 
+  const shelfOnly = variant === 'shelf';
+
   return (
-    <section className="water-section" aria-label="Water">
+    <section className={`water-section${shelfOnly ? ' water-section--shelf' : ''}`} aria-label="Water">
       <div className="nutrition-header">
         <span className="plan-section-label" style={{ marginBottom: 0 }}>Water</span>
-        {canWrite && (
+        {shelfOnly ? (
+          <span className="water-shelf-total">
+            {formatMl(total)}{goalMl ? <span className="water-stats__of"> of {formatMl(goalMl)}</span> : null}
+            {reached && <span className="water-shelf-total__done"> · goal reached</span>}
+          </span>
+        ) : canWrite && (
           <button className="btn ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setSheet('list')}>Edit bottles</button>
         )}
       </div>
 
-      <div className="water-top">
+      {shelfOnly && goalMl && (
+        <div className="water-shelf-bar" role="progressbar" aria-label="Water today" aria-valuemin={0} aria-valuemax={goalMl} aria-valuenow={Math.min(total, goalMl)}>
+          <span style={{ width: `${fillOf(total, goalMl) * 100}%` }} />
+        </div>
+      )}
+
+      {!shelfOnly && <div className="water-top">
         <DayGlass fill={fillOf(total, goalMl)} reached={reached} splash={splash} />
         <div className="water-stats">
           <div className="water-stats__total">
@@ -137,9 +157,9 @@ export function WaterCard({ date, today, target, canWrite }: {
             <button className="water-link" onClick={() => setEditingGoal(true)}>Change goal</button>
           ) : null}
         </div>
-      </div>
+      </div>}
 
-      {editingGoal && (
+      {!shelfOnly && editingGoal && (
         <WaterGoalForm
           initial={profile?.waterGoalMl ?? null}
           weightKg={weightKg}
@@ -177,7 +197,7 @@ export function WaterCard({ date, today, target, canWrite }: {
         </div>
       )}
 
-      {dayLogs.length > 0 && (
+      {!shelfOnly && dayLogs.length > 0 && (
         <ul className="water-taps" aria-label="Water this day">
           {dayLogs.map(l => {
             const b = l.bottleId ? byId.get(l.bottleId) : undefined;
@@ -296,8 +316,8 @@ function PartsSheet({ bottle, onClose, onAdd, onEdit }: {
   const [text, setText] = useState('');
   const ml = parseMl(text, 1, MAX_LOG_ML);
   return (
-    <BottomSheet open onClose={onClose} title={bottle ? `Part of ${bottleLabel(bottle)}` : 'Other amount'} className="water-sheet">
-      <div className="bottom-sheet-body">
+    <Modal open onClose={onClose} title={bottle ? `Part of ${bottleLabel(bottle)}` : 'Other amount'}>
+      <div className="water-sheet">
       {bottle && (
         <div className="water-parts">
           {partsOf(bottle.ml).map(p => (
@@ -328,7 +348,7 @@ function PartsSheet({ bottle, onClose, onAdd, onEdit }: {
       </form>
       {bottle && <button className="btn ghost btn-sm water-parts__edit" onClick={() => onEdit(bottle)}>Edit this bottle</button>}
       </div>
-    </BottomSheet>
+    </Modal>
   );
 }
 

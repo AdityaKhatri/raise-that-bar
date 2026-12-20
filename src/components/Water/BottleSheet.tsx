@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BottomSheet } from '../BottomSheet/BottomSheet';
+import { Modal } from '../Modal/Modal';
 import { BottleArt } from './BottleArt';
 import {
   BOTTLE_COLORS, BOTTLE_COLOR_KEYS, BOTTLE_KINDS, BOTTLE_KIND_LABEL, MAX_BOTTLE_ML, MIN_BOTTLE_ML, SIZE_PRESETS,
@@ -48,8 +48,8 @@ export function BottleSheet({ stored, startWith, onClose, onSaved }: {
 
   if (editing) {
     return (
-      <BottomSheet open onClose={onClose} title={all.some(b => b.id === editing.id) ? 'Edit bottle' : 'Add a bottle'} className="water-sheet">
-        <div className="bottom-sheet-body">
+      <Modal open onClose={onClose} title={all.some(b => b.id === editing.id) ? 'Edit bottle' : 'Add a bottle'}>
+        <div className="water-sheet">
         <BottleEditor
           initial={editing}
           busy={busy}
@@ -60,13 +60,13 @@ export function BottleSheet({ stored, startWith, onClose, onSaved }: {
           })}
         />
         </div>
-      </BottomSheet>
+      </Modal>
     );
   }
 
   return (
-    <BottomSheet open onClose={onClose} title="Your bottles" className="water-sheet">
-      <div className="bottom-sheet-body">
+    <Modal open onClose={onClose} title="Your bottles">
+      <div className="water-sheet">
       <ul className="bottle-list">
         {shelf.map((b, i) => (
           <li key={b.id} className="bottle-list__row">
@@ -97,7 +97,7 @@ export function BottleSheet({ stored, startWith, onClose, onSaved }: {
       )}
       <button className="btn primary bottle-list__add" onClick={() => setEditing(blank(stored))}>Add a bottle</button>
       </div>
-    </BottomSheet>
+    </Modal>
   );
 }
 

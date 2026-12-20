@@ -45,6 +45,10 @@ export function useCanWrite(): boolean {
 /** Views that only make sense with the workout module on. */
 const WORKOUT_VIEWS = ['plan', 'workouts', 'library', 'editor', 'analyze'];
 
+/** Views that only make sense with the nutrition module on. */
+const NUTRITION_VIEWS = ['nutrition'];
+
 export function isViewVisible(view: string, modules: Modules): boolean {
-  return modules.workout || !WORKOUT_VIEWS.includes(view);
+  return (modules.workout || !WORKOUT_VIEWS.includes(view))
+    && (modules.nutrition || !NUTRITION_VIEWS.includes(view));
 }

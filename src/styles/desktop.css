@@ -104,6 +104,7 @@
   :root .workout-editor { --page-max: 880px; }
   :root .exercises-view { --page-max: 1120px; }
   :root .progress-view { --page-max: 880px; }
+  :root .nutri-view { --page-max: 880px; }
   :root .profile-view { --page-max: 1120px; }
   :root .analyze-view { --page-max: 1200px; }
 
@@ -123,7 +124,8 @@
   :root .exercises-list,
   :root .prog-tabbar,
   :root .progress-content,
-  :root .profile-scroll {
+  :root .profile-scroll,
+  :root .nutri-scroll {
     padding-left: max(0px, (100% - var(--page-max, 100%)) / 2);
     padding-right: max(0px, (100% - var(--page-max, 100%)) / 2);
   }
@@ -158,6 +160,9 @@
   :root .today-cols > :only-child { grid-column: 1 / -1; }
   :root .today-cols .nutrition-section { border-top: 0; }
   :root .today-cols > * + * { border-left: 1px solid var(--line); }
+
+  /* ── Nutrition tab: the nutrient cards in one row ───────────────────────── */
+  :root .nutri-cards { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 
   /* ── Exercises: two columns ─────────────────────────────────────────────── */
 

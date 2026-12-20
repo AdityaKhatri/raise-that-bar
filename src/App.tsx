@@ -6,6 +6,7 @@ import { SideNav } from './components/SideNav/SideNav';
 import { TodayView } from './views/Today/TodayView';
 import { PlanView } from './views/Plan/PlanView';
 import { WorkoutsView } from './views/Workouts/WorkoutsView';
+import { NutritionView } from './views/Nutrition/NutritionView';
 import { ExercisesView } from './views/Exercises/ExercisesView';
 import { ProfileView } from './views/Profile/ProfileView';
 import { ProgressView } from './views/Progress/ProgressView';
@@ -158,6 +159,8 @@ export function App() {
   const view: ViewId = isViewVisible(requestedView, modules) && (requestedView !== 'clients' || trainer)
     ? requestedView : 'today';
   const [moreOpen, setMoreOpen] = useState(false);
+  /** The day the Nutrition tab opens on (Today's card opens the day it shows). */
+  const [nutritionDate, setNutritionDate] = useState<string | undefined>(undefined);
   /** Trainers: a workout picked in the Workouts tab to plan for clients. */
   const [planWorkoutId, setPlanWorkoutId] = useState<string | null>(null);
   const clearPlanWorkout = useCallback(() => setPlanWorkoutId(null), []);
@@ -246,17 +249,22 @@ export function App() {
   // Editor is an overlay — keep the previous view so the nav tab stays correct.
   // More-group views highlight the More tab.
   const navView: ViewId = view === 'editor' ? 'library' : view;
+  // The nav opens Nutrition on today; Today's card opens it on the day it shows.
+  const navigate = (v: ViewId) => { if (v === 'nutrition') setNutritionDate(undefined); setView(v); };
 
   return (
     <SyncProvider>
       <ActiveSessionProvider>
         {/* Phones: main above the bottom nav. Wide screens (styles/desktop.css): side nav | main. */}
         <div className="shell">
-          <ConditionalSideNav current={navView} onChange={setView} />
+          <ConditionalSideNav current={navView} onChange={navigate} />
           <div className="shell__main">
             <main style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-              {view === 'today'    && <TodayView />}
+              {view === 'today'    && (
+                <TodayView onOpenNutrition={modules.nutrition ? date => { setNutritionDate(date); setView('nutrition'); } : undefined} />
+              )}
               {view === 'plan'     && <PlanView />}
+              {view === 'nutrition' && <NutritionView key={nutritionDate ?? ''} initialDate={nutritionDate} />}
               {view === 'workouts' && (
                 <WorkoutsView
                   onPlanForClients={trainer?.org && trainer.canWrite && trainer.org.planModules.workout
@@ -282,7 +290,7 @@ export function App() {
                 </Suspense>
               )}
             </main>
-            <ConditionalNav current={navView} onChange={setView} onMore={() => setMoreOpen(true)} />
+            <ConditionalNav current={navView} onChange={navigate} onMore={() => setMoreOpen(true)} />
           </div>
         </div>
 

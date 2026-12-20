@@ -10,11 +10,6 @@ import { WorkoutEditor } from '../Workouts/WorkoutsView';
 import { AIImportSheet } from '../../components/AIImportSheet/AIImportSheet';
 import { getSessionsByDate } from '../../db/sessions';
 import { getAllExercises } from '../../db/exercises';
-import { getAllNutritionLogs, getNutritionLogsByDate, addNutritionLog, deleteNutritionLog, updateNutritionLog, updateNutritionLogs } from '../../db/nutritionLog';
-import { AI_LIMIT_MESSAGE, estimateMeals, isDescriptionDetailed, MAX_MEALS_PER_REQUEST, MIN_DESC_WORDS } from '../../lib/mealEstimator';
-import { aiEstimatesLeft } from '../../lib/aiQuota';
-import { HelpButton, HelpLink } from '../../help/HelpButton';
-import { getActiveGoalForDate, getAllCalorieGoals } from '../../db/calorieGoalLog';
 import { kcalStatus } from '../../lib/calories';
 import { useSessionComments } from '../../hooks/useSessionComments';
 import { useNutritionComments } from '../../hooks/useNutritionComments';
@@ -33,8 +28,7 @@ import { MUSCLE_GROUP_MAP, MUSCLE_REGIONS, type MuscleRegion } from '../Analyze/
 import { normaliseScores, type MuscleStats } from '../Analyze/analyzeEngine';
 import { BodySvg } from '../Analyze/BodySvg';
 import { useSyncContext } from '../../context/SyncContext';
-import { useOnline } from '../../hooks/useOnline';
-import type { Session, SessionBlock, SessionSet, Workout, Exercise, NutritionLog, CalorieGoalLog, MealCategory, EstimateState, AssignedWorkout, AssignedBlock, SessionComment, NutritionComment } from '../../types';
+import type { Session, SessionBlock, SessionSet, Workout, Exercise, AssignedWorkout, AssignedBlock, SessionComment } from '../../types';
 import { useCanWrite, useModules } from '../../access/accountContext';
 import { useDataChanged } from '../../hooks/useDataChanged';
 import { useHistory } from '../../hooks/useHistory';
@@ -43,8 +37,11 @@ import { lastPerformance, workoutDates } from '../../stats/derive';
 import type { PrevBest } from '../../stats/derive';
 import { useNutrients } from '../../hooks/useNutrients';
 import { WaterCard } from '../../components/Water/WaterCard';
-import { MORE_IS_FINE, NUTRIENTS, NUTRIENT_LABEL, NUTRIENT_SHORT, TARGET_FIELD, shownList } from '../../lib/nutrients';
-import type { Nutrient, NutrientSet } from '../../lib/nutrients';
+import { AddMealSheet } from '../Nutrition/AddMealSheet';
+import { useDayMeals } from '../Nutrition/useMeals';
+import { useGoals, useWaterDays } from '../Nutrition/useNutritionData';
+import { NutritionCard } from './NutritionCard';
+import { daysInARow } from '../../lib/plate';
 import './Today.css';
 
 const TODAY = today();
@@ -89,7 +86,10 @@ const GROUP_CLASS: Record<string, string> = {
 
 // ─── Idle Today View ──────────────────────────────────────────────────────────
 
-export function TodayView() {
+export function TodayView({ onOpenNutrition }: {
+  /** Opens the Nutrition tab on a day; absent with the nutrition module off. */
+  onOpenNutrition?: (date: string) => void;
+} = {}) {
   const { session, paused, startSession, resumeSession, unpauseSession } = useActiveSession();
   const { account, syncing, lastSync, syncNow } = useSyncContext();
   const modules = useModules();
@@ -105,28 +105,19 @@ export function TodayView() {
   const commentsBySession = useSessionComments();
   const commentsByDay = useNutritionComments();
   const [profileName, setProfileName] = useState('');
-  const [nutritionLogs, setNutritionLogs] = useState<NutritionLog[]>([]);
-  // Bumped after every nutrition write so all-days derived data (week ring totals, pending list) reloads
-  const [nutritionVersion, setNutritionVersion] = useState(0);
-  const bumpNutrition = () => setNutritionVersion(v => v + 1);
-  // Per-day kcal totals across all dates (older days from the server's stats) — feeds the week ring
-  const nutritionDays = useNutritionDays(nutritionVersion);
+  // The day's meals and targets (add-meal sheet and the nutrition card); the Nutrition tab has the rest.
+  const meals = useDayMeals(selectedNutritionDate);
+  // Per-day totals across all dates (older days from the server's stats): the week ring.
+  const nutritionDays = useNutritionDays(meals.version);
   const kcalTotals = useMemo(
     () => new Map([...(nutritionDays ?? new Map<string, { kcal: number }>())].map(([d, day]) => [d, day.kcal])),
     [nutritionDays],
   );
-  // Meals (any date) saved with only a description, awaiting AI estimation
-  const [pendingLogs, setPendingLogs] = useState<NutritionLog[]>([]);
-  const [estimatingAll, setEstimatingAll] = useState(false);
-  const [estimateSummary, setEstimateSummary] = useState<string | null>(null);
-  // AI estimates left today (DAILY_AI_ESTIMATES a day); null until read.
-  const [aiLeft, setAiLeft] = useState<number | null>(null);
-  const online = useOnline();
   const nutrients = useNutrients();
-  const [allGoals, setAllGoals] = useState<CalorieGoalLog[]>([]);
-  const [calorieGoal, setCalorieGoal] = useState<CalorieGoalLog | null>(null);
+  const goalOn = useGoals();
+  const [waterVersion, setWaterVersion] = useState(0);
+  const water = useWaterDays(waterVersion, goalOn);
   const [showAddMeal, setShowAddMeal] = useState(false);
-  const [editingLog, setEditingLog] = useState<NutritionLog | null>(null);
   // Dates with a finished workout, all history: week ticks and the streak.
   const summaries = useTrainingSummaries(session?.id ?? null);
   const weekSessionDates = useMemo(() => workoutDates(summaries ?? []), [summaries]);
@@ -149,109 +140,12 @@ export function TodayView() {
   useEffect(loadDoneSessions, [loadDoneSessions, session]); // re-run on date change or when active session finishes
   useDataChanged(['sessions'], loadDoneSessions);
 
-  const loadGoalsAndWeight = useCallback(() => {
-    getAllCalorieGoals().then(setAllGoals);
-  }, []);
   useEffect(() => {
     import('../../db/meta').then(m => m.getProfile()).then(p => { if (p.name) setProfileName(p.name); });
-    loadGoalsAndWeight();
-  }, [loadGoalsAndWeight]);
-  useDataChanged(['calorieGoalLog'], loadGoalsAndWeight);
-
-  const loadDayNutrition = useCallback(() => {
-    Promise.all([
-      getNutritionLogsByDate(selectedNutritionDate),
-      getActiveGoalForDate(selectedNutritionDate),
-    ]).then(([logs, goal]) => {
-      setNutritionLogs(logs.sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
-      setCalorieGoal(goal);
-    });
-  }, [selectedNutritionDate]);
-  useEffect(loadDayNutrition, [loadDayNutrition]);
-  useDataChanged(['nutritionLog', 'calorieGoalLog'], loadDayNutrition);
-
-  // Meals waiting for an estimate, any date (account sync pulls them all).
-  const loadPending = useCallback(() => {
-    getAllNutritionLogs().then(all => setPendingLogs(all.filter(l => l.estimateState === 'pending')));
   }, []);
-  useEffect(loadPending, [loadPending, nutritionVersion]);
-  useDataChanged(['nutritionLog'], loadPending);
-
-  // Re-read after estimating (nutritionVersion) and when the app comes back to the front (a new day resets it).
-  useEffect(() => {
-    const read = () => { aiEstimatesLeft().then(setAiLeft).catch(() => {}); };
-    read();
-    const onVisible = () => { if (document.visibilityState === 'visible') read(); };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [nutritionVersion]);
-
-  function replaceLogs(updated: NutritionLog[]) {
-    const byId = new Map(updated.map(l => [l.id, l]));
-    setNutritionLogs(prev =>
-      prev.map(l => byId.get(l.id) ?? l).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-    );
-  }
-
-  async function estimateAllPending() {
-    if (pendingLogs.length === 0) return;
-    // One request per tap, capped by the request size and the day's AI estimates left.
-    // Never-tried meals go first (so meals that already failed as "too vague" can't hog
-    // every batch), then oldest first.
-    const left = await aiEstimatesLeft();
-    setAiLeft(left);
-    if (left === 0) { setEstimateSummary(AI_LIMIT_MESSAGE); return; }
-    const batch = [...pendingLogs]
-      .sort((a, b) => Number(!!a.estimateError) - Number(!!b.estimateError) || a.createdAt.localeCompare(b.createdAt))
-      .slice(0, Math.min(MAX_MEALS_PER_REQUEST, left));
-    const remainingAfter = pendingLogs.length - batch.length;
-    setEstimatingAll(true);
-    setEstimateSummary(null);
-    try {
-      const results = await estimateMeals(
-        batch.map(l => ({ id: l.id, description: (l.aiDescription || l.name).trim() }))
-      );
-      const resultById = new Map(results.map(r => [r.id, r]));
-      const changed: NutritionLog[] = batch.map(l => {
-        const r = resultById.get(l.id);
-        if (!r || (!r.ok && r.limited)) return l;
-        if (!r.ok) return { ...l, estimateError: r.error };
-        return {
-          ...l,
-          name: l.name || r.title,
-          kcal: r.kcal,
-          protein: r.protein ?? undefined,
-          carbs: r.carbs ?? undefined,
-          fat: r.fat ?? undefined,
-          fiber: r.fiber ?? undefined,
-          estimateState: 'ai-triggered' as const,
-          estimateError: undefined,
-        };
-      });
-      const saved = await updateNutritionLogs(changed);
-      replaceLogs(saved);
-      bumpNutrition();
-
-      const okCount = results.filter(r => r.ok).length;
-      const failed = results.filter(r => !r.ok);
-      const stillPending = failed.length + remainingAfter;
-      const tail = stillPending > 0 ? ` — ${stillPending} still pending` : '';
-      if (okCount === 0 && failed.length > 0 && !failed[0].ok) {
-        setEstimateSummary(failed[0].error);
-      } else if (failed.length === 0) {
-        setEstimateSummary(`Estimated ${okCount} meal${okCount === 1 ? '' : 's'}${tail}`);
-      } else {
-        setEstimateSummary(`Estimated ${okCount} of ${results.length}${tail}`);
-      }
-    } finally {
-      setEstimatingAll(false);
-    }
-  }
 
   function goalForDate(iso: string): number | null {
-    let goal: number | null = null;
-    for (const g of allGoals) { if (g.date <= iso) goal = g.targetCalories; else break; }
-    return goal;
+    return goalOn(iso)?.targetCalories ?? null;
   }
 
   async function startFreestyle() {
@@ -386,6 +280,7 @@ export function TodayView() {
           sessionDates={weekSessionDates}
           kcalTotals={kcalTotals}
           goalForDate={goalForDate}
+          water={modules.nutrition ? water : null}
           selectedDate={selectedNutritionDate}
           onSelect={setSelectedNutritionDate}
         />
@@ -508,29 +403,30 @@ export function TodayView() {
             );
           })()}
 
-          {/* Nutrition */}
-          {modules.nutrition && <NutritionSection
-            logs={nutritionLogs}
-            comments={commentsByDay.get(selectedNutritionDate) ?? []}
-            goal={calorieGoal}
-            nutrients={nutrients}
-            pendingTotal={pendingLogs.length}
-            aiLeft={aiLeft}
-            estimatingAll={estimatingAll}
-            estimateSummary={estimateSummary}
-            online={online}
-            onEstimateAll={estimateAllPending}
-            onAdd={() => setShowAddMeal(true)}
-            onEdit={log => setEditingLog(log)}
-            onDelete={async (id) => {
-              await deleteNutritionLog(id);
-              setNutritionLogs(prev => prev.filter(l => l.id !== id));
-              bumpNutrition();
-            }}
-          />}
+          {/* Nutrition (docs/spec/nutrition.md §7.4): the card opens the Nutrition tab. */}
+          {modules.nutrition && (
+            <NutritionCard
+              logs={meals.logs}
+              goal={meals.goal}
+              nutrients={nutrients}
+              comments={commentsByDay.get(selectedNutritionDate) ?? []}
+              canWrite={canWrite}
+              onAdd={() => setShowAddMeal(true)}
+              onOpen={onOpenNutrition ? () => onOpenNutrition(selectedNutritionDate) : undefined}
+            />
+          )}
 
-          {/* Water (docs/spec/nutrition.md §6) */}
-          {modules.nutrition && <WaterCard date={selectedNutritionDate} today={TODAY} target={calorieGoal} canWrite={canWrite} />}
+          {/* Water: the bottle shelf; the glass and the goal are on the Nutrition tab. */}
+          {modules.nutrition && (
+            <WaterCard
+              date={selectedNutritionDate}
+              today={TODAY}
+              target={meals.goal}
+              canWrite={canWrite}
+              variant="shelf"
+              onChange={() => setWaterVersion(v => v + 1)}
+            />
+          )}
         </div>
       </div>
 
@@ -544,28 +440,7 @@ export function TodayView() {
         <AddMealSheet
           nutrients={nutrients}
           onClose={() => setShowAddMeal(false)}
-          onSave={async (entry) => {
-            const { macros, ...rest } = entry;
-            const log = await addNutritionLog({ ...rest, ...macroFields(macros), time: entry.time || undefined, date: selectedNutritionDate });
-            setNutritionLogs(prev => [...prev, log].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
-            bumpNutrition();
-            setShowAddMeal(false);
-          }}
-        />
-      )}
-
-      {editingLog && (
-        <AddMealSheet
-          initialLog={editingLog}
-          nutrients={nutrients}
-          onClose={() => setEditingLog(null)}
-          onSave={async (entry) => {
-            const { macros, ...rest } = entry;
-            const saved = await updateNutritionLog({ ...editingLog, ...rest, ...macroFields(macros), time: entry.time || undefined });
-            replaceLogs([saved]);
-            bumpNutrition();
-            setEditingLog(null);
-          }}
+          onSave={async entry => { await meals.add(entry); setShowAddMeal(false); }}
         />
       )}
     </div>
@@ -588,10 +463,15 @@ function formatWeekRange(startIso: string, endIso: string): string {
 // Starts at top-centre so progress fills clockwise like a watch ring.
 const RING_PATH = 'M24 2H33A13 13 0 0 1 46 15V33A13 13 0 0 1 33 46H15A13 13 0 0 1 2 33V15A13 13 0 0 1 15 2Z';
 
-function WeekRing({ sessionDates, kcalTotals, goalForDate, selectedDate, onSelect }: {
+// A drop under each day, filled toward the day's water goal (viewBox 0 0 12 15).
+const DROP_PATH = 'M6 1C6 1 1.5 6.4 1.5 9.5a4.5 4.5 0 0 0 9 0C10.5 6.4 6 1 6 1Z';
+
+function WeekRing({ sessionDates, kcalTotals, goalForDate, water, selectedDate, onSelect }: {
   sessionDates: Set<string>;
   kcalTotals: Map<string, number>;
   goalForDate: (iso: string) => number | null;
+  /** Water per day and its goal; null with the nutrition module off. */
+  water: { totals: Map<string, number>; goalMlOn: (iso: string) => number | null } | null;
   selectedDate: string;
   onSelect: (date: string) => void;
 }) {
@@ -611,6 +491,11 @@ function WeekRing({ sessionDates, kcalTotals, goalForDate, selectedDate, onSelec
     else break;
   }
   const streakCount = streakDates.size;
+  // Calories and water: days in a row at the goal, shown from 2.
+  const kcalStreak = daysInARow(iso => kcalStatus(kcalTotals.get(iso) ?? 0, goalForDate(iso)) === 'hit', TODAY);
+  const waterStreak = water
+    ? daysInARow(iso => { const g = water.goalMlOn(iso); return !!g && (water.totals.get(iso) ?? 0) >= g; }, TODAY)
+    : 0;
 
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(selDate);
@@ -630,6 +515,8 @@ function WeekRing({ sessionDates, kcalTotals, goalForDate, selectedDate, onSelec
       isFuture: d > todayDate,
       hasWorkout: sessionDates.has(iso),
       isStreak: streakDates.has(iso),
+      waterMl: water?.totals.get(iso) ?? 0,
+      waterGoal: water?.goalMlOn(iso) ?? null,
     };
   });
 
@@ -640,14 +527,32 @@ function WeekRing({ sessionDates, kcalTotals, goalForDate, selectedDate, onSelec
     <div className="week-ring">
       <div className="week-ring__header">
         <span className="week-ring__title">{weekLabel}</span>
-        {streakCount > 0 && (
-          <div className="week-streak">
-            <svg width="11" height="14" viewBox="0 0 11 14" fill="var(--accent)">
-              <path d="M6.5 0S2 4 2 7.5a4.5 4.5 0 009 0C11 4 6.5 0 6.5 0zM6.5 11a2.5 2.5 0 01-2.5-2.5c0-1.5 1.2-3 2.5-4.2 1.3 1.2 2.5 2.7 2.5 4.2A2.5 2.5 0 016.5 11z"/>
-            </svg>
-            <span className="week-streak__count">{streakCount}D</span>
-          </div>
-        )}
+        <div className="week-streaks">
+          {streakCount > 0 && (
+            <div className="week-streak" role="img" aria-label={`Workouts: ${streakCount} day${streakCount === 1 ? '' : 's'} in a row`} title={`Workouts: ${streakCount} day${streakCount === 1 ? '' : 's'} in a row`}>
+              <svg width="11" height="14" viewBox="0 0 11 14" fill="var(--accent)" aria-hidden="true">
+                <path d="M6.5 0S2 4 2 7.5a4.5 4.5 0 009 0C11 4 6.5 0 6.5 0zM6.5 11a2.5 2.5 0 01-2.5-2.5c0-1.5 1.2-3 2.5-4.2 1.3 1.2 2.5 2.7 2.5 4.2A2.5 2.5 0 016.5 11z"/>
+              </svg>
+              <span className="week-streak__count">{streakCount}D</span>
+            </div>
+          )}
+          {kcalStreak >= 2 && (
+            <div className="week-streak week-streak--kcal" role="img" aria-label={`Calories on target: ${kcalStreak} days in a row`} title={`Calories on target: ${kcalStreak} days in a row`}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--kcal)" strokeWidth="3.2" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+              </svg>
+              <span className="week-streak__count">{kcalStreak}D</span>
+            </div>
+          )}
+          {waterStreak >= 2 && (
+            <div className="week-streak week-streak--water" role="img" aria-label={`Water goal: ${waterStreak} days in a row`} title={`Water goal: ${waterStreak} days in a row`}>
+              <svg width="11" height="14" viewBox="0 0 12 15" aria-hidden="true">
+                <path d={DROP_PATH} fill="var(--water)" />
+              </svg>
+              <span className="week-streak__count">{waterStreak}D</span>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="week-ring__days">
@@ -661,7 +566,9 @@ function WeekRing({ sessionDates, kcalTotals, goalForDate, selectedDate, onSelec
           const title = [
             day.hasWorkout ? 'Workout done' : null,
             day.goal ? `${day.kcal.toLocaleString()} / ${day.goal.toLocaleString()} kcal` : null,
+            day.waterGoal ? `${(day.waterMl / 1000).toFixed(1)} / ${(day.waterGoal / 1000).toFixed(1)} L water` : null,
           ].filter(Boolean).join(' · ');
+          const waterFill = day.waterGoal ? Math.min(1, day.waterMl / day.waterGoal) : day.waterMl > 0 ? 1 : 0;
 
           const sq = (
             <div
@@ -702,6 +609,15 @@ function WeekRing({ sessionDates, kcalTotals, goalForDate, selectedDate, onSelec
                   }
                 </div>
               </div>
+              {water && (
+                <svg className={`week-drop${waterFill >= 1 && day.waterGoal ? ' week-drop--met' : ''}`} width="10" height="12" viewBox="0 0 12 15" aria-hidden="true">
+                  <clipPath id={`wd-${day.iso}`}>
+                    <rect x="0" y={1 + 14 * (1 - waterFill)} width="12" height="15" />
+                  </clipPath>
+                  <path d={DROP_PATH} className="week-drop__track" />
+                  {waterFill > 0 && <path d={DROP_PATH} className="week-drop__fill" clipPath={`url(#wd-${day.iso})`} />}
+                </svg>
+              )}
               <span className={[
                 'week-day__lbl',
                 day.isToday ? 'week-day__lbl--today' : '',
@@ -750,520 +666,6 @@ function DateNav({ date, onChange }: { date: string; onChange: (d: string) => vo
             <polyline points="9 18 15 12 9 6" />
           </svg>
         </button>
-      </div>
-    </div>
-  );
-}
-
-// ─── Nutrition Section ────────────────────────────────────────────────────────
-
-const CATEGORY_DISPLAY: Record<MealCategory, string> = {
-  breakfast: 'Breakfast',
-  lunch: 'Lunch',
-  dinner: 'Dinner',
-  snack: 'Snack',
-  misc: 'Misc',
-};
-
-function NutritionSection({ logs, comments, goal, nutrients, pendingTotal, aiLeft, estimatingAll, estimateSummary, online, onEstimateAll, onAdd, onEdit, onDelete }: {
-  logs: NutritionLog[];
-  /** The trainer's comments on this day of eating. */
-  comments: NutritionComment[];
-  goal: CalorieGoalLog | null;
-  /** The nutrients this user sees (docs/spec/nutrition.md §1). */
-  nutrients: NutrientSet;
-  pendingTotal: number;            // pending meals across ALL dates
-  aiLeft: number | null;           // AI estimates left today
-  estimatingAll: boolean;
-  estimateSummary: string | null;
-  online: boolean;
-  onEstimateAll: () => void;
-  onAdd: () => void;
-  onEdit: (log: NutritionLog) => void;
-  onDelete: (id: string) => void;
-}) {
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-
-  const totalKcal = logs.reduce((sum, l) => sum + l.kcal, 0);
-  const goalKcal = goal?.targetCalories ?? null;
-  const kcalProgress = goalKcal ? Math.min(totalKcal / goalKcal, 1) : 0;
-  const kcalOver = goalKcal && totalKcal > goalKcal;
-  const shown = shownList(nutrients);
-  // One pill per visible nutrient with a target or anything logged today.
-  const pills = shown.map(n => ({
-    n,
-    total: logs.reduce((sum, l) => sum + (l[n] ?? 0), 0),
-    target: goal?.[TARGET_FIELD[n]] ?? null,
-    logged: logs.some(l => l[n] != null),
-  })).filter(p => p.target != null || p.logged);
-  const pendingToday = logs.filter(l => l.estimateState === 'pending').length;
-  const pendingElsewhere = pendingTotal - pendingToday;
-  // Meals one tap sends: the request cap, or fewer when today's AI estimates run low.
-  const perTap = Math.min(MAX_MEALS_PER_REQUEST, aiLeft ?? MAX_MEALS_PER_REQUEST);
-  const limitReached = aiLeft === 0;
-
-  const grouped = new Map<MealCategory, NutritionLog[]>();
-  for (const log of logs) {
-    const cat = log.category ?? 'misc';
-    if (!grouped.has(cat)) grouped.set(cat, []);
-    grouped.get(cat)!.push(log);
-  }
-  const categoryOrder: MealCategory[] = ['breakfast', 'lunch', 'dinner', 'snack', 'misc'];
-  const sortedCategories = categoryOrder.filter(c => grouped.has(c));
-
-  return (
-    <div className="nutrition-section">
-      <div className="nutrition-header">
-        <span className="plan-section-label" style={{ marginBottom: 0 }}>Nutrition</span>
-        <HelpButton topic="meals" label="How to add a meal" />
-        <button className="btn outline btn-sm" onClick={onAdd} style={{ marginLeft: 'auto' }}>
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-            <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-          </svg>
-          Add meal
-        </button>
-      </div>
-
-      {/* Stats */}
-      <div className="nutrition-stats">
-        <div className="nutrition-stat">
-          <span className={`nutrition-stat__val${kcalOver ? ' --over' : ''}`}>{totalKcal.toLocaleString()}</span>
-          <span className="nutrition-stat__label">{goalKcal ? `/ ${goalKcal.toLocaleString()} kcal` : 'kcal'}</span>
-          {pendingToday > 0 && <span className="nutrition-stat__pending">+{pendingToday} pending</span>}
-        </div>
-        {pills.length > 0 && (
-          // Three or more pills get their own row under the kcal.
-          <div className={`nutrition-pills-group${pills.length > 2 ? ' --row' : ''}`}>
-            {pills.map(({ n, total, target }) => (
-              <span
-                key={n}
-                className={`nutrient-pill nutrient-pill--${n}${target != null && !MORE_IS_FINE[n] && total > target ? ' --over' : ''}`}
-                title={target != null ? `${NUTRIENT_LABEL[n]}: ${total} of ${target} g` : `${NUTRIENT_LABEL[n]}: ${total} g`}
-              >
-                {target != null ? `${total} / ${target}g` : `${total}g`} {NUTRIENT_LABEL[n].toLowerCase()}
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Progress bars */}
-      {goalKcal && (
-        <div className="nutrition-bar">
-          <div className={`nutrition-bar__fill${kcalOver ? ' nutrition-bar__fill--over' : ''}`}
-            style={{ width: `${kcalProgress * 100}%` }} />
-        </div>
-      )}
-
-      {/* Pending estimates — one tap estimates every un-estimated meal, across all days */}
-      {(pendingTotal > 0 || estimateSummary) && (
-        <div className={`nutrition-pending${pendingTotal === 0 ? ' nutrition-pending--done' : ''}`}>
-          <div className="nutrition-pending__text">
-            {pendingTotal > 0 ? (
-              <>
-                <span className="nutrition-pending__title">
-                  {pendingTotal} meal{pendingTotal === 1 ? '' : 's'} waiting for estimates
-                </span>
-                <span className="nutrition-pending__sub">
-                  {!online
-                    ? "You're offline — estimate when you're back online"
-                    : limitReached
-                      ? <AiLimitNote />
-                      : estimateSummary
-                        ?? (pendingTotal > perTap
-                          ? perTap < MAX_MEALS_PER_REQUEST
-                            ? `${perTap} AI estimate${perTap === 1 ? '' : 's'} left today — the rest tomorrow`
-                            : `${perTap} per tap — tap again for the rest`
-                          : pendingElsewhere > 0 ? `${pendingElsewhere} from other days` : 'Sent to AI together in one go')}
-                </span>
-              </>
-            ) : (
-              <span className="nutrition-pending__title">{estimateSummary}</span>
-            )}
-          </div>
-          {pendingTotal > 0 && (
-            <button
-              className="btn primary btn-sm nutrition-pending__btn"
-              onClick={onEstimateAll}
-              disabled={estimatingAll || !online || limitReached}
-            >
-              {estimatingAll
-                ? <><span className="meal-ai-spinner" /> Estimating…</>
-                : limitReached
-                  ? 'Tomorrow'
-                  : pendingTotal > perTap
-                    ? `Estimate ${perTap} of ${pendingTotal}`
-                    : 'Estimate all'}
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Meal list grouped by category */}
-      {sortedCategories.map(cat => (
-        <div key={cat} className="nutrition-category-group">
-          <span className="nutrition-category-label">{CATEGORY_DISPLAY[cat]}</span>
-          <div className="nutrition-log-list">
-            {grouped.get(cat)!.map(log => (
-              <div
-                key={log.id}
-                className="nutrition-log-row"
-                onClick={() => { setConfirmDeleteId(null); onEdit(log); }}
-                style={{ cursor: 'pointer' }}
-              >
-                <div className="nutrition-log-row__info">
-                  <span className="nutrition-log-row__name">
-                    {log.time && <span className="nutrition-log-row__time">{log.time}</span>}
-                    {log.name || log.aiDescription}
-                  </span>
-                  {log.estimateState === 'pending' && log.estimateError
-                    ? <span className="nutrition-log-row__notes nutrition-log-row__notes--error">{log.estimateError}</span>
-                    : log.notes && <span className="nutrition-log-row__notes">{log.notes}</span>}
-                </div>
-                <div className="nutrition-log-row__right">
-                  {log.estimateState === 'pending' ? (
-                    <span className="nutrition-log-row__pending">Pending</span>
-                  ) : (
-                    <span className="nutrition-log-row__kcal">
-                      {log.estimateState === 'ai-triggered' && <span className="nutrition-log-row__ai" title="Estimated by AI">AI</span>}
-                      {log.kcal.toLocaleString()} kcal
-                    </span>
-                  )}
-                  {log.estimateState !== 'pending' && <div className="nutrition-log-row__macros">
-                    {shown.filter(n => log[n] != null).map(n => (
-                      <span key={n} className={`nutrient-num nutrient-num--${n}`} title={NUTRIENT_LABEL[n]}>{log[n]}g {NUTRIENT_SHORT[n]}</span>
-                    ))}
-                  </div>}
-                </div>
-                {confirmDeleteId === log.id ? (
-                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }} onClick={e => e.stopPropagation()}>
-                    <button
-                      className="btn btn-sm"
-                      style={{ background: '#E53E3E', borderColor: '#E53E3E', color: '#fff', padding: '3px 10px' }}
-                      onClick={() => { onDelete(log.id); setConfirmDeleteId(null); }}
-                    >
-                      Remove
-                    </button>
-                    <button
-                      className="btn outline btn-sm"
-                      style={{ padding: '3px 10px' }}
-                      onClick={() => setConfirmDeleteId(null)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    className="icon-btn"
-                    style={{ width: 24, height: 24, flexShrink: 0 }}
-                    onClick={e => { e.stopPropagation(); setConfirmDeleteId(log.id); }}
-                    aria-label="Delete"
-                  >
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-                    </svg>
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
-
-      {comments.length > 0 && (
-        <section className="sess-comments nutrition-comments" aria-label="Trainer comments on this day">
-          <span className="nutrition-category-label">From your trainer</span>
-          {comments.map(c => (
-            <div key={c.id} className="sess-comment">
-              <span className="sess-comment__meta">
-                {c.authorName} · {new Date(c.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
-              </span>
-              <p className="sess-comment__text">{c.text}</p>
-            </div>
-          ))}
-        </section>
-      )}
-    </div>
-  );
-}
-
-// ─── Add Meal Sheet ───────────────────────────────────────────────────────────
-
-const MEAL_CATEGORIES = [
-  { value: 'breakfast' as const, label: 'Breakfast' },
-  { value: 'lunch' as const, label: 'Lunch' },
-  { value: 'dinner' as const, label: 'Dinner' },
-  { value: 'snack' as const, label: 'Snack' },
-];
-
-type AiState = 'idle' | 'loading' | 'success' | 'error' | 'limit';
-
-/** The day's AI estimates are used up (DAILY_AI_ESTIMATES), with a pointer to the meal help. */
-function AiLimitNote() {
-  return (
-    <>
-      {AI_LIMIT_MESSAGE}{' '}
-      If you are confused about how to add meals, <HelpLink topic="meals">look at this description</HelpLink>.
-    </>
-  );
-}
-
-interface MealEntry {
-  name: string;
-  category: MealCategory;
-  kcal: number;
-  /** Grams of every nutrient, the hidden ones included (docs/spec/nutrition.md §1). */
-  macros: Macros;
-  time: string;
-  notes: string;
-  aiDescription: string;
-  estimateState: EstimateState;
-  estimateError: undefined;
-}
-
-type Macros = Record<Nutrient, number | null>;
-const NO_MACROS: Macros = { protein: null, carbs: null, fiber: null, fat: null };
-
-function macrosOf(log: Partial<Record<Nutrient, number | null | undefined>> | undefined): Macros {
-  return { protein: log?.protein ?? null, carbs: log?.carbs ?? null, fiber: log?.fiber ?? null, fat: log?.fat ?? null };
-}
-
-/** Food-log fields from the sheet's grams: a cleared one is removed (undefined). */
-function macroFields(m: Macros): Pick<NutritionLog, Nutrient> {
-  return { protein: m.protein ?? undefined, carbs: m.carbs ?? undefined, fiber: m.fiber ?? undefined, fat: m.fat ?? undefined };
-}
-
-function AddMealSheet({ nutrients, onClose, onSave, initialLog }: {
-  nutrients: NutrientSet;
-  onClose: () => void;
-  onSave: (entry: MealEntry) => void;
-  initialLog?: NutritionLog;
-}) {
-  const [description, setDescription] = useState(initialLog?.aiDescription ?? '');
-  const [name, setName] = useState(initialLog?.name ?? '');
-  const [category, setCategory] = useState<MealCategory>(initialLog?.category ?? 'misc');
-  const [kcal, setKcal] = useState(initialLog?.kcal && initialLog.estimateState !== 'pending' ? String(initialLog.kcal) : '');
-  const [macros, setMacros] = useState<Macros>(() => macrosOf(initialLog));
-  const [time, setTime] = useState(() => {
-    if (initialLog?.time) return initialLog.time;
-    const now = new Date();
-    return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  });
-  const [notes, setNotes] = useState(initialLog?.notes ?? '');
-  const [aiState, setAiState] = useState<AiState>('idle');
-  const [aiError, setAiError] = useState('');
-  // AI estimates left today; null until read.
-  const [aiLeft, setAiLeft] = useState<number | null>(null);
-  useEffect(() => { aiEstimatesLeft().then(setAiLeft).catch(() => {}); }, []);
-  const limitReached = aiLeft === 0;
-  // Numbers as last filled by AI — if the user leaves them untouched, the log stays 'ai-triggered'
-  const [aiFilled, setAiFilled] = useState<{ kcal: string; macros: Macros } | null>(
-    initialLog?.estimateState === 'ai-triggered'
-      ? { kcal: String(initialLog.kcal), macros: macrosOf(initialLog) }
-      : null
-  );
-  const online = useOnline();
-
-  const descDetailed = isDescriptionDetailed(description);
-  const hasNumbers = Number(kcal) > 0;
-  const canCalculate = descDetailed && online && !limitReached;
-  // With numbers: need some label. Without: need a description detailed enough for AI to estimate later.
-  const canSave = hasNumbers ? !!(name.trim() || description.trim()) : descDetailed;
-
-  async function calculateFromAI() {
-    setAiState('loading');
-    setAiError('');
-    const [r] = await estimateMeals([{ id: 'meal', description: description.trim() }]);
-    if (!r.ok && r.limited) {
-      setAiLeft(0);
-      setAiState('limit');
-      return;
-    }
-    if (r.ok) setAiLeft(n => (n === null ? n : Math.max(0, n - 1)));
-    if (!r.ok) {
-      setAiState('error');
-      setAiError(r.error);
-      return;
-    }
-    // All four, the hidden ones too: they are saved with the meal.
-    const filled = { kcal: String(r.kcal), macros: macrosOf(r) };
-    if (!name.trim() || aiFilled) setName(r.title);
-    setKcal(filled.kcal);
-    setMacros(filled.macros);
-    setAiFilled(filled);
-    setAiState('success');
-  }
-
-  function buildEntry(): MealEntry {
-    const base = { category, time: time || '', notes, aiDescription: description.trim(), estimateError: undefined };
-    if (!hasNumbers) {
-      // Saved for later — AI fills kcal/macros (and the name, if blank) on "Estimate all"
-      return { ...base, name: name.trim(), kcal: 0, macros: NO_MACROS, estimateState: 'pending' };
-    }
-    const untouchedAi = !!aiFilled
-      && aiFilled.kcal === String(Math.round(Number(kcal)))
-      && NUTRIENTS.every(n => aiFilled.macros[n] === macros[n]);
-    return {
-      ...base,
-      name: name.trim() || description.trim(),
-      kcal: Math.round(Number(kcal)),
-      macros,
-      estimateState: untouchedAi ? 'ai-triggered' : 'user-updated',
-    };
-  }
-
-  return (
-    <div className="meal-sheet-overlay" onClick={onClose}>
-      <div className="meal-sheet" onClick={e => e.stopPropagation()}>
-        <div className="meal-sheet__header">
-          <span className="meal-sheet__title">{initialLog ? 'Edit meal' : 'Add meal'}</span>
-          <span className="meal-sheet__spacer" />
-          <HelpButton topic="meals" label="How to add a meal" />
-          <button className="icon-btn" onClick={onClose} aria-label="Close">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-        </div>
-
-        {/* Category chips */}
-        <div className="meal-chips">
-          {MEAL_CATEGORIES.map(cat => (
-            <button
-              key={cat.value}
-              className={`meal-chip${category === cat.value ? ' active' : ''}`}
-              onClick={() => setCategory(category === cat.value ? 'misc' : cat.value)}
-            >
-              {cat.label}
-            </button>
-          ))}
-        </div>
-
-        {/* AI description input */}
-        <div className="meal-field">
-          <textarea
-            className="input"
-            placeholder="Describe what you ate… e.g. 2 scrambled eggs, toast with butter, black coffee"
-            rows={3}
-            value={description}
-            onChange={e => { setDescription(e.target.value); setAiState('idle'); }}
-            style={{ resize: 'none', fontFamily: 'var(--body)', fontSize: 14 }}
-            autoFocus
-          />
-        </div>
-
-        {/* Calculate from AI button */}
-        <button
-          className={`meal-ai-btn${aiState === 'loading' ? ' loading' : ''}`}
-          disabled={!canCalculate || aiState === 'loading'}
-          onClick={calculateFromAI}
-        >
-          {aiState === 'loading' ? (
-            <>
-              <span className="meal-ai-spinner" />
-              Estimating…
-            </>
-          ) : (
-            <>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M12 2a4 4 0 0 1 4 4v1h1a3 3 0 0 1 0 6h-1v1a4 4 0 0 1-8 0v-1H7a3 3 0 0 1 0-6h1V6a4 4 0 0 1 4-4z"/>
-                <line x1="9" y1="12" x2="15" y2="12"/><line x1="12" y1="9" x2="12" y2="15"/>
-              </svg>
-              Calculate from AI
-            </>
-          )}
-        </button>
-
-        {/* AI error / offline / detail hints */}
-        {aiState === 'error' && (
-          <div className="meal-ai-error">
-            {aiError}
-            {/vague|detail/i.test(aiError) && <> <HelpLink topic="meals">How to describe a meal</HelpLink></>}
-          </div>
-        )}
-        {limitReached && online && (
-          <div className="meal-ai-hint meal-ai-hint--limit" role="status">
-            <AiLimitNote /> Save the description now and it waits as pending.
-          </div>
-        )}
-        {!online && aiState !== 'error' && (
-          <div className="meal-ai-hint">Offline — save the description now and estimate later from Today.</div>
-        )}
-        {description.trim() && !descDetailed && !hasNumbers && (
-          <div className="meal-ai-hint">Add a bit more detail (at least {MIN_DESC_WORDS} words) so it can be estimated.</div>
-        )}
-
-        {/* Filled fields: name, kcal, the visible nutrients */}
-        <div className="meal-field">
-          <input
-            className="input"
-            type="text"
-            placeholder={hasNumbers ? 'Meal name…' : 'Meal name (optional — AI can fill it)…'}
-            value={name}
-            onChange={e => setName(e.target.value)}
-          />
-        </div>
-
-        <div className="meal-field meal-kcal-row">
-          <input
-            className="input meal-kcal-input"
-            type="number"
-            inputMode="numeric"
-            placeholder="0"
-            value={kcal}
-            onChange={e => setKcal(e.target.value)}
-          />
-          <span className="meal-kcal-unit">kcal</span>
-        </div>
-
-        {shownList(nutrients).length > 0 && (
-          <div className="meal-field meal-macro-row">
-            {shownList(nutrients).map(n => (
-              <label key={n} className="meal-macro">
-                <input
-                  className="input meal-kcal-input meal-macro-input"
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  placeholder="–"
-                  value={macros[n] ?? ''}
-                  onChange={e => setMacros(m => ({ ...m, [n]: e.target.value ? Math.max(0, Math.round(Number(e.target.value))) : null }))}
-                />
-                <span className="meal-kcal-unit">g {NUTRIENT_LABEL[n].toLowerCase()}</span>
-              </label>
-            ))}
-          </div>
-        )}
-
-        {/* Time + Notes */}
-        <div className="meal-field meal-kcal-row">
-          <input
-            className="input meal-time-input"
-            type="time"
-            aria-label="Time"
-            value={time}
-            onChange={e => setTime(e.target.value)}
-          />
-          <input
-            className="input"
-            type="text"
-            placeholder="Notes (optional)…"
-            value={notes}
-            onChange={e => setNotes(e.target.value)}
-            style={{ flex: 1 }}
-          />
-        </div>
-
-        <div className="meal-sheet__actions">
-          <button className="btn outline btn-full" onClick={onClose}>Cancel</button>
-          <button
-            className="btn primary btn-full"
-            disabled={!canSave}
-            onClick={() => onSave(buildEntry())}
-          >
-            {!hasNumbers && canSave ? 'Save · estimate later' : initialLog ? 'Save changes' : 'Add meal'}
-          </button>
-        </div>
       </div>
     </div>
   );

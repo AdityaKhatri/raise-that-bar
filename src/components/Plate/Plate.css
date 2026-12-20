@@ -1,0 +1,11 @@
+/* The plate (docs/spec/nutrition.md §7). The ceramic follows the theme. */
+.plate { display: block; flex: none; }
+.plate__rim { fill: var(--surface-2); stroke: var(--line-2); stroke-width: 1.5; }
+.plate__well { fill: var(--surface); stroke: var(--line); stroke-width: 1; }
+.plate__centre { fill: var(--surface); }
+.plate__leaf { fill: none; stroke: var(--line-2); stroke-width: 1.2; }
+.plate__leaf.--on { fill: #3fa66b; stroke: #2b7a4c; }
+.plate__fill { transition: opacity 200ms ease-out; }
+.plate__kcal { font-family: var(--num); font-size: 30px; font-weight: 500; fill: var(--fg); font-variant-numeric: tabular-nums; }
+.plate__of { font-family: var(--body); font-size: 13px; fill: var(--fg-mute); }
+@media (prefers-reduced-motion: reduce) { .plate__fill { transition: none; } }
