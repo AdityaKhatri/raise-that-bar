@@ -42,7 +42,7 @@ export function LibrarySyncButton({ onSynced }: Props) {
           fontSize: 11,
           fontFamily: 'var(--body)',
           padding: '3px 8px',
-          color: status === 'err' ? '#fc8181' : 'var(--grp-cardio)',
+          color: status === 'err' ? 'var(--color-danger-text)' : 'var(--grp-cardio)',
         }}>
           {msg}
         </div>

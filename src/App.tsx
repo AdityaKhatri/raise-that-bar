@@ -10,7 +10,6 @@ import { NutritionView } from './views/Nutrition/NutritionView';
 import { ExercisesView } from './views/Exercises/ExercisesView';
 import { ProfileView } from './views/Profile/ProfileView';
 import { ProgressView } from './views/Progress/ProgressView';
-import { AnalyzeView } from './views/Analyze/AnalyzeView';
 import { ExerciseEditorView } from './views/ExerciseEditor/ExerciseEditorView';
 import { OnboardingView } from './views/Onboarding/OnboardingView';
 import { ActiveSessionProvider } from './context/ActiveSessionContext';
@@ -23,69 +22,38 @@ import {
 } from './lib/share';
 import type { SharePayload, ImportPreview } from './lib/share';
 import { ImportSheet } from './components/ImportSheet/ImportSheet';
+import { Modal } from './components/Modal/Modal';
+import { ToastContainer, useToast } from './components/Toast/Toast';
 import type { ViewId } from './types';
 import { isViewVisible, useAccount, useModules } from './access/accountContext';
 
+// Analyze carries three.js (~600 KB): loaded when opened.
+const AnalyzeView = lazy(() => import('./views/Analyze/AnalyzeView').then(m => ({ default: m.AnalyzeView })).catch(() => ({ default: AnalyzeUnavailable })));
 // Trainers only, and it loads Firebase: kept out of the main bundle.
 const ClientsView = lazy(() => import('./trainer/ClientsView').catch(() => ({ default: ClientsUnavailable })));
 
-function ClientsUnavailable() {
-  return (
-    <div style={{ padding: 32, color: 'var(--fg-dim)', textAlign: 'center', fontSize: 14, lineHeight: 1.5 }}>
-      Clients could not be loaded. Check your connection and open the tab again.
-    </div>
-  );
+/** A lazy view whose code could not be fetched (offline before it was ever opened). */
+function Unavailable({ what }: { what: string }) {
+  return <div className="app-unavailable">{what} could not be loaded. Check your connection and open it again.</div>;
 }
+function ClientsUnavailable() { return <Unavailable what="Clients" />; }
+function AnalyzeUnavailable() { return <Unavailable what="Analyze" />; }
 
 // ─── More Sheet ───────────────────────────────────────────────────────────────
 
 function MoreSheet({ onClose, onNavigate }: { onClose: () => void; onNavigate: (v: ViewId) => void }) {
   const modules = useModules();
   return (
-    <div
-      style={{
-        position: 'fixed', inset: 0, zIndex: 400,
-        display: 'flex', flexDirection: 'column', justifyContent: 'flex-end',
-      }}
-      onClick={onClose}
-    >
-      {/* backdrop */}
-      <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.45)' }} />
-      {/* sheet */}
-      <div
-        style={{
-          position: 'relative',
-          background: 'var(--surface)',
-          borderRadius: '12px 12px 0 0',
-          paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 8px)',
-          overflow: 'hidden',
-        }}
-        onClick={e => e.stopPropagation()}
-      >
-        {/* handle */}
-        <div style={{ display: 'flex', justifyContent: 'center', padding: '12px 0 4px' }}>
-          <div style={{ width: 36, height: 4, borderRadius: 2, background: 'var(--line-2)' }} />
-        </div>
-
+    <Modal open onClose={onClose} title="More">
+      <div className="menu-list">
         {MORE_ITEMS.filter(item => isViewVisible(item.id, modules)).map(item => (
-          <button
-            key={item.id}
-            onClick={() => onNavigate(item.id)}
-            style={{
-              width: '100%', display: 'flex', alignItems: 'center', gap: 16,
-              padding: '14px 20px', background: 'none', border: 'none',
-              borderBottom: '1px solid var(--line-1)', color: 'var(--fg)',
-              fontFamily: 'var(--body)', fontSize: 14,
-              cursor: 'pointer', textAlign: 'left',
-            }}
-          >
-            <span style={{ color: 'var(--fg-mute)' }}>{item.icon}</span>
+          <button key={item.id} className="menu-item" onClick={() => onNavigate(item.id)}>
+            <span className="menu-item__icon" aria-hidden="true">{item.icon}</span>
             {item.label}
           </button>
         ))}
-        <div style={{ height: 8 }} />
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -168,7 +136,7 @@ export function App() {
     payload: SharePayload;
     preview: ImportPreview;
   } | null>(null);
-  const [importSuccess, setImportSuccess] = useState<string | null>(null);
+  const { toasts, show: showToast, dismiss: dismissToast } = useToast();
 
   useEffect(() => {
     getOnboardingDone().then(done => {
@@ -259,7 +227,7 @@ export function App() {
         <div className="shell">
           <ConditionalSideNav current={navView} onChange={navigate} />
           <div className="shell__main">
-            <main style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+            <main className="app-main">
               {view === 'today'    && (
                 <TodayView onOpenNutrition={modules.nutrition ? date => { setNutritionDate(date); setView('nutrition'); } : undefined} />
               )}
@@ -281,7 +249,7 @@ export function App() {
               {view === 'library'  && <ExercisesView onOpenEditor={() => setView('editor')} />}
               {view === 'profile'  && <ProfileView />}
               {view === 'progress' && <ProgressView onBack={() => setView('today')} />}
-              {view === 'analyze'  && <AnalyzeView onBack={() => setView('today')} />}
+              {view === 'analyze'  && <Suspense fallback={null}><AnalyzeView onBack={() => setView('today')} /></Suspense>}
               {view === 'editor'   && <ExerciseEditorView onBack={() => setView('library')} />}
               {view === 'clients'  && trainer?.profile && (
                 <Suspense fallback={null}>
@@ -304,38 +272,9 @@ export function App() {
 
         {/* Update available banner */}
         {updateAvailable && (
-          <div style={{
-            position: 'fixed',
-            top: 'env(safe-area-inset-top, 0px)',
-            left: 0, right: 0,
-            background: 'var(--surface-2)',
-            borderBottom: '1px solid var(--line-2)',
-            color: 'var(--fg)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '10px 16px',
-            fontFamily: 'var(--body)',
-            fontSize: 12,
-            zIndex: 500,
-          }}>
+          <div className="update-banner" role="status">
             <span>Update available</span>
-            <button
-              onClick={applyUpdate}
-              style={{
-                background: 'var(--accent)',
-                color: '#0a0a0c',
-                border: 'none',
-                borderRadius: 4,
-                padding: '5px 12px',
-                fontFamily: 'var(--body)',
-                fontSize: 11,
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              RELOAD
-            </button>
+            <button className="update-banner__btn" onClick={applyUpdate}>Reload</button>
           </div>
         )}
 
@@ -346,38 +285,14 @@ export function App() {
             preview={importState.preview}
             onDone={name => {
               setImportState(null);
-              setImportSuccess(name);
+              showToast(`“${name}” added to Workouts`, 'ok');
               setView('workouts');
-              setTimeout(() => setImportSuccess(null), 4000);
             }}
             onCancel={() => setImportState(null)}
           />
         )}
 
-        {/* Import success toast */}
-        {importSuccess && (
-          <div className="app-toast" style={{
-            position: 'fixed',
-            bottom: 'calc(80px + env(safe-area-inset-bottom, 0px))',
-            left: 16, right: 16,
-            background: 'var(--grp-cardio)',
-            color: '#fff',
-            borderRadius: 4,
-            padding: '10px 14px',
-            fontFamily: 'var(--body)',
-            fontSize: 12,
-            fontWeight: 600,
-            zIndex: 200,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-          }}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-            "{importSuccess}" added to Workouts
-          </div>
-        )}
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </ActiveSessionProvider>
     </SyncProvider>
   );

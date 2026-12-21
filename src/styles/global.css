@@ -43,6 +43,8 @@
   --color-danger: #E53E3E;
   --color-success: #48BB78;
   --color-warn: #e6994a;
+  /* Error messages in text (lighter than --color-danger, for dark surfaces). */
+  --color-danger-text: #fc8181;
   /* A clean plate, a goal met. */
   --color-good: #3fa66b;
   /* Nutrients (NUTRIENT_COLOR in src/lib/nutrients.ts) and water. */
@@ -321,6 +323,39 @@ a { color: var(--accent); text-decoration: none; }
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* ─── App shell (App.tsx) ────────────────────────────────────────────────────── */
+.app-main { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.app-unavailable { padding: 32px; color: var(--fg-dim); text-align: center; font-size: 14px; line-height: 1.5; }
+
+/* A new version is ready (service worker). */
+.update-banner {
+  position: fixed;
+  top: env(safe-area-inset-top, 0px);
+  left: 0;
+  right: 0;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line-2);
+  color: var(--fg);
+  font-family: var(--body);
+  font-size: 12px;
+}
+.update-banner__btn {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: none;
+  border-radius: 4px;
+  padding: 5px 12px;
+  font-family: var(--body);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 /* ─── Topbar ─────────────────────────────────────────────────────────────────── */

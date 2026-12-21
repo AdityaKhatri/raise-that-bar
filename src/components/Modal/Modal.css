@@ -54,6 +54,25 @@
   color: var(--fg);
 }
 
+/* A list of actions in a popup (More, New workout). */
+.menu-list { display: flex; flex-direction: column; margin: -8px 0; }
+.menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 4px;
+  background: none;
+  border: 0;
+  color: var(--fg);
+  font-family: var(--body);
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.menu-item + .menu-item { border-top: 1px solid var(--line); }
+.menu-item__icon { display: flex; color: var(--fg-mute); }
+
 .modal-header__end { display: flex; align-items: center; gap: 8px; }
 
 .modal-close {

@@ -134,7 +134,7 @@
   border: 1px solid rgba(229, 62, 62, 0.35);
   border-radius: 3px;
   padding: 10px 12px;
-  color: #fc8181;
+  color: var(--color-danger-text);
   font-family: var(--body);
   font-size: 11px;
 }

@@ -27,11 +27,11 @@
 }
 
 .scan-modal__state--error {
-  color: #fc8181;
+  color: var(--color-danger-text);
 }
 
 .scan-modal__state--error p {
-  color: #fc8181;
+  color: var(--color-danger-text);
 }
 
 .scan-spinner {
@@ -160,5 +160,5 @@
 }
 
 .scan-hint--error {
-  color: #fc8181;
+  color: var(--color-danger-text);
 }

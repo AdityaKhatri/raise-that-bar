@@ -344,7 +344,7 @@
   color: var(--fg-mute);
 }
 
-.ed-label-warn { color: #fc8181; }
+.ed-label-warn { color: var(--color-danger-text); }
 .ed-label-ok   { color: var(--grp-cardio); }
 
 .ed-input {

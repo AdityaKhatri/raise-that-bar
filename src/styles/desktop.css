@@ -217,13 +217,6 @@
     padding-left: calc(20px + max(0px, (100% - var(--page-max, 100%)) / 2));
     padding-right: calc(20px + max(0px, (100% - var(--page-max, 100%)) / 2));
   }
-  :root .app-toast {
-    left: 50% !important;
-    right: auto !important;
-    bottom: 24px !important;
-    transform: translateX(-50%);
-    min-width: 320px;
-  }
 }
 
 @media (min-width: 1280px) {

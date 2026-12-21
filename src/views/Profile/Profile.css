@@ -46,6 +46,8 @@
   background: var(--surface);
   overflow: hidden;
 }
+.profile-card.profile-card--mb16 { margin-bottom: 16px; }
+.profile-card.profile-card--mb10 { margin-bottom: 10px; }
 
 /* ── Field row ── */
 .profile-field {
@@ -89,7 +91,7 @@
 }
 .profile-input:focus { border-color: var(--accent); }
 .profile-input[type="date"] { color-scheme: dark; }
-.profile-input[style*="80px"] { width: 80px; }
+.profile-input.profile-input--narrow { width: 80px; }
 
 .profile-field-unit {
   font-family: var(--body);
@@ -101,6 +103,82 @@
   font-family: var(--body);
   font-size: 11px;
   color: var(--fg-mute);
+}
+.profile-field-hint--end { margin-left: auto; }
+.profile-field-hint.profile-field-hint--error { color: var(--color-danger); }
+
+/* Field pieces */
+.profile-inline {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.profile-inline.profile-inline--loose { gap: 8px; }
+
+.profile-field.profile-field--stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.profile-field.profile-field--stack-loose { gap: 8px; }
+.profile-field.profile-field--actions {
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.profile-field-value.profile-field-value--stack {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.profile-field-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.profile-field-num {
+  font-family: var(--num);
+  font-size: 14px;
+  color: var(--fg);
+}
+
+.profile-field-text {
+  font-family: var(--body);
+  font-size: 14px;
+  color: var(--fg);
+}
+
+.profile-field-strong {
+  font-family: var(--body);
+  font-size: 12px;
+  color: var(--fg);
+}
+.profile-drive-title { margin-bottom: 4px; }
+
+.profile-grow { flex: 1; }
+
+.profile-access-value {
+  font-size: 14px;
+  color: var(--fg);
+  text-align: right;
+}
+.profile-access-value.profile-access-value--warn { color: var(--accent); }
+
+.profile-coach-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--fg);
+}
+
+.profile-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
 }
 
 /* Weight unit toggle */
@@ -193,9 +271,21 @@
   border-radius: 4px;
   font-family: var(--body);
   font-size: 12px;
-  color: #fc8181;
+  color: var(--color-danger-text);
   margin: 0 0 4px;
 }
+.profile-sync-error.profile-sync-error--mb12 { margin-bottom: 12px; }
+
+/* Muted ghost buttons and the wipe confirm */
+.btn.ghost.profile-btn-mute { color: var(--fg-mute); }
+.btn.primary.profile-btn-danger {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+}
+
+/* Import: the label is the button, the file input stays hidden */
+.profile-import-btn { cursor: pointer; }
+.profile-file-input { display: none; }
 
 .btn-sm {
   font-size: 11px;
@@ -209,6 +299,7 @@
   background: var(--surface);
   overflow: hidden;
 }
+.theme-list.theme-list--mb32 { margin-bottom: 32px; }
 
 .theme-list-row {
   display: flex;
@@ -319,6 +410,11 @@
 .cal-activity-sub {
   font-size: 11px;
   color: var(--fg-mute);
+}
+
+.cal-activity-check {
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 /* BMR → Maintenance row */

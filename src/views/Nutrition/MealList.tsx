@@ -93,9 +93,8 @@ export function MealList({ logs, nutrients, canWrite, onEdit, onDelete }: {
             {grouped.get(cat)!.map(log => (
               <div
                 key={log.id}
-                className="nutrition-log-row nutri-meal"
+                className={`nutrition-log-row nutri-meal${canWrite ? ' nutri-meal--editable' : ''}`}
                 onClick={canWrite ? () => { setConfirmDeleteId(null); onEdit(log); } : undefined}
-                style={canWrite ? { cursor: 'pointer' } : undefined}
               >
                 {log.estimateState === 'pending'
                   ? <span className="nutri-meal__plate nutri-meal__plate--pending" aria-hidden="true" />

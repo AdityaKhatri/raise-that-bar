@@ -199,6 +199,7 @@
 
 /* Each meal with a small plate of its own; its grams go under the name. */
 .nutri-meal .plate { flex: none; }
+.nutri-meal--editable { cursor: pointer; }
 .nutri-meal__macros { justify-content: flex-start; }
 .nutri-meal__plate--pending {
   width: 36px;

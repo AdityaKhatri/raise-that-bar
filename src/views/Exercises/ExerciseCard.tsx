@@ -28,7 +28,7 @@ export function ExerciseCard({ exercise, onClick }: ExerciseCardProps) {
         <div className="exercise-card__main">
           <div className="exercise-card__name">{exercise.name}</div>
           <div className="exercise-card__chips">
-            <span className="chip" style={{ color: iconColor, borderColor: `${iconColor}55` }}>
+            <span className="chip" style={{ color: iconColor, borderColor: `color-mix(in srgb, ${iconColor} 33%, transparent)` }}>
               {CATEGORY_LABEL[exercise.category] ?? exercise.category}
             </span>
             <span className="chip">{exercise.muscleGroup}</span>

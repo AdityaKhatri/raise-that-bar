@@ -10,6 +10,12 @@
   padding: 12px 20px 0;
 }
 
+.workouts-topbar-actions { display: flex; gap: 6px; align-items: center; }
+/* Beats .btn.primary { flex: 1 } in global.css. */
+.btn.primary.workouts-empty-cta { flex: none; }
+/* Beats .empty-state { padding } in global.css. */
+.empty-state.wk-empty-compact { padding: 32px 0; }
+
 .workouts-list {
   flex: 1;
   overflow-y: auto;
@@ -49,6 +55,8 @@
   font-weight: 600;
   cursor: pointer;
 }
+.workouts-archived-toggle__chevron { transition: transform 150ms ease; }
+.workouts-archived-toggle__chevron.is-open { transform: rotate(90deg); }
 
 /* ─── Tags, select mode, bulk actions ─────────────────────────────────────── */
 
@@ -127,6 +135,7 @@
 
 .workout-viewer__actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px 12px; }
 .workout-viewer__tags { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 20px 12px; }
+.workout-viewer__notes { padding: 0 20px 16px; color: var(--fg-dim); font-size: 14px; line-height: 1.55; }
 
 /* Bulk sheets (WorkoutSheets.tsx) */
 .wk-sheet { display: flex; flex-direction: column; gap: 12px; }
@@ -161,6 +170,9 @@
 .editor-name-wrap {
   padding: 0 20px 20px;
 }
+.workout-editor__unsaved { font-family: var(--body); font-size: 10px; color: var(--accent); }
+.workout-editor__notes { margin-top: 10px; resize: none; }
+.workout-editor__add-group { padding: 12px 16px 0; }
 
 /* Group in editor uses the shared .group .g-{type} from global */
 .group-editor {
@@ -173,6 +185,13 @@
   gap: 10px;
   margin-bottom: 12px;
 }
+/* Two classes: beat .ed-input / .ed-tiny in global.css. */
+.ed-input.group-editor__name { font-size: 16px; flex: 1; }
+.ed-tiny.group-editor__type { width: auto; flex-shrink: 0; }
+.group-editor__remove { flex-shrink: 0; }
+.group-editor__count { margin-left: auto; }
+.group-editor__empty { color: var(--fg-mute); font-family: var(--body); font-size: 11px; padding: 6px 0 8px; }
+.group-editor__add { margin-top: 10px; }
 
 /* Block row: drag-handle | name | sets | reps | weight | delete */
 .block-row {
@@ -212,6 +231,16 @@
   text-align: center;
 }
 
+/* Beats .icon-btn and .icon-btn:hover in global.css. */
+.block-row .icon-btn.block-row__remove {
+  width: 18px;
+  height: 18px;
+  border-radius: 2px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-mute);
+}
+
 /* Phone: the name gets its own line (no "Flat Be…"), the targets go under it. */
 @media (max-width: 599px) {
   .block-row { grid-template-columns: 14px repeat(3, minmax(0, 1fr)) 18px; row-gap: 6px; }
@@ -229,6 +258,9 @@
   border-top: 1px solid var(--line);
   flex-shrink: 0;
 }
+/* Beats .btn { transition } and .btn:disabled { opacity } in global.css. */
+.btn.primary.workout-editor__save { opacity: 1; transition: opacity 200ms ease; }
+.btn.primary.workout-editor__save.is-clean { opacity: 0.35; }
 
 /* ─── Viewer block row ───────────────────────────────────────────────────────── */
 .viewer-block-row {
@@ -240,6 +272,8 @@
   border-bottom: 1px dashed var(--line);
 }
 .viewer-block-row:last-child { border-bottom: 0; }
+.viewer-block-row__main { flex: 1; min-width: 0; }
+.viewer-block-row__title { display: flex; align-items: center; gap: 8px; }
 
 .viewer-block-row__targets {
   display: flex;
@@ -262,3 +296,15 @@
 .workouts-scope { display: flex; gap: 6px; padding: 10px 20px 0; }
 .workout-viewer__meta { padding: 0 20px 12px; font-family: var(--body); font-size: 11px; color: var(--fg-mute); }
 .workouts-notice--error { background: var(--color-danger); }
+
+/* ─── Exercise picker (ExercisePicker) ───────────────────────────────────────── */
+.exercise-picker { display: flex; flex-direction: column; gap: 12px; }
+.exercise-picker__list { display: flex; flex-direction: column; }
+.exercise-picker__lead { display: flex; align-items: center; gap: 10px; }
+/* color is per category, set inline. */
+.exercise-picker__icon {
+  width: 28px; height: 28px; display: grid; place-items: center;
+  background: var(--bg); border-radius: 4px; flex-shrink: 0;
+}
+.exercise-picker__name { font-weight: 600; font-size: 14px; text-align: left; }
+.exercise-picker__meta { font-family: var(--body); font-size: 10px; color: var(--fg-mute); margin-top: 3px; text-align: left; }

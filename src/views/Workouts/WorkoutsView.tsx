@@ -271,7 +271,7 @@ function MyWorkouts({ onPlanForClients, team, scopeSwitch }: {
       <Topbar
         title="Workouts"
         right={
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <div className="workouts-topbar-actions">
             {allWorkouts.length > 0 && (
               <button className="btn ghost btn-sm" onClick={() => (selectMode ? endSelect() : setSelectMode(true))} aria-pressed={selectMode}>
                 {selectMode ? 'Done' : 'Select'}
@@ -370,12 +370,12 @@ function MyWorkouts({ onPlanForClients, team, scopeSwitch }: {
             </svg>
             <h3>No workout templates</h3>
             <p>Create your first template to start planning sessions.</p>
-            <button className="btn primary" style={{ flex: 'none' }} onClick={createWorkout}>Create workout</button>
+            <button className="btn primary workouts-empty-cta" onClick={createWorkout}>Create workout</button>
           </div>
         ) : (
           <>
             {activeWorkouts.length === 0 && search && (
-              <div className="empty-state" style={{ padding: '32px 0' }}><p>No workouts match "{search}"</p></div>
+              <div className="empty-state wk-empty-compact"><p>No workouts match "{search}"</p></div>
             )}
             {activeWorkouts.map(w => {
               const count = usageCount.get(w.id) ?? 0;
@@ -447,7 +447,7 @@ function MyWorkouts({ onPlanForClients, team, scopeSwitch }: {
                 >
                   <svg
                     width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
-                    style={{ transform: showArchived ? 'rotate(90deg)' : 'none', transition: 'transform 150ms ease' }}
+                    className={`workouts-archived-toggle__chevron${showArchived ? ' is-open' : ''}`}
                   >
                     <polyline points="9 18 15 12 9 6" />
                   </svg>
@@ -655,7 +655,7 @@ export function WorkoutViewer({ workout, onBack, onEdit, onDuplicate, onPlanForC
           <div className="workout-viewer__tags">{workout.tags!.map(t => <span key={t} className="tag-chip tag-chip--sm">{t}</span>)}</div>
         )}
         {workout.notes && (
-          <div style={{ padding: '0 20px 16px', color: 'var(--fg-dim)', fontSize: 14, lineHeight: 1.55 }}>
+          <div className="workout-viewer__notes">
             {workout.notes}
           </div>
         )}
@@ -665,10 +665,10 @@ export function WorkoutViewer({ workout, onBack, onEdit, onDuplicate, onPlanForC
             <div key={group.id} className={`group ${gClass} group-editor`}>
               <div className="group-head group-editor__header">
                 <span className="gname">{group.name}</span>
-                <span className="gmeta" style={{ marginLeft: 'auto' }}>{group.blocks.length} exercise{group.blocks.length !== 1 ? 's' : ''}</span>
+                <span className="gmeta group-editor__count">{group.blocks.length} exercise{group.blocks.length !== 1 ? 's' : ''}</span>
               </div>
               {group.blocks.length === 0 && (
-                <div style={{ color: 'var(--fg-mute)', fontFamily: 'var(--body)', fontSize: 11, padding: '6px 0 8px' }}>
+                <div className="group-editor__empty">
                   No exercises
                 </div>
               )}
@@ -677,8 +677,8 @@ export function WorkoutViewer({ workout, onBack, onEdit, onDuplicate, onPlanForC
                 const videoId = ex?.videoUrl ? extractYouTubeId(ex.videoUrl) : null;
                 return (
                   <div key={block.id} className="viewer-block-row">
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div className="viewer-block-row__main">
+                      <div className="viewer-block-row__title">
                         <span className="block-row__name">{ex?.name ?? block.exerciseId}</span>
                         {videoId && (
                           <button
@@ -733,14 +733,14 @@ function ExercisePicker({ open, onClose, onPick }: {
 
   return (
     <Modal open={open} onClose={onClose} title="Pick exercise" size="full">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div className="exercise-picker">
         <SearchBar value={search} onChange={setSearch} placeholder="Search exercises…" />
         {filtered.length === 0 ? (
-          <div className="empty-state" style={{ padding: '32px 0' }}>
+          <div className="empty-state wk-empty-compact">
             <p>No exercises found. Import the library from the Library tab.</p>
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
+          <div className="exercise-picker__list">
             {filtered.map(ex => {
               const iconColor = CATEGORY_COLOR[ex.category] ?? 'var(--fg-mute)';
               return (
@@ -749,13 +749,13 @@ function ExercisePicker({ open, onClose, onPick }: {
                   className="exercise-picker-row"
                   onClick={() => { onPick(ex); onClose(); }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <div style={{ width: 28, height: 28, display: 'grid', placeItems: 'center', background: 'var(--bg)', borderRadius: 4, flexShrink: 0, color: iconColor }}>
+                  <div className="exercise-picker__lead">
+                    <div className="exercise-picker__icon" style={{ color: iconColor }}>
                       <CategoryIcon category={ex.category} size={14} color={iconColor} />
                     </div>
                     <div>
-                      <div style={{ fontWeight: 600, fontSize: 14, textAlign: 'left' }}>{ex.name}</div>
-                      <div style={{ fontFamily: 'var(--body)', fontSize: 10, color: 'var(--fg-mute)', marginTop: 3, textAlign: 'left' }}>
+                      <div className="exercise-picker__name">{ex.name}</div>
+                      <div className="exercise-picker__meta">
                         {CATEGORY_LABEL[ex.category] ?? ex.category} · {ex.muscleGroup}
                       </div>
                     </div>
@@ -820,8 +820,7 @@ function BlockRow({ block, exerciseName, onRemove, onChange }: {
         onChange={e => onChange({ ...block, targetWeight: e.target.value ? Number(e.target.value) : null })}
       />
       <button
-        className="icon-btn"
-        style={{ width: 18, height: 18, borderRadius: 2, border: 0, background: 'transparent', color: 'var(--fg-mute)' }}
+        className="icon-btn block-row__remove"
         onClick={onRemove}
         aria-label="Remove"
       >
@@ -953,8 +952,8 @@ export function WorkoutEditor({ workout, onSave, onBack, onDiscard, isNew = fals
         title={name || 'Workout'}
         onBack={() => leave(onBack)}
         right={dirty ? (
-          <span style={{ fontFamily: 'var(--body)', fontSize: 10, color: 'var(--accent)' }}>
-            UNSAVED
+          <span className="workout-editor__unsaved">
+            Unsaved
           </span>
         ) : undefined}
       />
@@ -968,12 +967,11 @@ export function WorkoutEditor({ workout, onSave, onBack, onDiscard, isNew = fals
             placeholder="Workout name"
           />
           <textarea
-            className="ed-tiny"
+            className="ed-tiny workout-editor__notes"
             value={notes}
             onChange={e => setNotes(e.target.value)}
             rows={2}
             placeholder="Notes…"
-            style={{ marginTop: 10, resize: 'none' }}
           />
           {hint && <div className="editor-hint">{hint}</div>}
           {showTags && <TagInput tags={tags} suggestions={tagSuggestions ?? []} onChange={setTags} />}
@@ -985,14 +983,12 @@ export function WorkoutEditor({ workout, onSave, onBack, onDiscard, isNew = fals
             <div key={group.id} className={`group ${gClass} group-editor`}>
               <div className="group-head group-editor__header">
                 <input
-                  className="ed-input"
-                  style={{ fontSize: 16, flex: 1 }}
+                  className="ed-input group-editor__name"
                   value={group.name}
                   onChange={e => setGroups(prev => prev.map((g, i) => i === gi ? { ...g, name: e.target.value } : g))}
                 />
                 <select
-                  className="ed-tiny"
-                  style={{ width: 'auto', flexShrink: 0 }}
+                  className="ed-tiny group-editor__type"
                   value={group.groupType}
                   onChange={e => setGroups(prev => prev.map((g, i) => i === gi ? { ...g, groupType: e.target.value as WorkoutGroup['groupType'] } : g))}
                 >
@@ -1001,10 +997,9 @@ export function WorkoutEditor({ workout, onSave, onBack, onDiscard, isNew = fals
                   ))}
                 </select>
                 <button
-                  className="icon-btn"
+                  className="icon-btn group-editor__remove"
                   onClick={() => removeGroup(gi)}
                   aria-label="Remove group"
-                  style={{ flexShrink: 0 }}
                 >
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
@@ -1013,7 +1008,7 @@ export function WorkoutEditor({ workout, onSave, onBack, onDiscard, isNew = fals
               </div>
 
               {group.blocks.length === 0 && (
-                <div style={{ color: 'var(--fg-mute)', fontFamily: 'var(--body)', fontSize: 11, padding: '6px 0 8px' }}>
+                <div className="group-editor__empty">
                   No exercises yet
                 </div>
               )}
@@ -1029,8 +1024,7 @@ export function WorkoutEditor({ workout, onSave, onBack, onDiscard, isNew = fals
               ))}
 
               <button
-                className="add-block"
-                style={{ marginTop: 10 }}
+                className="add-block group-editor__add"
                 onClick={() => setPickerForGroup(gi)}
               >
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -1042,7 +1036,7 @@ export function WorkoutEditor({ workout, onSave, onBack, onDiscard, isNew = fals
           );
         })}
 
-        <div style={{ padding: '12px 16px 0' }}>
+        <div className="workout-editor__add-group">
           <button className="add-block" onClick={addGroup}>
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
@@ -1057,10 +1051,9 @@ export function WorkoutEditor({ workout, onSave, onBack, onDiscard, isNew = fals
           {dirty ? 'Discard' : 'Done'}
         </button>
         <button
-          className="btn primary btn-full"
+          className={`btn primary btn-full workout-editor__save${dirty ? '' : ' is-clean'}`}
           onClick={save}
           disabled={!dirty || saving}
-          style={{ opacity: dirty ? 1 : 0.35, transition: 'opacity 200ms ease' }}
         >
           {saving ? 'Saving…' : 'Save'}
         </button>

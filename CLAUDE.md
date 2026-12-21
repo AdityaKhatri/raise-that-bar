@@ -25,7 +25,7 @@ This document is the source of truth for the rules: data model, UX and conventio
 - **No state library, no UI kit, no router.** Component state and small hooks; `App.tsx` switches views by `ViewId`. Plain CSS per view with CSS variables for themes (`src/styles/global.css`, wide screens in `src/styles/desktop.css`).
 - **IndexedDB** through `src/db/` (one module per store, `connection.ts` for the database). Every write goes through `idbPut` / `idbPutMany` / `idbDelete` so account mode can sync it.
 - **Firebase** (Auth, Firestore, Cloud Functions in `functions/`) only in account mode, loaded lazily so legacy mode never downloads it.
-- **Charts** are hand-drawn SVG (`src/views/Progress/`). **three.js** draws the body model in Analyze only.
+- **Charts** are hand-drawn SVG (`src/views/Progress/`). **three.js** draws the body model in Analyze only, which is lazy-loaded; the muscle regions and heat-map colour other views use are in `src/views/Analyze/muscles.ts` (no three.js).
 - **Service worker** `public/sw.js`, hand-written: caches the shell and built assets; skips `/admin`.
 - **Deploy:** pushing to `main` runs `.github/workflows/deploy.yml` (build → GitHub Pages). Firestore rules and functions deploy by hand with the Firebase CLI, before the app when both change.
 - **Tests:** Vitest. Pure logic lives in `src/lib/`, `src/stats/`, `src/sync/` and `*/model.ts` files with `*.test.ts` next to them.

@@ -262,11 +262,10 @@ export function PlanView() {
                 return (
                   <div
                     key={pw.workoutId}
-                    className={`plan-workout-row${isDone ? ' plan-workout-row--done' : ''}`}
-                    style={{ cursor: workout ? 'pointer' : undefined }}
+                    className={`plan-workout-row${workout ? ' plan-workout-row--link' : ''}${isDone ? ' plan-workout-row--done' : ''}`}
                     onClick={() => workout && setViewingWorkout(workout)}
                   >
-                    <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="plan-row-main">
                       <div className="plan-workout-row__name">
                         {isDone && <span className="plan-done-check">✓ </span>}
                         {workout?.name ?? pw.workoutId}
@@ -276,7 +275,7 @@ export function PlanView() {
                         {isDone ? ' · Done' : ''}
                       </div>
                     </div>
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }} onClick={e => e.stopPropagation()}>
+                    <div className="plan-workout-row__actions" onClick={e => e.stopPropagation()}>
                       <button className="icon-btn" onClick={() => removeWorkoutFromDay(selectedDate, pw.workoutId)} aria-label="Remove">
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                           <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
@@ -291,11 +290,10 @@ export function PlanView() {
                 return (
                   <div
                     key={a.id}
-                    className={`plan-workout-row plan-workout-row--assigned${isDone ? ' plan-workout-row--done' : ''}`}
-                    style={{ cursor: 'pointer' }}
+                    className={`plan-workout-row plan-workout-row--link plan-workout-row--assigned${isDone ? ' plan-workout-row--done' : ''}`}
                     onClick={() => setViewingWorkout(asWorkout(a))}
                   >
-                    <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="plan-row-main">
                       <div className="plan-workout-row__name">
                         {isDone && <span className="plan-done-check">✓ </span>}
                         {a.workout.name}
@@ -312,7 +310,7 @@ export function PlanView() {
               })}
               {unplannedSessions.map(s => (
                 <div key={s.id} className="plan-workout-row plan-workout-row--unplanned">
-                  <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="plan-row-main">
                     <div className="plan-workout-row__name">{s.workoutName}</div>
                     <div className="plan-workout-row__meta">Freestyle{s.durationMs ? ` · ${formatDuration(s.durationMs)}` : ''}</div>
                   </div>
@@ -333,11 +331,11 @@ export function PlanView() {
             </button>
           }
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div className="plan-picker">
             {editError && <p className="plan-edit-error" role="alert">{editError}</p>}
             {editBusy && !editError && <p className="plan-edit-busy">Saving…</p>}
             <SearchBar value={pickerSearch} onChange={setPickerSearch} placeholder="Search workouts…" />
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
+            <div className="plan-picker-list">
               {workouts
                 .filter(w => {
                   const pd = days.get(selectedDate);
@@ -348,9 +346,9 @@ export function PlanView() {
                 .sort((a, b) => b.updatedAt - a.updatedAt)
                 .map(w => (
                   <button key={w.id} className="plan-picker-row" onClick={() => { addWorkoutToDay(w); setPickerSearch(''); }}>
-                    <div style={{ textAlign: 'left' }}>
-                      <div style={{ fontWeight: 700, fontSize: 14 }}>{w.name}</div>
-                      <div style={{ fontFamily: 'var(--body)', fontSize: 10, color: 'var(--fg-mute)', marginTop: 3 }}>
+                    <div className="plan-picker-row__text">
+                      <div className="plan-picker-row__name">{w.name}</div>
+                      <div className="plan-picker-row__meta">
                         {w.groups.length} groups · {w.groups.reduce((a, g) => a + g.blocks.length, 0)} exercises
                       </div>
                     </div>
@@ -393,7 +391,7 @@ export function PlanView() {
       <Topbar
         title="Plan"
         right={
-          <div style={{ display: 'flex', gap: 2 }}>
+          <div className="plan-view-toggle">
             <button
               className={`icon-btn${tab === 'calendar' ? ' icon-btn--active' : ''}`}
               onClick={() => setTab('calendar')}
@@ -538,12 +536,11 @@ export function PlanView() {
                       return (
                         <div
                           key={pw.workoutId}
-                          className={`plan-list-entry${isDone ? ' plan-list-entry--done' : ''}`}
-                          style={{ cursor: workout ? 'pointer' : undefined }}
+                          className={`plan-list-entry${workout ? ' plan-list-entry--link' : ''}${isDone ? ' plan-list-entry--done' : ''}`}
                           onClick={() => workout && setViewingWorkout(workout)}
                         >
                           <div className={`plan-list-entry__dot${isDone ? ' done' : ''}`} />
-                          <div style={{ flex: 1, minWidth: 0 }}>
+                          <div className="plan-row-main">
                             <div className="plan-list-entry__name">{workout?.name ?? pw.workoutId}</div>
                             <div className="plan-list-entry__meta">
                               {workout ? `${workout.groups.reduce((a, g) => a + g.blocks.length, 0)} exercises` : ''}
@@ -563,12 +560,11 @@ export function PlanView() {
                       return (
                         <div
                           key={a.id}
-                          className={`plan-list-entry plan-list-entry--assigned${isDone ? ' plan-list-entry--done' : ''}`}
-                          style={{ cursor: 'pointer' }}
+                          className={`plan-list-entry plan-list-entry--link plan-list-entry--assigned${isDone ? ' plan-list-entry--done' : ''}`}
                           onClick={() => setViewingWorkout(asWorkout(a))}
                         >
                           <div className={`plan-list-entry__dot${isDone ? ' done' : ''}`} />
-                          <div style={{ flex: 1, minWidth: 0 }}>
+                          <div className="plan-row-main">
                             <div className="plan-list-entry__name">{a.workout.name}</div>
                             <div className="plan-list-entry__meta">
                               {`${a.workout.groups.reduce((n, g) => n + g.blocks.length, 0)} exercises`}
@@ -587,7 +583,7 @@ export function PlanView() {
                       .map(s => (
                         <div key={s.id} className="plan-list-entry plan-list-entry--logged">
                           <div className="plan-list-entry__dot done" />
-                          <div style={{ flex: 1, minWidth: 0 }}>
+                          <div className="plan-row-main">
                             <div className="plan-list-entry__name">{s.workoutName}</div>
                             <div className="plan-list-entry__meta">
                               {s.unplanned ? 'Freestyle' : 'Completed'}

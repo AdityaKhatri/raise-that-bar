@@ -1,7 +1,7 @@
 import type { Exercise } from '../../types';
 import { addDays, today, toISODate } from '../../lib/date';
 import type { SessionSummary } from '../../stats/derive';
-import { MUSCLE_REGIONS, MUSCLE_GROUP_MAP, type MuscleRegion } from './bodyModel';
+import { MUSCLE_REGIONS, MUSCLE_GROUP_MAP, type MuscleRegion } from './muscles';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
