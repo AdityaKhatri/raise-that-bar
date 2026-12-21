@@ -727,6 +727,13 @@ service cloud.firestore {
       allow write: if false;   // Cloud Functions only
     }
 
+    // Push tokens and notification switches (docs/spec/notifications.md §2):
+    // the user reads their own for the Profile card; written by callables only.
+    match /pushTargets/{uid} {
+      allow read: if isAuthenticated() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
     // No catch-all match. Anything not matched above is denied.
   }
 }

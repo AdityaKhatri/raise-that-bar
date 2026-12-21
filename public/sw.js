@@ -68,3 +68,41 @@ self.addEventListener('fetch', e => {
       )
   );
 });
+
+// ── Push (docs/spec/notifications.md §1, §3) ──────────────────────────────────
+// FCM sends data-only messages ({ data: { title, body, tag, open } }); we draw
+// them here, so no Firebase code runs in the service worker.
+self.addEventListener('push', e => {
+  let payload = {};
+  try {
+    const json = e.data ? e.data.json() : {};
+    payload = json.data ?? json;
+  } catch {
+    payload = {};
+  }
+  const title = payload.title || 'Raise That Bar';
+  e.waitUntil(self.registration.showNotification(title, {
+    body: payload.body || '',
+    tag: payload.tag || undefined,
+    renotify: !!payload.tag,
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192-maskable.png',
+    data: { open: payload.open || 'today' },
+  }));
+});
+
+// A tap focuses an open window and tells the app where to go, or opens one at /#open=….
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const open = e.notification.data?.open || 'today';
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(windows => {
+      const win = windows.find(w => new URL(w.url).origin === self.location.origin);
+      if (win) {
+        win.postMessage({ type: 'open', open });
+        return win.focus();
+      }
+      return self.clients.openWindow(`/#open=${encodeURIComponent(open)}`);
+    })
+  );
+});

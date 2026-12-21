@@ -21,6 +21,7 @@ export {
 } from './orgs.js';
 export { statsOnSession, statsOnFoodLog, statsOnBodyweight } from './stats.js';
 export { adminChangeRole } from './roles.js';
+export { registerPushToken, unregisterPushToken, setPushSettings, sendTestPush } from './push/callables.js';
 const userRef = (uid: string) => db.collection('users').doc(uid);
 
 function toJson(p: Profile): ProfileJson {
