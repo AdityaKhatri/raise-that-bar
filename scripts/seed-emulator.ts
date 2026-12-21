@@ -127,8 +127,8 @@ Seeded the emulators (${PROJECT}). In the Google sign-in popup, pick:
   ${TRAINER.name.padEnd(14)} ${TRAINER.email.padEnd(22)} manager of ${ORG.name} (${ORG.seatLimit} client seats, ${ORG.coachLimit} coach seats): Clients tab with ${CLIENTS.map(c => c.name).join(' and ')}, manages the team
   ${COACH.name.padEnd(14)} ${COACH.email.padEnd(22)} coach in ${ORG.name}: the same clients, no team management
   ${CLIENTS.map(c => `${c.name.padEnd(14)} ${c.email.padEnd(22)} client of ${ORG.name}, lead coach ${TRAINER.name}`).join('\n  ')}
-  ${ADMIN.name.padEnd(14)} ${ADMIN.email.padEnd(22)} admin: /admin/
-  ${PENDING.name.padEnd(14)} ${PENDING.email.padEnd(22)} waiting for approval (approve it in /admin/)
-  ${TRIAL.name.padEnd(14)} ${TRIAL.email.padEnd(22)} free trial, 3 days left (Trials tab in /admin/)
+  ${ADMIN.name.padEnd(14)} ${ADMIN.email.padEnd(22)} admin: More > Admin
+  ${PENDING.name.padEnd(14)} ${PENDING.email.padEnd(22)} waiting for approval (approve it in More > Admin)
+  ${TRIAL.name.padEnd(14)} ${TRIAL.email.padEnd(22)} free trial, 3 days left (Trials tab in More > Admin)
 Data is lost when the emulators stop; run this again after restarting them.`);
 process.exit(0);

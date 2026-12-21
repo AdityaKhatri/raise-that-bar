@@ -4,6 +4,7 @@ import {
   DEFAULT_FILTERS, editFormFor, expiryFromDateInput, isExpiringSoon, relativeDays, orgMembers,
   sortProfiles, DAY_MS, buildMakeTrainer, makeTrainerFormFor, roleChangeFor, accessState, endOf,
   personalOutcome, unmigratedTrainers,
+  roleLabel,
 } from './model';
 import type { AdminProfile, OrgChoiceForm, OrgsById } from './model';
 import type { OrgDoc } from '../access/types';
@@ -283,5 +284,16 @@ describe('role changes', () => {
     expect(personalOutcome(coach('a', 'manager'), m(coach('a', 'manager'), coach('b', 'coach')))).toBe('only-manager');
     expect(personalOutcome(coach('a', 'manager'), m(coach('a', 'manager'), coach('b', 'manager')))).toBe('leaves');
     expect(personalOutcome(coach('b', 'coach'), m(coach('a', 'manager'), coach('b', 'coach')))).toBe('leaves');
+  });
+});
+
+describe('roleLabel', () => {
+  it('names roles in sentence case, a coach by their org role', () => {
+    expect(roleLabel('trainer', 'manager')).toBe('Manager');
+    expect(roleLabel('trainer', 'coach')).toBe('Coach');
+    expect(roleLabel('trainer')).toBe('Coach');
+    expect(roleLabel('trainee')).toBe('Client');
+    expect(roleLabel('personal')).toBe('Personal');
+    expect(roleLabel('admin')).toBe('Admin');
   });
 });

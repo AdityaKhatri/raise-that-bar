@@ -1,4 +1,6 @@
 import type { ViewId } from '../../types';
+import type { Modules } from '../../access/types';
+import { isViewVisible } from '../../access/accountContext';
 
 // Navigation entries shared by the bottom nav and More sheet (phones) and the
 // side nav (wide screens).
@@ -115,5 +117,22 @@ export const MORE_ITEMS: NavItem[] = [
   },
 ];
 
+/** Admins only (ADR 0006): after the other More items. */
+export const ADMIN_ITEM: NavItem = {
+  id: 'admin',
+  label: 'Admin',
+  icon: (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z" />
+      <path d="M9 12l2 2 4-4" />
+    </svg>
+  ),
+};
+
+/** The More items this account sees: the ones its modules allow, and Admin for admins. */
+export function moreItems(modules: Modules, admin: boolean): NavItem[] {
+  return [...MORE_ITEMS.filter(t => isViewVisible(t.id, modules)), ...(admin ? [ADMIN_ITEM] : [])];
+}
+
 /** Views reached through More: the More tab is highlighted while one is open. */
-export const MORE_VIEWS: ViewId[] = ['library', 'profile', 'progress', 'editor', 'analyze'];
+export const MORE_VIEWS: ViewId[] = ['library', 'profile', 'progress', 'editor', 'analyze', 'admin'];

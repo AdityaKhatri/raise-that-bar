@@ -1,19 +1,24 @@
 import { useState } from 'react';
+import type { Firestore } from 'firebase/firestore';
 import { InviteLink } from '../components/InviteLink/InviteLink';
 import { buildInviteUrl } from '../lib/invite';
 import { adminInvite, adminRevokeInvite, inviteState, looksLikeEmail, useSentInvites } from '../access/invites';
 import type { CreatedInvite, SentInvite } from '../access/invites';
 import type { Modules, OrgDoc, OrgRole } from '../access/types';
-import { addMonthsInput, expiryFromDateInput, formatDate } from './model';
+import { addMonthsInput, expiryFromDateInput, formatDate, roleLabel } from './model';
 import type { AdminProfile } from './model';
 import { ModuleChips } from './Badges';
 import { ModulesField, OrgRoleField, UntilField } from './Fields';
 
 const ALL: Modules = { workout: true, nutrition: true };
 
+const INVITE_STATE_LABEL: Record<ReturnType<typeof inviteState>, string> = {
+  open: 'Open', expired: 'Expired', accepted: 'Accepted', declined: 'Declined', revoked: 'Revoked',
+};
+
 /** Admin invites (Phase 4, ADR 0005): create coach or personal links, see every invite, revoke open ones. */
-export function InvitesView({ profiles, orgs, now }: { profiles: AdminProfile[]; orgs: OrgDoc[]; now: number }) {
-  const sent = useSentInvites(null);
+export function InvitesView({ db, profiles, orgs, now }: { db: Firestore; profiles: AdminProfile[]; orgs: OrgDoc[]; now: number }) {
+  const sent = useSentInvites(null, true, db);
   const { items: invites, loaded, error } = sent;
   const names = new Map(profiles.map(p => [p.uid, p.displayName || p.email]));
   const orgNames = new Map(orgs.map(o => [o.id, o.name]));
@@ -32,10 +37,10 @@ export function InvitesView({ profiles, orgs, now }: { profiles: AdminProfile[];
                 <th>Role</th>
                 <th>Organization</th>
                 <th>Sent by</th>
-                <th>Modules</th>
+                <th className="adm-cell-wide">Modules</th>
                 <th>Access until</th>
                 <th>State</th>
-                <th>Sent</th>
+                <th className="adm-cell-wide">Sent</th>
                 <th />
               </tr>
             </thead>
@@ -96,7 +101,6 @@ function CreateInvite({ now, orgs }: { now: number; orgs: OrgDoc[] }) {
   }
 
   if (created) {
-    // The admin page lives at /admin/; the link opens the app at the root.
     return (
       <div className="adm-section">
         <h3 className="adm-section__title">Invite link</h3>
@@ -188,17 +192,17 @@ function InviteRow({ invite, sender, team, now }: { invite: SentInvite; sender: 
 
   return (
     <tr>
-      <td className="adm-cap">{invite.role === 'trainer' ? invite.orgRole ?? 'coach' : invite.role === 'trainee' ? 'client' : invite.role}</td>
+      <td className="adm-cell-main">{roleLabel(invite.role, invite.role === 'trainer' ? invite.orgRole ?? 'coach' : null)}</td>
       <td>{team}</td>
-      <td>{sender}</td>
-      <td><ModuleChips modules={invite.modules} /></td>
+      <td className="adm-dim">{sender}</td>
+      <td className="adm-cell-wide"><ModuleChips modules={invite.modules} /></td>
       <td>{formatDate(invite.accessExpiresAt - 1)}</td>
       <td>
-        <span className={`adm-invite-state adm-invite-state--${state}`}>{state}</span>
+        <span className={`adm-invite-state adm-invite-state--${state}`}>{INVITE_STATE_LABEL[state]}</span>
         {invite.acceptedEmail && <div className="adm-dim">{invite.acceptedEmail}</div>}
         {error && <div className="adm-dim" role="alert">{error}</div>}
       </td>
-      <td className="adm-dim">{formatDate(invite.createdAt)}</td>
+      <td className="adm-dim adm-cell-wide">{formatDate(invite.createdAt)}</td>
       <td>
         {state === 'open' && (
           <button className="btn ghost btn-sm" disabled={busy} onClick={revoke}>{busy ? 'Revoking…' : 'Revoke'}</button>

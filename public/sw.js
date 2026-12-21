@@ -37,10 +37,6 @@ self.addEventListener('fetch', e => {
   // Pass through all cross-origin requests (Google APIs, YouTube, CDNs)
   if (url.origin !== self.location.origin) return;
 
-  // The admin page and the files it requests directly are never cached (spec §6a).
-  // Admin users never install the app, so nothing admin-only lands on user devices.
-  if (url.pathname.startsWith('/admin') || isFromAdmin(e.request)) return;
-
   // Vite hashed assets (/assets/*.js, /assets/*.css) — cache-first.
   // These filenames are content-addressed so old ones never collide with new ones.
   if (url.pathname.includes('/assets/')) {
@@ -72,11 +68,3 @@ self.addEventListener('fetch', e => {
       )
   );
 });
-
-function isFromAdmin(request) {
-  try {
-    return request.referrer !== '' && new URL(request.referrer).pathname.startsWith('/admin');
-  } catch {
-    return false;
-  }
-}

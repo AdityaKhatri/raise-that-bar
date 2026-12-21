@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { approve, changeRole, update } from './data';
 import {
   addMonthsInput, buildApprove, buildMakeTrainer, buildUpdate, editFormFor, endOf, formatDate, formatExpiry,
-  hasOwnEnd, makeTrainerFormFor, newOrgForm, orgMembers, personalOutcome, relativeDays, roleChangeFor, setsNutrients,
+  hasOwnEnd, makeTrainerFormFor, newOrgForm, orgMembers, personalOutcome, relativeDays, roleChangeFor, roleLabel, setsNutrients,
 } from './model';
 import type { AdminProfile, ApproveForm, EditForm, OrgChoiceForm, OrgMembers } from './model';
 import type { OrgDoc, ProfileStatus } from '../access/types';
@@ -46,7 +46,7 @@ export function UserPanel({ p, profiles, orgs, now, onSelect, onOpenOrg }: {
       </div>
 
       <dl className="adm-facts">
-        <Fact label="Role"><span className="adm-cap">{p.role === 'trainer' ? 'coach' : p.role === 'trainee' ? 'client' : p.role}</span></Fact>
+        <Fact label="Role">{roleLabel(p.role, p.orgRole)}</Fact>
         <Fact label="State"><StateBadge p={p} now={now} /></Fact>
         <Fact label="Access until">
           {end === null ? '—' : `${formatExpiry(end)} (${relativeDays(end, now)})`}

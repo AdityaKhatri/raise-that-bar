@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useActiveSession } from './context/ActiveSessionContext';
 import { BottomNav } from './components/BottomNav/BottomNav';
-import { MORE_ITEMS } from './components/BottomNav/navItems';
+import { moreItems } from './components/BottomNav/navItems';
 import { SideNav } from './components/SideNav/SideNav';
 import { TodayView } from './views/Today/TodayView';
 import { PlanView } from './views/Plan/PlanView';
@@ -25,12 +25,14 @@ import { ImportSheet } from './components/ImportSheet/ImportSheet';
 import { Modal } from './components/Modal/Modal';
 import { ToastContainer, useToast } from './components/Toast/Toast';
 import type { ViewId } from './types';
-import { isViewVisible, useAccount, useModules } from './access/accountContext';
+import { isAdmin, isViewVisible, useAccount, useModules } from './access/accountContext';
 
 // Analyze carries three.js (~600 KB): loaded when opened.
 const AnalyzeView = lazy(() => import('./views/Analyze/AnalyzeView').then(m => ({ default: m.AnalyzeView })).catch(() => ({ default: AnalyzeUnavailable })));
 // Trainers only, and it loads Firebase: kept out of the main bundle.
 const ClientsView = lazy(() => import('./trainer/ClientsView').catch(() => ({ default: ClientsUnavailable })));
+// Admins only (ADR 0006): its own memory-only Firestore, kept out of the main bundle.
+const AdminView = lazy(() => import('./admin/AdminView').catch(() => ({ default: AdminUnavailable })));
 
 /** A lazy view whose code could not be fetched (offline before it was ever opened). */
 function Unavailable({ what }: { what: string }) {
@@ -38,15 +40,17 @@ function Unavailable({ what }: { what: string }) {
 }
 function ClientsUnavailable() { return <Unavailable what="Clients" />; }
 function AnalyzeUnavailable() { return <Unavailable what="Analyze" />; }
+function AdminUnavailable() { return <Unavailable what="Admin" />; }
 
 // ─── More Sheet ───────────────────────────────────────────────────────────────
 
 function MoreSheet({ onClose, onNavigate }: { onClose: () => void; onNavigate: (v: ViewId) => void }) {
   const modules = useModules();
+  const admin = isAdmin(useAccount());
   return (
     <Modal open onClose={onClose} title="More">
       <div className="menu-list">
-        {MORE_ITEMS.filter(item => isViewVisible(item.id, modules)).map(item => (
+        {moreItems(modules, admin).map(item => (
           <button key={item.id} className="menu-item" onClick={() => onNavigate(item.id)}>
             <span className="menu-item__icon" aria-hidden="true">{item.icon}</span>
             {item.label}
@@ -124,7 +128,9 @@ export function App() {
   const account = useAccount();
   const trainer = account?.profile?.role === 'trainer' ? account : null;
   // A module turned off (or a trainer role ended) while its view is open falls back to Today.
-  const view: ViewId = isViewVisible(requestedView, modules) && (requestedView !== 'clients' || trainer)
+  const view: ViewId = isViewVisible(requestedView, modules)
+    && (requestedView !== 'clients' || trainer)
+    && (requestedView !== 'admin' || isAdmin(account))
     ? requestedView : 'today';
   const [moreOpen, setMoreOpen] = useState(false);
   /** The day the Nutrition tab opens on (Today's card opens the day it shows). */
@@ -257,6 +263,7 @@ export function App() {
                     planWorkoutId={planWorkoutId} onPlanWorkoutHandled={clearPlanWorkout} />
                 </Suspense>
               )}
+              {view === 'admin'    && <Suspense fallback={null}><AdminView /></Suspense>}
             </main>
             <ConditionalNav current={navView} onChange={navigate} onMore={() => setMoreOpen(true)} />
           </div>

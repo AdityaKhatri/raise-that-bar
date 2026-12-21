@@ -1,7 +1,7 @@
 import type { ViewId } from '../../types';
-import { isViewVisible, useAccount, useModules } from '../../access/accountContext';
+import { isAdmin, isViewVisible, useAccount, useModules } from '../../access/accountContext';
 import { LogoMark } from '../Logo/Logo';
-import { CLIENTS_TAB, MORE_ITEMS, PRIMARY_TABS } from '../BottomNav/navItems';
+import { CLIENTS_TAB, moreItems, PRIMARY_TABS } from '../BottomNav/navItems';
 import type { NavItem } from '../BottomNav/navItems';
 
 interface Props {
@@ -15,9 +15,10 @@ interface Props {
  */
 export function SideNav({ current, onChange }: Props) {
   const modules = useModules();
-  const isTrainer = useAccount()?.profile?.role === 'trainer';
+  const account = useAccount();
+  const isTrainer = account?.profile?.role === 'trainer';
   const primary = [...PRIMARY_TABS.filter(t => isViewVisible(t.id, modules)), ...(isTrainer ? [CLIENTS_TAB] : [])];
-  const more = MORE_ITEMS.filter(t => isViewVisible(t.id, modules));
+  const more = moreItems(modules, isAdmin(account));
 
   const item = (t: NavItem) => (
     <button

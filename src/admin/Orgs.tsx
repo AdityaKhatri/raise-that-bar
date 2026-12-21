@@ -39,8 +39,8 @@ export function OrgsView({ orgs, members, unmigrated, now, selectedId, onSelectO
   const closedCount = orgs.length - orgs.filter(o => o.status !== 'closed').length;
 
   return (
-    <div className="adm-body">
-      <main className="adm-main">
+    <div className={`adm-body${creating || selected ? ' has-panel' : ''}`}>
+      <section className="adm-main" aria-label="Organizations">
         {unmigrated > 0 && <MigrateBanner count={unmigrated} />}
         <div className="adm-toolbar adm-toolbar--row">
           <button className="btn btn-primary btn-sm" onClick={() => { setCreating(true); onSelectOrg(null); }}>New organization</button>
@@ -58,7 +58,7 @@ export function OrgsView({ orgs, members, unmigrated, now, selectedId, onSelectO
                 <th>Organization</th>
                 <th>Status</th>
                 <th>Access until</th>
-                <th>Plan</th>
+                <th className="adm-cell-wide">Plan</th>
                 <th>Clients</th>
                 <th>Coaches</th>
               </tr>
@@ -68,7 +68,7 @@ export function OrgsView({ orgs, members, unmigrated, now, selectedId, onSelectO
                 const m = members.get(o.id);
                 return (
                   <tr key={o.id} className={o.id === selectedId ? 'is-selected' : ''} onClick={() => { setCreating(false); onSelectOrg(o.id); }}>
-                    <td>
+                    <td className="adm-cell-main">
                       <div className="adm-org">
                         <OrgLogo org={o} size={28} />
                         <span className="adm-user__name">{o.name}</span>
@@ -81,9 +81,9 @@ export function OrgsView({ orgs, members, unmigrated, now, selectedId, onSelectO
                         <span className="adm-user__email">{relativeDays(o.expiresAt, now)}</span>
                       </div>
                     </td>
-                    <td><ModuleChips modules={o.planModules} /></td>
-                    <td className="mono">{m?.clients.length ?? 0} / {o.seatLimit}</td>
-                    <td className="mono">{m?.coaches.length ?? 0} / {o.coachLimit}</td>
+                    <td className="adm-cell-wide"><ModuleChips modules={o.planModules} /></td>
+                    <td className="mono" title="Clients of the seat limit">{m?.clients.length ?? 0} / {o.seatLimit}<span className="adm-cell-unit"> clients</span></td>
+                    <td className="mono" title="Coaches of the coach limit">{m?.coaches.length ?? 0} / {o.coachLimit}<span className="adm-cell-unit"> coaches</span></td>
                   </tr>
                 );
               })}
@@ -91,8 +91,10 @@ export function OrgsView({ orgs, members, unmigrated, now, selectedId, onSelectO
           </table>
           {shown.length === 0 && <p className="adm-empty">No organizations yet. Create one, or approve a coach into a new organization.</p>}
         </div>
-      </main>
-      <aside className="adm-side">
+      </section>
+      {/* Keyed by the pick, so each panel opens at its top. */}
+      <aside className="adm-side" key={creating ? 'new' : selectedId ?? ''}>
+        <button className="adm-back" onClick={() => { setCreating(false); onSelectOrg(null); }}>‹ Organizations</button>
         {creating
           ? <CreateOrg now={now} onDone={id => { setCreating(false); onSelectOrg(id); }} onCancel={() => setCreating(false)} />
           : selected
