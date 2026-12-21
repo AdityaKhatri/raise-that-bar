@@ -67,6 +67,12 @@ export function AccountSync({ access, children }: Props) {
 
   useEffect(() => { hideSplash(); }, []);
 
+  // Keep this device's push token and time zone current on the server (docs/spec/notifications.md §3).
+  useEffect(() => {
+    if (!navigator.onLine) return;
+    import('./push').then(p => p.refreshPushToken()).catch(() => { /* tried again next launch */ });
+  }, [uid]);
+
   // Block writes the rules would refuse, before they reach IndexedDB.
   const { workout, nutrition } = modules;
   const targetsSetBy = profile?.targetsSetBy;

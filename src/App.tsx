@@ -25,6 +25,8 @@ import { ImportSheet } from './components/ImportSheet/ImportSheet';
 import { Modal } from './components/Modal/Modal';
 import { ToastContainer, useToast } from './components/Toast/Toast';
 import type { ViewId } from './types';
+import { launchOpenTarget, onOpenMessage } from './lib/push';
+import type { OpenTarget } from './lib/push';
 import { isAdmin, isViewVisible, useAccount, useModules } from './access/accountContext';
 
 // Analyze carries three.js (~600 KB): loaded when opened.
@@ -123,7 +125,9 @@ function useUpdatePrompt() {
 export function App() {
   const { updateAvailable, applyUpdate } = useUpdatePrompt();
   const [onboardingDone, setOnboardingDoneState] = useState<boolean | null>(null);
-  const [requestedView, setView] = useState<ViewId>('today');
+  // A notification may have opened the app on a screen (#open=…, docs/spec/notifications.md §3).
+  const [launch] = useState(launchOpenTarget);
+  const [requestedView, setView] = useState<ViewId>(launch?.view === 'nutrition' ? 'nutrition' : 'today');
   const modules = useModules();
   const account = useAccount();
   const trainer = account?.profile?.role === 'trainer' ? account : null;
@@ -134,10 +138,22 @@ export function App() {
     ? requestedView : 'today';
   const [moreOpen, setMoreOpen] = useState(false);
   /** The day the Nutrition tab opens on (Today's card opens the day it shows). */
-  const [nutritionDate, setNutritionDate] = useState<string | undefined>(undefined);
+  const [nutritionDate, setNutritionDate] = useState<string | undefined>(launch?.view === 'nutrition' ? launch.date : undefined);
   /** Trainers: a workout picked in the Workouts tab to plan for clients. */
   const [planWorkoutId, setPlanWorkoutId] = useState<string | null>(null);
   const clearPlanWorkout = useCallback(() => setPlanWorkoutId(null), []);
+  /** A tapped notification about a session (docs/spec/notifications.md §3); `n` makes a repeat tap count. */
+  const [openSession, setOpenSession] = useState<{ id: string; n: number } | null>(
+    launch?.view === 'session' ? { id: launch.id, n: 1 } : null);
+  const handleOpen = useCallback((t: OpenTarget) => {
+    if (t.view === 'nutrition') {
+      setNutritionDate(t.date);
+      setView('nutrition');
+      return;
+    }
+    if (t.view === 'session') setOpenSession(prev => ({ id: t.id, n: (prev?.n ?? 0) + 1 }));
+    setView('today');
+  }, []);
   const [importState, setImportState] = useState<{
     payload: SharePayload;
     preview: ImportPreview;
@@ -154,6 +170,9 @@ export function App() {
       }
     });
   }, []);
+
+  // A notification tapped while the app is open (sw.js posts a message).
+  useEffect(() => onOpenMessage(handleOpen), [handleOpen]);
 
   // Detect #import= fragment and prepare the confirmation sheet.
   // On iOS, shared links always open in Safari rather than the installed PWA.
@@ -235,7 +254,8 @@ export function App() {
           <div className="shell__main">
             <main className="app-main">
               {view === 'today'    && (
-                <TodayView onOpenNutrition={modules.nutrition ? date => { setNutritionDate(date); setView('nutrition'); } : undefined} />
+                <TodayView openSession={openSession}
+                  onOpenNutrition={modules.nutrition ? date => { setNutritionDate(date); setView('nutrition'); } : undefined} />
               )}
               {view === 'plan'     && <PlanView />}
               {view === 'nutrition' && <NutritionView key={nutritionDate ?? ''} initialDate={nutritionDate} />}

@@ -3,7 +3,7 @@ import { useActiveSession } from '../../context/ActiveSessionContext';
 import { usePlanDay } from '../../hooks/usePlanDay';
 import { useAssignedForDate } from '../../hooks/useAssignedWorkouts';
 import { LogoMark } from '../../components/Logo/Logo';
-import { deleteSession } from '../../db/sessions';
+import { deleteSession, getSession } from '../../db/sessions';
 import { getWorkout } from '../../db/workouts';
 import { getSessionsByDate } from '../../db/sessions';
 import { getAllExercises } from '../../db/exercises';
@@ -68,9 +68,11 @@ function getGreeting(name: string): string {
 
 // ─── Idle Today View ──────────────────────────────────────────────────────────
 
-export function TodayView({ onOpenNutrition }: {
+export function TodayView({ onOpenNutrition, openSession }: {
   /** Opens the Nutrition tab on a day; absent with the nutrition module off. */
   onOpenNutrition?: (date: string) => void;
+  /** A tapped notification about a session (docs/spec/notifications.md §3): show its day and details. `n` repeats a tap. */
+  openSession?: { id: string; n: number } | null;
 } = {}) {
   const { session, paused, startSession, resumeSession, unpauseSession } = useActiveSession();
   const { account, syncing, lastSync, syncNow } = useSyncContext();
@@ -106,6 +108,17 @@ export function TodayView({ onOpenNutrition }: {
   const [showWorkoutPicker, setShowWorkoutPicker] = useState(false);
   const [finishedSummary, setFinishedSummary] = useState<Session | null>(null);
   const [now] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!openSession) return;
+    let live = true;
+    getSession(openSession.id).then(s => {
+      if (!live || !s || s.finishedAt === null) return;
+      setSelectedNutritionDate(s.date);
+      setViewingSession(s);
+    }).catch(() => { /* stays on Today */ });
+    return () => { live = false; };
+  }, [openSession]);
 
   // A past day this device doesn't hold yet (account mode pulls recent history
   // first): fetch its records. They show through the reloads below.

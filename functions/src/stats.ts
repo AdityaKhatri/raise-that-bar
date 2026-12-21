@@ -4,7 +4,7 @@ import type { DocumentReference, DocumentSnapshot, Transaction } from 'firebase-
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { logger } from 'firebase-functions';
 import {
-  BODYWEIGHT_DOC, isIsoDate, nutritionDocId, storedSummary, summarizeDay, summarizeSession, trainingDocId,
+  BODYWEIGHT_DOC, isIsoDate, nutritionDocId, storedSummary, summarizeDay, summarizeSession, topProteinMeal, trainingDocId,
 } from './shared/stats.js';
 import type { FoodLogLike, SessionLike } from './shared/stats.js';
 
@@ -108,11 +108,13 @@ export const statsOnFoodLog = onDocumentWritten({ document: 'users/{uid}/foodLog
   for (const date of dates) {
     await rebuild(`food day ${uid}/${date}`, () => db().runTransaction(async tx => {
       const logs = await tx.get(user.collection('foodLogs').where('date', '==', date));
-      const day = summarizeDay(logs.docs.map(d => d.data() as FoodLogLike));
+      const docs = logs.docs.map(d => d.data() as FoodLogLike);
+      const day = summarizeDay(docs);
+      const top = topProteinMeal(docs);
       const docId = nutritionDocId(date);
       await putEntries(tx, [user.collection('stats').doc(docId)], 'days', date, day && {
         id: docId,
-        value: { ...day },
+        value: top ? { ...day, top } : { ...day },
         base: { year: Number(date.slice(0, 4)) },
       });
     }, TX));

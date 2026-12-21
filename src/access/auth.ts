@@ -48,6 +48,8 @@ export async function consumeRedirectError(): Promise<string | null> {
 }
 
 export async function signOut(): Promise<void> {
+  // Forget this device for notifications while still signed in (the callable needs the user).
+  await import('./push').then(p => p.disablePush()).catch(() => { /* the server drops dead tokens on the next send */ });
   await fbSignOut(firebase().auth);
 }
 

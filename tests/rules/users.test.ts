@@ -70,6 +70,7 @@ beforeAll(async () => {
     for (const [uid, p] of Object.entries(PROFILES)) await setDoc(doc(fs, 'users', uid), p);
     for (const [id, o] of Object.entries(ORGS)) await setDoc(doc(fs, 'orgs', id), o);
     await setDoc(doc(fs, 'users', 'alice', 'sessions', 's1'), { id: 's1', updatedAt: 1 });
+    await setDoc(doc(fs, 'pushTargets', 'alice'), { tokens: {}, timeZone: 'Asia/Kathmandu', water: true, food: true, comments: true, updatedAt: 1 });
     await setDoc(doc(fs, 'invites', 'inv1'), {
       tokenHash: 'x', status: 'open', role: 'trainee', invitedBy: 'trainerX', orgId: 'orgA',
       modules: both, accessExpiresAt: future, linkExpiresAt: future, emailHint: 'carol@example.com', createdAt: Timestamp.now(),
@@ -258,6 +259,20 @@ describe('profile writes: Cloud Functions only', () => {
   });
   it('admin cannot write a profile from the client', async () => {
     await assertFails(updateDoc(doc(admin(), 'users', 'bob'), { status: 'active' }));
+  });
+});
+
+describe('pushTargets: read by the owner, written by functions only', () => {
+  it('owner reads their own', async () => { await assertSucceeds(getDoc(doc(db('alice'), 'pushTargets', 'alice'))); });
+  it('others cannot read it, coaches and admins included', async () => {
+    await assertFails(getDoc(doc(db('bob'), 'pushTargets', 'alice')));
+    await assertFails(getDoc(doc(admin(), 'pushTargets', 'alice')));
+    await assertFails(getDoc(doc(db(null), 'pushTargets', 'alice')));
+  });
+  it('owner cannot write it', async () => {
+    await assertFails(updateDoc(doc(db('alice'), 'pushTargets', 'alice'), { water: false }));
+    await assertFails(setDoc(doc(db('carol'), 'pushTargets', 'carol'), { tokens: {} }));
+    await assertFails(deleteDoc(doc(db('alice'), 'pushTargets', 'alice')));
   });
 });
 

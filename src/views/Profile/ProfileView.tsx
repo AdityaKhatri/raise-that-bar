@@ -24,6 +24,7 @@ import { useNutrients } from '../../hooks/useNutrients';
 import { gramsOf, gramsText, targetFields } from '../../lib/nutrients';
 import type { NutrientSet } from '../../lib/nutrients';
 import { GramTargetsCard, NutrientsToTrack } from './NutrientTargets';
+import { NotificationsCard } from './NotificationsCard';
 import { WaterGoalForm } from '../../components/Water/WaterCard';
 import { formatMl, waterGoalFor } from '../../lib/hydration';
 import './Profile.css';
@@ -518,7 +519,11 @@ function SettingsSection() {
 
       {/* ── Sync & Backup ── */}
       {accountInfo ? (
-        <AccountSettings email={accountInfo.profile?.email ?? null} unsynced={accountInfo.unsynced} profile={accountInfo.profile} org={accountInfo.org} />
+        <>
+          <AccountSettings email={accountInfo.profile?.email ?? null} unsynced={accountInfo.unsynced} profile={accountInfo.profile} org={accountInfo.org} />
+          <NotificationsCard uid={accountInfo.uid} nutrition={accountInfo.modules.nutrition}
+            coached={accountInfo.profile?.role === 'trainee' && !!accountInfo.profile.orgId} />
+        </>
       ) : driveConfigured ? (
         <>
           <div className="profile-settings-group-label">Sync &amp; Backup</div>

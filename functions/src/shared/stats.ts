@@ -39,6 +39,9 @@ export interface SessionLike {
 
 export interface FoodLogLike {
   date: string;
+  name?: string;
+  aiDescription?: string;
+  createdAt?: string;
   kcal: number;
   protein?: number | null;
   carbs?: number | null;
@@ -202,6 +205,23 @@ export function summarizeDay(logs: FoodLogLike[]): DaySummary | null {
     if (l.estimateState === 'pending') day.pending++;
   }
   return day;
+}
+
+/**
+ * The day's meal with the most protein (at least 10 g, estimated, named), for
+ * protein ideas from the user's own meals (docs/spec/notifications.md §8).
+ * Stored next to the day's totals as `top`; the app does not read it.
+ */
+export function topProteinMeal(logs: FoodLogLike[]): { name: string; protein: number } | null {
+  let best: { name: string; protein: number } | null = null;
+  for (const l of logs) {
+    if (l.deleted === true || l.estimateState === 'pending') continue;
+    const protein = num(l.protein) ?? 0;
+    const name = (typeof l.name === 'string' && l.name.trim()) || (typeof l.aiDescription === 'string' && l.aiDescription.trim()) || '';
+    if (protein < 10 || !name) continue;
+    if (!best || protein > best.protein) best = { name: name.slice(0, 80), protein: Math.round(protein) };
+  }
+  return best;
 }
 
 /** A stored day summary as read back: any total it lacks (fat, fiber on older days) is 0. */

@@ -10,6 +10,9 @@ if ('serviceWorker' in navigator) {
 // Keep an invite link (#invite=…) before anything else reads the URL.
 import { captureInviteFromUrl } from './lib/invite';
 captureInviteFromUrl();
+// And a tapped notification's target (#open=…, docs/spec/notifications.md §3).
+import { captureOpenFromUrl } from './lib/push';
+captureOpenFromUrl();
 
 // Apply saved theme before first render (avoids flash)
 import { applyTheme, listenForSystemThemeChange } from './lib/theme';
