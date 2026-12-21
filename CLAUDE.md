@@ -21,7 +21,7 @@ This document is the source of truth for the rules: data model, UX and conventio
 
 ## Tech stack & constraints
 
-- **React 19 + TypeScript + Vite.** One entry point: `index.html` → `src/main.tsx`. `npm run build` runs `tsc -b` and `vite build`; `prebuild` turns `public/library.csv` into `public/exercises.json`.
+- **React 19 + TypeScript + Vite.** One entry point: `index.html` → `src/main.tsx`. `npm run build` runs `tsc -b` and `vite build`.
 - **No state library, no UI kit, no router.** Component state and small hooks; `App.tsx` switches views by `ViewId`. Plain CSS per view with CSS variables for themes (`src/styles/global.css`, wide screens in `src/styles/desktop.css`).
 - **IndexedDB** through `src/db/` (one module per store, `connection.ts` for the database). Every write goes through `idbPut` / `idbPutMany` / `idbDelete` so account mode can sync it.
 - **Firebase** (Auth, Firestore, Cloud Functions in `functions/`) only in account mode, loaded lazily so legacy mode never downloads it.
@@ -286,7 +286,7 @@ This decision keeps storage, sync, export, and history queries simple. The branc
 
 ## CSV library format
 
-`public/library.csv` (built into `public/exercises.json` by `scripts/csv-to-json.js`). Format:
+`public/library.csv`, served as is and fetched by the app. Format:
 
 ```csv
 id,name,muscleGroup,secondaryMuscles,equipment,category,videoUrl,defaultUnit
@@ -403,7 +403,7 @@ src/types/index.ts              Record shapes
 functions/                      Cloud Functions (callables, triggers)
 firestore.rules, firestore.indexes.json
 public/                         sw.js, manifest, library.csv, icons, 3D models
-scripts/                        CSV → JSON, emulator seed, admin tools
+scripts/                        Emulator seed, admin tools
 docs/spec/, docs/adr/           Specs and decisions
 tests/                          Rules and functions tests (emulators)
 ```
