@@ -1,38 +1,6 @@
-.import-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.75);
-  z-index: 300;
-  display: flex;
-  align-items: flex-end;
-  padding: 16px;
-  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-}
-
-.import-sheet {
-  width: 100%;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  max-height: 80vh;
-}
-
-.import-sheet__header {
-  padding: 20px 20px 14px;
-  border-bottom: 1px solid var(--line);
-  flex-shrink: 0;
-}
-
-.import-sheet__label {
-  font-family: var(--body);
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--accent);
-  margin-bottom: 6px;
-}
+/* Inside Modal, which gives the title, the padding and the scrolling. */
+.import-sheet { display: flex; flex-direction: column; gap: 14px; }
+.import-sheet__header { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 
 .import-sheet__name {
   font-family: var(--display);
@@ -49,10 +17,6 @@
 }
 
 .import-sheet__body {
-  flex: 1;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  padding: 14px 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -138,7 +102,6 @@
 .import-sheet__actions {
   display: flex;
   gap: 8px;
-  padding: 14px 20px;
+  padding-top: 14px;
   border-top: 1px solid var(--line);
-  flex-shrink: 0;
 }

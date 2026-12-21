@@ -411,13 +411,13 @@ tests/                          Rules and functions tests (emulators)
 
 ## Coding conventions
 
-- **Ids:** `uid(prefix)` from `src/lib/ids.ts`. Dates are ISO `YYYY-MM-DD` strings; do date maths with `src/lib/date.ts` (`addDays`, `today`), not `Date#setDate` loops.
+- **Ids:** `uid(prefix)` from `src/lib/ids.ts`. Dates are ISO `YYYY-MM-DD` strings; do date maths with `src/lib/date.ts` (`addDays`, `today`, `weekOf`, `dayOfWeek`, the weekday and month names, `formatDateRange`), not `Date#setDate` loops, and never `toISOString()` for a day (that is the UTC day).
 - **Persist as the user types** during a session (`onChange` in React fires per keystroke), so a reload never loses data.
 - **Local writes don't fire `useDataChanged`** (it is for remote changes): a view that writes bumps its own version to reload derived data.
 - **Denormalize names** in sessions and history records. Renames in templates/exercises shouldn't rewrite history.
 - **Update `updatedAt`** on every mutation: sync merges by it.
-- **Popups use `Modal`** (`src/components/Modal`), never a new sheet or overlay.
-- **Colours** come from CSS variables (`--color-danger`, `--kcal`, the nutrient colours); no hex literals in components.
+- **Popups use `Modal`** (`src/components/Modal`), never a new sheet or overlay. Yes/no questions use `ConfirmDialog` (same folder); short messages use `useToast` + `ToastContainer` (`src/components/Toast`).
+- **Colours** come from CSS variables in `src/styles/global.css` (`--color-danger`, `--color-warn`, `--color-good`, `--kcal`, `--protein` / `--carbs` / `--fiber` / `--fat`, `--water`); no hex literals in components or view CSS. In SVG, set a variable colour through `style`, not the `fill` / `stroke` attribute.
 - **No inline `style={{}}`** beyond values computed at runtime (widths, colours from data).
 - **React renders text, never HTML.** Help Markdown is parsed into elements.
 - **Type:** Poppins (`--display`, `--body`) for titles, text, labels and buttons, written in sentence case: no `text-transform: uppercase`, no wide letter-spacing. DM Mono (`--num`) only where digits need to line up: timers, set inputs, kcal and macro columns, stat values, calendar day numbers, chart axes.

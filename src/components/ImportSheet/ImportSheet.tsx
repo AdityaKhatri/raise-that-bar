@@ -1,3 +1,4 @@
+import { Modal } from '../Modal/Modal';
 import { useState } from 'react';
 import type { SharePayload, ImportPreview } from '../../lib/share';
 import { importWorkoutFromPayload } from '../../lib/share';
@@ -30,10 +31,9 @@ export function ImportSheet({ payload, preview, onDone, onCancel }: Props) {
   const hasSkipped = preview.skippedIds.length > 0;
 
   return (
-    <div className="import-overlay">
+    <Modal open onClose={() => { if (!importing) onCancel(); }} title="Import workout">
       <div className="import-sheet">
         <div className="import-sheet__header">
-          <div className="import-sheet__label">Import workout</div>
           <div className="import-sheet__name">{preview.workoutName}</div>
           <div className="import-sheet__meta">
             {preview.groups.length} group{preview.groups.length !== 1 ? 's' : ''} · {totalExercises} exercise{totalExercises !== 1 ? 's' : ''}
@@ -84,6 +84,6 @@ export function ImportSheet({ payload, preview, onDone, onCancel }: Props) {
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

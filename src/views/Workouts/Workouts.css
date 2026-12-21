@@ -129,7 +129,7 @@
 .workout-viewer__tags { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 20px 12px; }
 
 /* Bulk sheets (WorkoutSheets.tsx) */
-.wk-sheet { display: flex; flex-direction: column; gap: 12px; padding: 4px 20px 20px; max-height: 70vh; overflow-y: auto; }
+.wk-sheet { display: flex; flex-direction: column; gap: 12px; }
 .wk-sheet__row { display: flex; gap: 8px; align-items: center; }
 .wk-sheet__row .input { flex: 1; }
 .wk-sheet__label { font-family: var(--body); font-size: 11px; color: var(--fg-mute); }

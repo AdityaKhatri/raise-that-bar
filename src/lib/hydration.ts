@@ -2,6 +2,7 @@
 // day's total. Pure: no IndexedDB or React, so it is unit-tested.
 
 import type { Bottle, BottleColor, BottleKind, CalorieGoalLog, ProfileRecord, WaterLog } from '../types';
+import { addDays } from './date';
 
 export const MIN_BOTTLE_ML = 50;
 export const MAX_BOTTLE_ML = 3000;
@@ -115,23 +116,17 @@ export function totalsByDate(logs: readonly Pick<WaterLog, 'date' | 'ml'>[]): Ma
   return m;
 }
 
-function prevDate(date: string): string {
-  const d = new Date(`${date}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() - 1);
-  return d.toISOString().slice(0, 10);
-}
-
 /**
  * Days in a row at the goal, ending on `today` when today is reached, else
  * ending yesterday (today still counts as in progress).
  */
 export function goalStreak(totals: ReadonlyMap<string, number>, goalMl: number | null, today: string): number {
   if (!goalMl) return 0;
-  let day = (totals.get(today) ?? 0) >= goalMl ? today : prevDate(today);
+  let day = (totals.get(today) ?? 0) >= goalMl ? today : addDays(today, -1);
   let n = 0;
   while ((totals.get(day) ?? 0) >= goalMl) {
     n++;
-    day = prevDate(day);
+    day = addDays(day, -1);
   }
   return n;
 }

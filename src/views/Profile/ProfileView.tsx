@@ -3,6 +3,7 @@ import { getProfile, setProfile } from '../../db/profile';
 import { getAllBodyweight, putBodyweight } from '../../db/bodyweight';
 import { addCalorieGoal, getActiveGoalForDate } from '../../db/calorieGoalLog';
 import { Topbar } from '../../components/Topbar/Topbar';
+import { ToastContainer, useToast } from '../../components/Toast/Toast';
 import { THEME_PAIRS, applyTheme, getTheme, getThemeMode, setThemeMode, listenForSystemThemeChange } from '../../lib/theme';
 import type { ThemeKey, ThemeMode } from '../../lib/theme';
 import { today } from '../../lib/date';
@@ -46,7 +47,7 @@ export function ProfileView() {
   const [bwSaved, setBwSaved] = useState(false);
   const [activeGoal, setActiveGoal] = useState<CalorieGoalLog | null>(null);
   const [customKcal, setCustomKcal] = useState('');
-  const [goalToast, setGoalToast] = useState('');
+  const { toasts, show: showToast, dismiss: dismissToast } = useToast();
 
   useEffect(() => {
     Promise.all([
@@ -98,8 +99,7 @@ export function ProfileView() {
       ...targetFields(gramsOf(activeGoal)),
     });
     setActiveGoal(goal);
-    setGoalToast(`Goal set to ${kcal.toLocaleString()} kcal`);
-    setTimeout(() => setGoalToast(''), 2500);
+    showToast(`Goal set to ${kcal.toLocaleString()} kcal`, 'ok');
   }
 
   // Derived calculations
@@ -355,15 +355,9 @@ export function ProfileView() {
                     date={TODAY}
                     onSaved={g => {
                       setActiveGoal(g);
-                      setGoalToast('Saved your gram targets');
-                      setTimeout(() => setGoalToast(''), 2500);
+                      showToast('Saved your gram targets', 'ok');
                     }}
                   />
-                )}
-
-                {/* Toast */}
-                {goalToast && (
-                  <div className="cal-toast">{goalToast}</div>
                 )}
               </>
             )}
@@ -407,6 +401,7 @@ export function ProfileView() {
 
         </div>
       </div>
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }
@@ -475,7 +470,7 @@ function SettingsSection() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `rtb-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `rtb-backup-${today()}.json`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {

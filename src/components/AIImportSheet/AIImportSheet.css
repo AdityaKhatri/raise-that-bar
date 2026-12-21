@@ -1,38 +1,8 @@
-.ai-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.75);
-  z-index: 300;
-  display: flex;
-  align-items: flex-end;
-  padding: 16px;
-  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-}
-
+/* Inside Modal, which gives the title, the padding and the scrolling. */
 .ai-sheet {
-  width: 100%;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  overflow: hidden;
   display: flex;
   flex-direction: column;
-  max-height: 88vh;
-}
-
-/* ── Header ── */
-.ai-sheet__header {
-  padding: 16px 20px 12px;
-  border-bottom: 1px solid var(--line);
-  flex-shrink: 0;
-}
-
-.ai-sheet__label {
-  font-family: var(--body);
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--accent);
-  margin-bottom: 8px;
+  gap: 12px;
 }
 
 .ai-sheet__steps {
@@ -60,13 +30,9 @@
 
 /* ── Body ── */
 .ai-sheet__body {
-  flex: 1;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 16px 20px;
 }
 
 .ai-sheet__desc {
@@ -352,7 +318,7 @@
 .ai-sheet__actions {
   display: flex;
   gap: 8px;
-  padding-top: 4px;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
   flex-shrink: 0;
 }

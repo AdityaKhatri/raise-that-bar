@@ -12,6 +12,7 @@ import {
 } from '../../stats/derive';
 import type { BodyweightPoint, DaySummary, SessionSummary } from '../../stats/derive';
 import type { Modules } from '../../access/types';
+import { addDays, dayOfWeek, MONTH_SHORT, today } from '../../lib/date';
 import './Progress.css';
 import { useNutrients } from '../../hooks/useNutrients';
 import { NUTRIENT_COLOR, NUTRIENT_LABEL, shownList } from '../../lib/nutrients';
@@ -70,12 +71,12 @@ function LineChart({ points, color }: {
       <text x={PAD.left - 4} y={PAD.top + 4} className="prog-axis-label" textAnchor="end">{fmt(maxV)}</text>
       <text x={PAD.left - 4} y={PAD.top + iH + 1} className="prog-axis-label" textAnchor="end">{fmt(minV)}</text>
       {/* area */}
-      <path d={fill} fill={color} opacity="0.12" />
+      <path d={fill} style={{ fill: color }} opacity="0.12" />
       {/* line */}
-      <path d={d} fill="none" stroke={color} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
+      <path d={d} fill="none" style={{ stroke: color }} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
       {/* dots */}
       {points.map((_, i) => (
-        <circle key={i} cx={toX(i)} cy={toY(_.value)} r="2.5" fill={color} />
+        <circle key={i} cx={toX(i)} cy={toY(_.value)} r="2.5" style={{ fill: color }} />
       ))}
       {/* x labels */}
       {labelIdx.map(i => (
@@ -132,7 +133,7 @@ function BarChart({ bars, color, goalLine }: {
           y={PAD.top + iH - toH(b.value)}
           width={barW}
           height={toH(b.value)}
-          fill={color}
+          style={{ fill: color }}
           rx="1.5"
         />
       ))}
@@ -244,17 +245,16 @@ function TrainingTab({ summaries, exercises }: { summaries: SessionSummary[]; ex
   const { sessions: totalSessions, volume: totalVolume, durationMs: totalDuration, kcal: totalKcal } = trainingTotals(finished);
 
   // Weekly consistency — last 12 weeks
-  const now = new Date();
+  // Weeks start on Sunday here (not Today's Saturday weeks).
+  const todayIso = today();
+  const thisSunday = addDays(todayIso, -dayOfWeek(todayIso));
   const weekBars: { label: string; value: number }[] = [];
   for (let i = 11; i >= 0; i--) {
-    const weekStart = new Date(now);
-    weekStart.setDate(now.getDate() - now.getDay() - i * 7);
-    const weekEnd = new Date(weekStart);
-    weekEnd.setDate(weekStart.getDate() + 7);
-    const startISO = weekStart.toISOString().slice(0, 10);
-    const endISO = weekEnd.toISOString().slice(0, 10);
+    const startISO = addDays(thisSunday, -i * 7);
+    const endISO = addDays(startISO, 7);
     const count = finished.filter(s => s.date >= startISO && s.date < endISO).length;
-    const label = i === 0 ? 'Now' : `${weekStart.toLocaleDateString('en', { month: 'short', day: 'numeric' }).replace(' ', '')}`;
+    const [, m, d] = startISO.split('-').map(Number);
+    const label = i === 0 ? 'Now' : `${MONTH_SHORT[m - 1]}${d}`;
     weekBars.push({ label, value: count });
   }
 
@@ -345,7 +345,7 @@ function TrainingTab({ summaries, exercises }: { summaries: SessionSummary[]; ex
           </div>
           <div className="prog-section">
             <div className="prog-chart-label">Estimated 1RM — Epley (kg)</div>
-            <LineChart points={points.map(p => ({ label: p.label, value: Math.round(p.est1RM) }))} color="#7c6af5" />
+            <LineChart points={points.map(p => ({ label: p.label, value: Math.round(p.est1RM) }))} color="var(--protein)" />
           </div>
           <div className="prog-section">
             <div className="prog-chart-label">Volume (kg × reps)</div>
@@ -464,15 +464,14 @@ function NutritionTab({ nutritionDays, goals, unit, water }: {
   unit: 'kg' | 'lb';
   water?: WaterData;
 }) {
-  const today = new Date();
+  const todayIso = today();
   const shown = shownList(useNutrients());
   // `pending` = day has meals still awaiting AI estimates → its totals are incomplete
   const days: ({ date: string; label: string; kcal: number; pending: boolean } & Record<Nutrient, number>)[] = [];
   for (let i = NUTRITION_WINDOW_DAYS - 1; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(today.getDate() - i);
-    const iso = d.toISOString().slice(0, 10);
-    const label = i === 0 ? 'Today' : `${d.getMonth() + 1}/${d.getDate()}`;
+    const iso = addDays(todayIso, -i);
+    const [, m, dd] = iso.split('-').map(Number);
+    const label = i === 0 ? 'Today' : `${m}/${dd}`;
     const day = nutritionDays.get(iso);
     days.push({
       date: iso, label, kcal: day?.kcal ?? 0,
@@ -524,7 +523,7 @@ function NutritionTab({ nutritionDays, goals, unit, water }: {
       <div className="prog-chart-label">
         Water — last 30 days · avg {formatMl(avgWater)}/day{water?.goalMl ? ` · goal ${formatMl(water.goalMl)}` : ''}
       </div>
-      <BarChart bars={waterBars} color="#3b9cf0" goalLine={water?.goalMl ?? undefined} />
+      <BarChart bars={waterBars} color="var(--water)" goalLine={water?.goalMl ?? undefined} />
     </div>
   );
 
@@ -684,7 +683,7 @@ export function ProgressView({ onBack }: Props) {
 
   const load = useCallback(() => {
     Promise.all([getAllExercises(), getAllCalorieGoals(), getProfile(), getAllWaterLogs()]).then(([exercises, calorieGoals, p, waterLogs]) => {
-      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayIso = today();
       const active = calorieGoals.filter(g => g.date <= todayIso).at(-1) ?? null;
       setRest({
         exercises, calorieGoals, unit: p.unit,
@@ -696,7 +695,7 @@ export function ProgressView({ onBack }: Props) {
   useDataChanged(['exercises', 'calorieGoalLog', 'profile', 'waterLog'], load);
   // The water chart covers 30 days; a new device may hold fewer (account sync).
   useEffect(() => {
-    const from = new Date(Date.now() - NUTRITION_WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10);
+    const from = addDays(today(), -NUTRITION_WINDOW_DAYS);
     ensureHistory(['waterLog'], from).catch(() => undefined);
   }, []);
 

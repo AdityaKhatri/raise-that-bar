@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { mealLabel } from '../lib/mealCategory';
 import { today } from '../lib/date';
 import { NUTRIENTS, NUTRIENT_LABEL, NUTRIENT_SHORT } from '../lib/nutrients';
 import type { NutritionComment, NutritionLog, ProfileRecord, WaterLog } from '../types';
@@ -9,10 +10,6 @@ import type { Notice } from './ClientsView';
 import { addDays, adherenceOf, nutritionDays, targetOn, weekDates, weekLabel, weekStart } from './model';
 import type { DayStatus, NutritionDay } from './model';
 import { NutritionBars, WeekNav } from './WeekCharts';
-
-const MEAL_LABEL: Record<string, string> = {
-  breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snack', misc: 'Other',
-};
 
 const STATUS_BADGE: Record<DayStatus, { text: string; tone: string } | null> = {
   empty: null,
@@ -211,7 +208,7 @@ function Meal({ meal }: { meal: NutritionLog }) {
     <li className="cl-meal">
       <div className="cl-meal__when">
         <span className="cl-meal__time">{meal.time || '—'}</span>
-        <span className="cl-meal__cat">{MEAL_LABEL[meal.category] ?? meal.category}</span>
+        <span className="cl-meal__cat">{mealLabel(meal.category)}</span>
       </div>
       <div className="cl-meal__what">
         <span className="cl-meal__name">{name}</span>

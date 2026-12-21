@@ -8,17 +8,16 @@ import { ensureHistory } from '../../sync/history';
 import { deleteWorkout, getAllWorkouts, putWorkout } from '../../db/workouts';
 import { blankWorkout } from '../Workouts/workoutTools';
 import { getAllSessions } from '../../db/sessions';
-import { getAllExercises } from '../../db/exercises';
 import { Modal } from '../../components/Modal/Modal';
-import { BottomSheet } from '../../components/BottomSheet/BottomSheet';
+import { NewWorkoutChoice } from '../../components/Workout/NewWorkoutChoice';
 import { SearchBar } from '../../components/SearchBar/SearchBar';
 import { Topbar } from '../../components/Topbar/Topbar';
+import { WorkoutDetailPage } from '../../components/Workout/WorkoutDetailPage';
 import { WorkoutEditor } from '../Workouts/WorkoutsView';
 import { AIImportSheet } from '../../components/AIImportSheet/AIImportSheet';
 import { getDaysInMonth, getFirstDayOfMonth, toISODate, formatDisplayDate, formatDuration } from '../../lib/date';
-import { extractYouTubeId } from '../../lib/youtube';
 import { uid } from '../../lib/ids';
-import type { Workout, PlanDay, Session, Exercise, AssignedWorkout, AssignedBlock } from '../../types';
+import type { Workout, PlanDay, Session, AssignedWorkout } from '../../types';
 import './Plan.css';
 
 const now = new Date();
@@ -235,7 +234,7 @@ export function PlanView() {
 
     if (viewingWorkout) {
       return (
-        <PlanWorkoutDetailView
+        <WorkoutDetailPage
           workout={viewingWorkout}
           onBack={() => setViewingWorkout(null)}
         />
@@ -364,35 +363,7 @@ export function PlanView() {
           </div>
         </Modal>
 
-        {/* Create choice sheet: Build manually or Import with AI */}
-        <BottomSheet open={createChoiceOpen} onClose={() => setCreateChoiceOpen(false)} title="New Workout">
-              <button
-                onClick={() => { setCreateChoiceOpen(false); createNewWorkout(); }}
-                className="bottom-sheet-action"
-                style={{ borderBottom: '1px solid var(--line-1)' }}
-              >
-                <span style={{ color: 'var(--fg-mute)' }}>
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-                    <rect x="3" y="4" width="18" height="18" rx="2" />
-                    <line x1="12" y1="9" x2="12" y2="17" /><line x1="8" y1="13" x2="16" y2="13" />
-                  </svg>
-                </span>
-                Build manually
-              </button>
-              <button
-                onClick={() => { setCreateChoiceOpen(false); setAiImporting(true); }}
-                className="bottom-sheet-action"
-              >
-                <span style={{ color: 'var(--fg-mute)' }}>
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-                    <path d="M12 2a4 4 0 0 1 4 4v1h1a3 3 0 0 1 0 6h-1v1a4 4 0 0 1-8 0v-1H7a3 3 0 0 1 0-6h1V6a4 4 0 0 1 4-4z"/>
-                    <line x1="9" y1="12" x2="15" y2="12"/><line x1="12" y1="9" x2="12" y2="15"/>
-                  </svg>
-                </span>
-                Import with AI
-              </button>
-              <div style={{ height: 8 }} />
-        </BottomSheet>
+        <NewWorkoutChoice open={createChoiceOpen} onClose={() => setCreateChoiceOpen(false)} onManual={createNewWorkout} onAi={() => setAiImporting(true)} />
 
         {aiImporting && (
           <AIImportSheet
@@ -410,7 +381,7 @@ export function PlanView() {
 
   if (viewingWorkout) {
     return (
-      <PlanWorkoutDetailView
+      <WorkoutDetailPage
         workout={viewingWorkout}
         onBack={() => setViewingWorkout(null)}
       />
@@ -637,103 +608,5 @@ export function PlanView() {
   );
 }
 
-// ─── Plan Workout Detail View ─────────────────────────────────────────────────
 
-const PLAN_GROUP_CLASS: Record<string, string> = {
-  warmup: 'g-warmup', mobility: 'g-mobility', activation: 'g-activation',
-  main: 'g-main', accessory: 'g-accessory', cardio: 'g-cardio', cooldown: 'g-cooldown',
-};
 
-function PlanWorkoutDetailView({ workout, onBack }: { workout: Workout; onBack: () => void }) {
-  const [exerciseMap, setExerciseMap] = useState<Map<string, Exercise>>(new Map());
-  const [miniVideoUrl, setMiniVideoUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    getAllExercises().then(all => setExerciseMap(new Map(all.map(e => [e.id, e]))));
-  }, []);
-
-  return (
-    <div className="workout-editor">
-      <Topbar title={workout.name} onBack={onBack} />
-
-      <div className="workout-editor__body">
-        {workout.notes && (
-          <div style={{ padding: '0 20px 16px', color: 'var(--fg-dim)', fontSize: 14, lineHeight: 1.55 }}>
-            {workout.notes}
-          </div>
-        )}
-        {workout.groups.map(group => {
-          const groupClass = PLAN_GROUP_CLASS[group.groupType] ?? 'g-main';
-          return (
-            <div key={group.id} className={`group ${groupClass} group-editor`}>
-              <div className="group-head group-editor__header">
-                <span className="gname">{group.name}</span>
-                <span className="gmeta" style={{ marginLeft: 'auto' }}>
-                  {group.blocks.length} exercise{group.blocks.length !== 1 ? 's' : ''}
-                </span>
-              </div>
-              {group.blocks.length === 0 && (
-                <div style={{ color: 'var(--fg-mute)', fontFamily: 'var(--body)', fontSize: 11, padding: '6px 0 8px' }}>
-                  No exercises
-                </div>
-              )}
-              {group.blocks.map(block => {
-                const ex = exerciseMap.get(block.exerciseId);
-                const videoId = ex?.videoUrl ? extractYouTubeId(ex.videoUrl) : null;
-                return (
-                  <div key={block.id} className="viewer-block-row">
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span className="block-row__name">{ex?.name ?? (block as AssignedBlock).exerciseName ?? block.exerciseId}</span>
-                        {videoId && (
-                          <button
-                            className="video-play-btn"
-                            onClick={() => setMiniVideoUrl(miniVideoUrl === ex!.videoUrl ? null : ex!.videoUrl!)}
-                            aria-label="Play video"
-                          >
-                            <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor">
-                              <polygon points="5,3 19,12 5,21" />
-                            </svg>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <div className="viewer-block-row__targets">
-                      {block.targetSets != null && <span className="viewer-target">{block.targetSets} sets</span>}
-                      {block.targetReps != null && <span className="viewer-target">{block.targetReps} reps</span>}
-                      {block.targetWeight != null && <span className="viewer-target">{block.targetWeight} kg</span>}
-                      {block.targetTime != null && <span className="viewer-target">{block.targetTime}s</span>}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Mini video player */}
-      {miniVideoUrl && (() => {
-        const videoId = extractYouTubeId(miniVideoUrl);
-        if (!videoId) return null;
-        return (
-          <div className="mini-player">
-            <div className="mini-player__video">
-              <iframe
-                src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0&modestbranding=1`}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 'none' }}
-              />
-            </div>
-            <button className="mini-player__close" onClick={() => setMiniVideoUrl(null)} aria-label="Close video">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
-          </div>
-        );
-      })()}
-    </div>
-  );
-}

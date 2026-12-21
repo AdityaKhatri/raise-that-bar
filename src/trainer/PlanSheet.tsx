@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Modal } from '../components/Modal/Modal';
 import { getAllWorkouts } from '../db/workouts';
-import { formatDisplayDate, today } from '../lib/date';
+import { formatDisplayDate, today, WEEKDAY_TWO } from '../lib/date';
 import type { Modules } from '../access/types';
 import type { Exercise, Workout } from '../types';
 import { buildAssigned, clientName, planWorkouts } from './data';
@@ -30,7 +30,6 @@ interface Props {
   onNotice: (n: Notice) => void;
 }
 
-const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
 /**
  * Plan one of the coach's own or the team's workouts on one or more days for
@@ -123,7 +122,7 @@ export function PlanSheet({ request, orgId, clients, planModules, trainer, libra
             {dates.size > 0 && <button className="btn ghost btn-sm" onClick={() => setDates(new Set())}>Clear</button>}
           </div>
           <div className="cl-cal cl-cal--mini">
-            {WEEKDAYS.map(d => <div key={d} className="cl-cal__wd">{d}</div>)}
+            {WEEKDAY_TWO.map(d => <div key={d} className="cl-cal__wd">{d}</div>)}
             {monthCells(year, month).map((date, i) => date ? (
               <button
                 key={date}

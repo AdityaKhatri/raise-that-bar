@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { useFitVisualViewport } from '../../hooks/useFitVisualViewport';
+import { useEffect, useState } from 'react';
+import { Modal } from '../../components/Modal/Modal';
+import { MEAL_CATEGORY_LABEL, PICKABLE_MEAL_CATEGORIES } from '../../lib/mealCategory';
 import { AI_LIMIT_MESSAGE, estimateMeals, isDescriptionDetailed, MIN_DESC_WORDS } from '../../lib/mealEstimator';
 import { aiEstimatesLeft } from '../../lib/aiQuota';
 import { HelpButton, HelpLink } from '../../help/HelpButton';
@@ -12,13 +13,6 @@ import type { Macros, MealEntry } from './meals';
 
 // The add / edit meal sheet, opened from the Nutrition tab and from Today
 // (docs/spec/nutrition.md §7). Its styles are in views/Today/Today.css.
-
-const MEAL_CATEGORIES = [
-  { value: 'breakfast' as const, label: 'Breakfast' },
-  { value: 'lunch' as const, label: 'Lunch' },
-  { value: 'dinner' as const, label: 'Dinner' },
-  { value: 'snack' as const, label: 'Snack' },
-];
 
 type AiState = 'idle' | 'loading' | 'success' | 'error' | 'limit';
 
@@ -38,8 +32,6 @@ export function AddMealSheet({ nutrients, onClose, onSave, initialLog }: {
   onSave: (entry: MealEntry) => void;
   initialLog?: NutritionLog;
 }) {
-  const overlayRef = useRef<HTMLDivElement>(null);
-  useFitVisualViewport(overlayRef);
   const [description, setDescription] = useState(initialLog?.aiDescription ?? '');
   const [name, setName] = useState(initialLog?.name ?? '');
   const [category, setCategory] = useState<MealCategory>(initialLog?.category ?? 'misc');
@@ -114,28 +106,22 @@ export function AddMealSheet({ nutrients, onClose, onSave, initialLog }: {
   }
 
   return (
-    <div className="meal-sheet-overlay" ref={overlayRef} onClick={onClose}>
-      <div className="meal-sheet" onClick={e => e.stopPropagation()}>
-        <div className="meal-sheet__header">
-          <span className="meal-sheet__title">{initialLog ? 'Edit meal' : 'Add meal'}</span>
-          <span className="meal-sheet__spacer" />
-          <HelpButton topic="meals" label="How to add a meal" />
-          <button className="icon-btn" onClick={onClose} aria-label="Close">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-        </div>
-
+    <Modal
+      open
+      onClose={onClose}
+      title={initialLog ? 'Edit meal' : 'Add meal'}
+      headerRight={<HelpButton topic="meals" label="How to add a meal" />}
+    >
+      <div className="meal-sheet">
         {/* Category chips */}
         <div className="meal-chips">
-          {MEAL_CATEGORIES.map(cat => (
+          {PICKABLE_MEAL_CATEGORIES.map(cat => (
             <button
-              key={cat.value}
-              className={`meal-chip${category === cat.value ? ' active' : ''}`}
-              onClick={() => setCategory(category === cat.value ? 'misc' : cat.value)}
+              key={cat}
+              className={`meal-chip${category === cat ? ' active' : ''}`}
+              onClick={() => setCategory(category === cat ? 'misc' : cat)}
             >
-              {cat.label}
+              {MEAL_CATEGORY_LABEL[cat]}
             </button>
           ))}
         </div>
@@ -251,7 +237,6 @@ export function AddMealSheet({ nutrients, onClose, onSave, initialLog }: {
             placeholder="Notes (optional)…"
             value={notes}
             onChange={e => setNotes(e.target.value)}
-            style={{ flex: 1 }}
           />
         </div>
 
@@ -266,6 +251,6 @@ export function AddMealSheet({ nutrients, onClose, onSave, initialLog }: {
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

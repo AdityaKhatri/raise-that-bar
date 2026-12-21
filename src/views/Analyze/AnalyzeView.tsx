@@ -1,3 +1,4 @@
+import { Modal } from '../../components/Modal/Modal';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -10,6 +11,7 @@ import {
   getRegionLabel, type RangeKey, type AnalysisResult,
 } from './analyzeEngine';
 import { Topbar } from '../../components/Topbar/Topbar';
+import { addDays, today } from '../../lib/date';
 import { BodySvg } from './BodySvg';
 import './Analyze.css';
 
@@ -240,16 +242,7 @@ function DrillDownSheet({
   const exercises = analysis.regionExercises.get(region) ?? [];
 
   return (
-    <div className="drilldown-overlay" onClick={onClose}>
-      <div className="drilldown-sheet" onClick={e => e.stopPropagation()}>
-        <div className="drilldown-header">
-          <span className="drilldown-title">{getRegionLabel(region)}</span>
-          <button className="icon-btn" onClick={onClose} aria-label="Close">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-        </div>
+    <Modal open onClose={onClose} title={getRegionLabel(region)} size="sm">
         {exercises.length === 0 ? (
           <p className="drilldown-empty">No exercises hit this muscle in the selected range.</p>
         ) : (
@@ -262,8 +255,7 @@ function DrillDownSheet({
             ))}
           </div>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -316,9 +308,7 @@ export function AnalyzeView({ onBack }: { onBack: () => void }) {
   }, [analysis]);
 
   const avgBurn14d = useMemo(() => {
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - 14);
-    const cutoffStr = cutoff.toISOString().slice(0, 10);
+    const cutoffStr = addDays(today(), -14);
     const recent = sessions.filter(s => s.date >= cutoffStr);
     const totalBurn = recent.reduce((sum, s) => sum + s.kcal, 0);
     return totalBurn > 0 ? Math.round(totalBurn / 14) : 0;

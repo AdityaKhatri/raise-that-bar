@@ -1,0 +1,16 @@
+/* A coach's comments as the client sees them (CoachComments.tsx). */
+.sess-comments { display: flex; flex-direction: column; gap: 8px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.sess-comment {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+}
+.sess-comment__meta { font-family: var(--body); font-size: 11px; color: var(--fg-mute); }
+.sess-comment__text { margin: 0; font-size: 14px; line-height: 1.5; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sess-comments__label { font-family: var(--body); font-size: 11px; font-weight: 600; color: var(--fg-mute); }
+.sess-comments--inline { padding: 12px 0 0; border-bottom: 0; }

@@ -3,7 +3,7 @@
 // week's summary. Pure: no IndexedDB or React, so it is unit-tested.
 
 import type { CalorieGoalLog } from '../types';
-import { addDays } from './date';
+import { WEEKDAY_LONG, addDays, dayOfWeek } from './date';
 import { kcalStatus } from './calories';
 import { MORE_IS_FINE, NUTRIENT_LABEL, NUTRIENTS, TARGET_FIELD, shownList } from './nutrients';
 import type { Nutrient, NutrientSet } from './nutrients';
@@ -193,13 +193,6 @@ export function daysInARow(hit: (date: string) => boolean, today: string): numbe
   return n;
 }
 
-/** The week of `date`, Saturday to Friday (as Today's week strip). */
-export function weekOf(date: string): string[] {
-  const dow = new Date(`${date}T12:00:00Z`).getUTCDay(); // 0 Sunday … 6 Saturday
-  const start = addDays(date, -((dow + 1) % 7));
-  return Array.from({ length: 7 }, (_, i) => addDays(start, i));
-}
-
 export interface WeekDay {
   date: string;
   totals: Totals | null;
@@ -218,8 +211,6 @@ export interface WeekSummary {
   /** Fixed-rule lines about the week. */
   notes: string[];
 }
-
-const DAY_NAME = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 export function weekSummary(days: readonly WeekDay[], shown: NutrientSet): WeekSummary {
   const logged = days.filter(d => d.totals && d.totals.kcal > 0);
@@ -251,7 +242,7 @@ export function weekSummary(days: readonly WeekDay[], shown: NutrientSet): WeekS
     }
   }
   if (spill) {
-    const day = DAY_NAME[new Date(`${spill.date}T12:00:00Z`).getUTCDay()];
+    const day = WEEKDAY_LONG[dayOfWeek(spill.date)];
     notes.push(`${day}: ${NUTRIENT_LABEL[spill.n].toLowerCase()} ${spill.over} g over.`);
   }
   return { logged: logged.length, clean, waterMet, average, notes };

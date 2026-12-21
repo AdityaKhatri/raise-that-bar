@@ -209,24 +209,6 @@
     border-radius: 6px;
   }
 
-  :root .bottom-sheet-backdrop { justify-content: center; align-items: center; }
-  :root .bottom-sheet { width: 440px; border-radius: 10px; padding-bottom: 8px; }
-  :root .bottom-sheet.help-sheet { width: 600px; max-height: 84vh; }
-
-  :root .confirm-overlay { align-items: center; justify-content: center; }
-  :root .confirm-sheet { max-width: 440px; }
-
-  :root .meal-sheet-overlay { align-items: center; justify-content: center; }
-  :root .meal-sheet { max-width: 520px; border-radius: 10px; }
-
-  :root .import-overlay,
-  :root .ai-overlay { align-items: center; justify-content: center; padding-bottom: 0; }
-  :root .import-sheet,
-  :root .ai-sheet { max-width: 560px; }
-
-  :root .drilldown-overlay { justify-content: center; align-items: center; }
-  :root .drilldown-sheet { width: 520px; border-radius: 10px; padding-bottom: 16px; }
-
   /* Toasts: no bottom nav to clear. */
   :root .toast-container { bottom: 24px; }
   :root .cl-notice { bottom: 24px; }

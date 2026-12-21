@@ -54,6 +54,8 @@
   color: var(--fg);
 }
 
+.modal-header__end { display: flex; align-items: center; gap: 8px; }
+
 .modal-close {
   flex-shrink: 0;
 }

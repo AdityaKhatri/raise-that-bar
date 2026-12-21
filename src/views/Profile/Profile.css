@@ -421,23 +421,6 @@
   color: var(--fg-dim);
 }
 
-.cal-toast {
-  position: fixed;
-  bottom: calc(72px + var(--safe-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  background: var(--accent);
-  color: #fff;
-  font-family: var(--body);
-  font-size: 12px;
-  font-weight: 600;
-  padding: 10px 20px;
-  border-radius: 20px;
-  white-space: nowrap;
-  z-index: 300;
-  animation: toast-in 200ms ease;
-}
-
 @keyframes toast-in {
   from { opacity: 0; transform: translateX(-50%) translateY(8px); }
   to   { opacity: 1; transform: translateX(-50%) translateY(0); }

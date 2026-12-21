@@ -1,4 +1,5 @@
 import type { Exercise } from '../../types';
+import { addDays, today, toISODate } from '../../lib/date';
 import type { SessionSummary } from '../../stats/derive';
 import { MUSCLE_REGIONS, MUSCLE_GROUP_MAP, type MuscleRegion } from './bodyModel';
 
@@ -61,23 +62,20 @@ export function getDateRange(
   customFrom?: string,
   customTo?: string,
 ): { from: string; to: string } {
-  const today = new Date();
-  const to = today.toISOString().slice(0, 10);
+  const to = today();
 
   if (range === 'custom' && customFrom && customTo) {
     return { from: customFrom, to: customTo };
   }
 
-  const d = new Date(today);
+  const [y, m, d] = to.split('-').map(Number);
   switch (range) {
-    case '7d':  d.setDate(d.getDate() - 7); break;
-    case '30d': d.setDate(d.getDate() - 30); break;
-    case '3mo': d.setMonth(d.getMonth() - 3); break;
-    case '6mo': d.setMonth(d.getMonth() - 6); break;
+    case '7d':  return { from: addDays(to, -7), to };
+    case '3mo': return { from: toISODate(new Date(y, m - 1 - 3, d)), to };
+    case '6mo': return { from: toISODate(new Date(y, m - 1 - 6, d)), to };
     case 'all': return { from: '2000-01-01', to };
-    default:    d.setDate(d.getDate() - 30);
+    default:    return { from: addDays(to, -30), to };
   }
-  return { from: d.toISOString().slice(0, 10), to };
 }
 
 // ─── Core analysis ───────────────────────────────────────────────────────────

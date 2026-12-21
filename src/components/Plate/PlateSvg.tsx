@@ -52,9 +52,9 @@ export function PlateSvg({ totals, targets, shown, size = 280, leaves = true, la
         const spill = w.fill > 1.02 ? Math.min(a1 - a0 - 4, (a1 - a0 - 4) * (w.fill - 1) * 4) : 0;
         return (
           <g key={w.n}>
-            {plate.mode === 'target' && <path d={sectorPath(C, R_IN, R_OUT, a0, a1)} fill={color} fillOpacity={0.16} />}
-            {w.fill > 0 && <path className="plate__fill" d={sectorPath(C, R_IN, rf, a0, a1)} fill={color} />}
-            {spill > 0 && <path d={arcPath(C, R_SPILL, a0 + 2, a0 + 2 + spill)} fill="none" stroke={color} strokeWidth={6} strokeLinecap="round" />}
+            {plate.mode === 'target' && <path d={sectorPath(C, R_IN, R_OUT, a0, a1)} style={{ fill: color }} fillOpacity={0.16} />}
+            {w.fill > 0 && <path className="plate__fill" d={sectorPath(C, R_IN, rf, a0, a1)} style={{ fill: color }} />}
+            {spill > 0 && <path d={arcPath(C, R_SPILL, a0 + 2, a0 + 2 + spill)} fill="none" style={{ stroke: color }} strokeWidth={6} strokeLinecap="round" />}
           </g>
         );
       })}

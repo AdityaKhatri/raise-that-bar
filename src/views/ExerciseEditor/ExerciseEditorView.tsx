@@ -5,6 +5,7 @@ import { extractYouTubeId } from '../../lib/youtube';
 import { uid } from '../../lib/ids';
 import { CategoryIcon, CATEGORY_COLOR, CATEGORY_LABEL } from '../../components/CategoryIcon/CategoryIcon';
 import { LogoMark } from '../../components/Logo/Logo';
+import { ToastContainer, useToast } from '../../components/Toast/Toast';
 import type { Exercise, CategoryType, EquipmentType, DefaultUnit } from '../../types';
 import './ExerciseEditor.css';
 
@@ -28,7 +29,7 @@ export function ExerciseEditorView({ onBack }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selected, setSelected]     = useState<Set<string>>(new Set());
   const [saving, setSaving]         = useState(false);
-  const [toast, setToast]           = useState<string | null>(null);
+  const { toasts, show: showToast, dismiss } = useToast();
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -39,11 +40,6 @@ export function ExerciseEditorView({ onBack }: Props) {
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load(); }, [load]);
-
-  function showToast(msg: string) {
-    setToast(msg);
-    setTimeout(() => setToast(null), 2000);
-  }
 
   // Filtered list
   const filtered = exercises.filter(ex => {
@@ -316,8 +312,7 @@ export function ExerciseEditorView({ onBack }: Props) {
         </div>
       </div>
 
-      {/* Toast */}
-      {toast && <div className="ed-toast">{toast}</div>}
+      <ToastContainer toasts={toasts} onDismiss={dismiss} />
     </div>
   );
 }
@@ -490,8 +485,7 @@ function EditForm({ exercise, index, total, saving, onSave, onDelete, onPrev, on
             </span>
             <button className="btn ghost btn-sm" onClick={() => setConfirmDelete(false)}>Cancel</button>
             <button
-              className="btn btn-sm"
-              style={{ background: exercise.source === 'custom' ? '#E53E3E' : undefined, borderColor: exercise.source === 'custom' ? '#E53E3E' : undefined, color: exercise.source === 'custom' ? '#fff' : undefined }}
+              className={`btn btn-sm${exercise.source === 'custom' ? ' btn-danger' : ''}`}
               onClick={() => { setConfirmDelete(false); onDelete(); }}
             >
               {exercise.source === 'custom' ? 'Delete' : exercise.archived ? 'Unarchive' : 'Archive'}

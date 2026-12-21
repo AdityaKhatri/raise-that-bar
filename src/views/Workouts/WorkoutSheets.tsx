@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BottomSheet } from '../../components/BottomSheet/BottomSheet';
+import { Modal } from '../../components/Modal/Modal';
 import type { Workout } from '../../types';
 import { MAX_COPIES, duplicateNames, normalizeTag } from './workoutTools';
 
@@ -20,7 +20,7 @@ export function TagSheet({ open, selected, allTags, onAdd, onRemove, onClose }: 
   const n = selected.length;
 
   return (
-    <BottomSheet open={open} onClose={onClose} title={`Tags · ${n} workout${n === 1 ? '' : 's'}`}>
+    <Modal open={open} onClose={onClose} title={`Tags · ${n} workout${n === 1 ? '' : 's'}`}>
       <div className="wk-sheet">
         <form className="wk-sheet__row" onSubmit={e => { e.preventDefault(); if (tag) { onAdd(tag); setDraft(''); } }}>
           <input className="input" value={draft} onChange={e => setDraft(e.target.value)} placeholder="New tag, e.g. week 1" aria-label="Tag to add" maxLength={60} />
@@ -46,7 +46,7 @@ export function TagSheet({ open, selected, allTags, onAdd, onRemove, onClose }: 
           </>
         )}
       </div>
-    </BottomSheet>
+    </Modal>
   );
 }
 
@@ -64,7 +64,7 @@ export function DuplicateSheet({ source, onCreate, onClose }: {
   const valid = names.every(n => n.trim());
 
   return (
-    <BottomSheet open onClose={onClose} title={`Duplicate “${source.name}”`}>
+    <Modal open onClose={onClose} title={`Duplicate “${source.name}”`}>
       <div className="wk-sheet">
         <div className="wk-sheet__grid">
           <label className="wk-sheet__field">
@@ -100,6 +100,6 @@ export function DuplicateSheet({ source, onCreate, onClose }: {
           </button>
         </div>
       </div>
-    </BottomSheet>
+    </Modal>
   );
 }

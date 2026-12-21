@@ -14,13 +14,16 @@ import { kcalStatus } from '../../lib/calories';
 import { useSessionComments } from '../../hooks/useSessionComments';
 import { useNutritionComments } from '../../hooks/useNutritionComments';
 import { Modal } from '../../components/Modal/Modal';
-import { BottomSheet } from '../../components/BottomSheet/BottomSheet';
+import { NewWorkoutChoice } from '../../components/Workout/NewWorkoutChoice';
 import { SearchBar } from '../../components/SearchBar/SearchBar';
 import { Topbar } from '../../components/Topbar/Topbar';
+import { CoachComments } from '../../components/Comments/CoachComments';
+import { MiniPlayer } from '../../components/Workout/MiniPlayer';
+import { WorkoutDetailPage } from '../../components/Workout/WorkoutDetailPage';
+import { groupClass } from '../../components/Workout/groupClass';
 import { CategoryIcon, CATEGORY_COLOR, CATEGORY_LABEL } from '../../components/CategoryIcon/CategoryIcon';
 import { FilterChips } from '../../components/FilterChips/FilterChips';
-import { today, toISODate, formatDisplayDate, formatDuration } from '../../lib/date';
-import { extractYouTubeId } from '../../lib/youtube';
+import { addDays, dayOfWeek, formatDateRange, formatDisplayDate, formatDuration, today, weekOf, WEEKDAY_LETTER } from '../../lib/date';
 import { uid } from '../../lib/ids';
 import { sessionFromAssigned, templateToSessionGroups } from '../../lib/sessionFromTemplate';
 import { estimateWithBodyweight } from '../../lib/calorieEstimator';
@@ -28,7 +31,7 @@ import { MUSCLE_GROUP_MAP, MUSCLE_REGIONS, type MuscleRegion } from '../Analyze/
 import { normaliseScores, type MuscleStats } from '../Analyze/analyzeEngine';
 import { BodySvg } from '../Analyze/BodySvg';
 import { useSyncContext } from '../../context/SyncContext';
-import type { Session, SessionBlock, SessionSet, Workout, Exercise, AssignedWorkout, AssignedBlock, SessionComment } from '../../types';
+import type { Session, SessionBlock, SessionSet, Workout, Exercise, AssignedWorkout, SessionComment } from '../../types';
 import { useCanWrite, useModules } from '../../access/accountContext';
 import { useDataChanged } from '../../hooks/useDataChanged';
 import { useHistory } from '../../hooks/useHistory';
@@ -74,15 +77,6 @@ function getGreeting(name: string): string {
   return name ? `${timeGreet}, ${name.split(' ')[0]}` : timeGreet;
 }
 
-const GROUP_CLASS: Record<string, string> = {
-  warmup: 'g-warmup',
-  mobility: 'g-mobility',
-  activation: 'g-activation',
-  main: 'g-main',
-  accessory: 'g-accessory',
-  cardio: 'g-cardio',
-  cooldown: 'g-cooldown',
-};
 
 // ─── Idle Today View ──────────────────────────────────────────────────────────
 
@@ -449,16 +443,6 @@ export function TodayView({ onOpenNutrition }: {
 
 // ─── Week Ring ────────────────────────────────────────────────────────────────
 
-const DAY_LETTER: Record<number, string> = { 0: 'S', 1: 'M', 2: 'T', 3: 'W', 4: 'T', 5: 'F', 6: 'S' };
-const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-
-function formatWeekRange(startIso: string, endIso: string): string {
-  const [, sm, sd] = startIso.split('-').map(Number);
-  const [, em, ed] = endIso.split('-').map(Number);
-  if (sm === em) return `${MONTHS[sm - 1]} ${sd}–${ed}`;
-  return `${MONTHS[sm - 1]} ${sd} – ${MONTHS[em - 1]} ${ed}`;
-}
-
 // Rounded-square path hugging the day tile (viewBox 0 0 48 48, tile spans 5→43).
 // Starts at top-centre so progress fills clockwise like a watch ring.
 const RING_PATH = 'M24 2H33A13 13 0 0 1 46 15V33A13 13 0 0 1 33 46H15A13 13 0 0 1 2 33V15A13 13 0 0 1 15 2Z';
@@ -475,32 +459,17 @@ function WeekRing({ sessionDates, kcalTotals, goalForDate, water, selectedDate, 
   selectedDate: string;
   onSelect: (date: string) => void;
 }) {
-  const todayDate = new Date(TODAY + 'T00:00:00');
-  const selDate = new Date(selectedDate + 'T00:00:00');
-
-  // Week anchors to whichever Saturday is on or before selectedDate
-  const daysSinceSat = selDate.getDay() === 6 ? 0 : selDate.getDay() + 1;
-
-  // Streak — always computed backwards from TODAY, regardless of which week is shown
-  const streakDates = new Set<string>();
-  const streakCur = new Date(todayDate);
-  if (!sessionDates.has(TODAY)) streakCur.setDate(streakCur.getDate() - 1);
-  while (true) {
-    const iso = toISODate(streakCur);
-    if (sessionDates.has(iso)) { streakDates.add(iso); streakCur.setDate(streakCur.getDate() - 1); }
-    else break;
-  }
-  const streakCount = streakDates.size;
+  // Streaks always count back from TODAY, whichever week is shown.
+  const streakCount = daysInARow(iso => sessionDates.has(iso), TODAY);
+  const streakEnd = sessionDates.has(TODAY) ? TODAY : addDays(TODAY, -1);
+  const streakStart = addDays(streakEnd, 1 - streakCount);
   // Calories and water: days in a row at the goal, shown from 2.
   const kcalStreak = daysInARow(iso => kcalStatus(kcalTotals.get(iso) ?? 0, goalForDate(iso)) === 'hit', TODAY);
   const waterStreak = water
     ? daysInARow(iso => { const g = water.goalMlOn(iso); return !!g && (water.totals.get(iso) ?? 0) >= g; }, TODAY)
     : 0;
 
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(selDate);
-    d.setDate(selDate.getDate() - daysSinceSat + i);
-    const iso = toISODate(d);
+  const days = weekOf(selectedDate).map(iso => {
     const kcal = kcalTotals.get(iso) ?? 0;
     const goal = goalForDate(iso);
     return {
@@ -509,19 +478,19 @@ function WeekRing({ sessionDates, kcalTotals, goalForDate, water, selectedDate, 
       goal,
       kcalProgress: goal ? Math.min(kcal / goal, 1) : 0,
       kcalState: kcalStatus(kcal, goal),
-      letter: DAY_LETTER[d.getDay()],
+      letter: WEEKDAY_LETTER[dayOfWeek(iso)],
       isToday: iso === TODAY,
       isSelected: iso === selectedDate,
-      isFuture: d > todayDate,
+      isFuture: iso > TODAY,
       hasWorkout: sessionDates.has(iso),
-      isStreak: streakDates.has(iso),
+      isStreak: streakCount > 0 && iso >= streakStart && iso <= streakEnd,
       waterMl: water?.totals.get(iso) ?? 0,
       waterGoal: water?.goalMlOn(iso) ?? null,
     };
   });
 
   const isCurrentWeek = days.some(d => d.isToday);
-  const weekLabel = isCurrentWeek ? 'This week' : formatWeekRange(days[0].iso, days[6].iso);
+  const weekLabel = isCurrentWeek ? 'This week' : formatDateRange(days[0].iso, days[6].iso);
 
   return (
     <div className="week-ring">
@@ -639,9 +608,7 @@ function DateNav({ date, onChange }: { date: string; onChange: (d: string) => vo
   const isToday = date === TODAY;
 
   function shift(delta: number) {
-    const d = new Date(date + 'T00:00:00');
-    d.setDate(d.getDate() + delta);
-    const next = toISODate(d);
+    const next = addDays(date, delta);
     if (next <= TODAY) onChange(next);
   }
 
@@ -1051,12 +1018,12 @@ function ActiveSessionView({ onFinish }: { onFinish: (session: Session) => void 
       {/* Scrollable groups — Browse → Focus */}
       <div className="session-scroll">
         {s.groups.map(group => {
-          const groupClass = GROUP_CLASS[group.groupType] ?? 'g-main';
+          const gClass = groupClass(group.groupType);
           const completedCount = group.blocks.reduce((a, b) => a + b.sets.filter(st => st.completed).length, 0);
           const totalCount = group.blocks.reduce((a, b) => a + b.sets.length, 0);
 
           return (
-            <div key={group.id} className={`group ${groupClass}`}>
+            <div key={group.id} className={`group ${gClass}`}>
               <div className="group-head">
                 <span className="gname">{group.name}</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1380,74 +1347,22 @@ function ActiveSessionView({ onFinish }: { onFinish: (session: Session) => void 
           </button>
         </div>
       </div>
+      {miniVideoUrl && <MiniPlayer url={miniVideoUrl} onClose={() => setMiniVideoUrl(null)} />}
 
-      {/* Mini video player */}
-      {miniVideoUrl && (() => {
-        const videoId = extractYouTubeId(miniVideoUrl);
-        if (!videoId) return null;
-        return (
-          <div className="mini-player">
-            <div className="mini-player__video">
-              <iframe
-                src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0&modestbranding=1`}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 'none' }}
-              />
-            </div>
-            <button
-              className="mini-player__close"
-              onClick={() => setMiniVideoUrl(null)}
-              aria-label="Close video"
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
-          </div>
-        );
-      })()}
-
-      {/* Exit sheet */}
-      {confirmExit && (
-        <div className="discard-overlay">
-          <div className="discard-sheet">
-            <button className="sheet-close-btn" onClick={() => setConfirmExit(false)} aria-label="Close">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-            </button>
-            {isEditing ? (
-              <>
-                <h3>Cancel editing?</h3>
-                <p>Your changes will not be saved. The original session remains.</p>
-                <div className="discard-actions">
-                  <button className="btn outline btn-full" onClick={() => setConfirmExit(false)}>Keep editing</button>
-                  <button
-                    className="btn btn-full"
-                    style={{ background: '#E53E3E', borderColor: '#E53E3E', color: '#fff' }}
-                    onClick={() => discardSession()}
-                  >Cancel changes</button>
-                </div>
-              </>
-            ) : (
-              <>
-                <h3>Exit session?</h3>
-                <p>Your progress is saved. Come back anytime to continue.</p>
-                <div className="discard-actions">
-                  <button className="btn outline btn-full" onClick={() => setConfirmExit(false)}>Keep going</button>
-                  <button className="btn primary btn-full" onClick={() => { setConfirmExit(false); pauseSession(); }}>
-                    Save &amp; Exit
-                  </button>
-                  <button
-                    className="btn btn-full"
-                    style={{ background: '#E53E3E', borderColor: '#E53E3E', color: '#fff' }}
-                    onClick={() => discardSession()}
-                  >Discard session</button>
-                </div>
-              </>
+      <Modal open={confirmExit} onClose={() => setConfirmExit(false)} title={isEditing ? 'Cancel editing?' : 'Exit session?'} size="sm">
+        <div className="confirm-dialog">
+          <p className="confirm-dialog__text">
+            {isEditing ? 'Your changes will not be saved. The original session remains.' : 'Your progress is saved. Come back anytime to continue.'}
+          </p>
+          <div className="confirm-actions">
+            <button className="btn outline btn-full" onClick={() => setConfirmExit(false)}>{isEditing ? 'Keep editing' : 'Keep going'}</button>
+            {!isEditing && (
+              <button className="btn primary btn-full" onClick={() => { setConfirmExit(false); pauseSession(); }}>Save &amp; exit</button>
             )}
+            <button className="btn btn-full btn-danger" onClick={() => discardSession()}>{isEditing ? 'Cancel changes' : 'Discard session'}</button>
           </div>
         </div>
-      )}
+      </Modal>
 
       <SessionExercisePicker
         open={pickerGroupId !== null}
@@ -1648,34 +1563,7 @@ function WorkoutPickerModal({ open, onClose, onPick }: {
         </div>
       </Modal>
 
-      <BottomSheet open={createChoiceOpen} onClose={() => setCreateChoiceOpen(false)} title="New Workout">
-            <button
-              onClick={() => { setCreateChoiceOpen(false); createNewWorkout(); }}
-              className="bottom-sheet-action"
-              style={{ borderBottom: '1px solid var(--line-1)' }}
-            >
-              <span style={{ color: 'var(--fg-mute)' }}>
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-                  <rect x="3" y="4" width="18" height="18" rx="2" />
-                  <line x1="12" y1="9" x2="12" y2="17" /><line x1="8" y1="13" x2="16" y2="13" />
-                </svg>
-              </span>
-              Build manually
-            </button>
-            <button
-              onClick={() => { setCreateChoiceOpen(false); setAiImporting(true); }}
-              className="bottom-sheet-action"
-            >
-              <span style={{ color: 'var(--fg-mute)' }}>
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-                  <path d="M12 2a4 4 0 0 1 4 4v1h1a3 3 0 0 1 0 6h-1v1a4 4 0 0 1-8 0v-1H7a3 3 0 0 1 0-6h1V6a4 4 0 0 1 4-4z"/>
-                  <line x1="9" y1="12" x2="15" y2="12"/><line x1="12" y1="9" x2="12" y2="15"/>
-                </svg>
-              </span>
-              Import with AI
-            </button>
-            <div style={{ height: 8 }} />
-      </BottomSheet>
+      <NewWorkoutChoice open={createChoiceOpen} onClose={() => setCreateChoiceOpen(false)} onManual={createNewWorkout} onAi={() => setAiImporting(true)} />
 
       {aiImporting && (
         <AIImportSheet
@@ -1864,7 +1752,7 @@ function SessionDetailPage({ session, comments, onBack, onEdit, onDelete, onUpda
         right={
           <div style={{ display: 'flex', gap: 6 }}>
             <button className="btn outline btn-sm" onClick={onEdit}>Edit</button>
-            <button className="btn outline btn-sm" style={{ color: '#E53E3E', borderColor: '#E53E3E' }} onClick={() => setConfirmDelete(true)}>Delete</button>
+            <button className="btn outline btn-sm btn-danger-outline" onClick={() => setConfirmDelete(true)}>Delete</button>
           </div>
         }
       />
@@ -1873,7 +1761,7 @@ function SessionDetailPage({ session, comments, onBack, onEdit, onDelete, onUpda
         <div className="sess-delete-confirm">
           <span>Delete this session? This can't be undone.</span>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn btn-sm" style={{ background: '#E53E3E', borderColor: '#E53E3E', color: '#fff' }} onClick={onDelete}>Delete</button>
+            <button className="btn btn-sm btn-danger" onClick={onDelete}>Delete</button>
             <button className="btn outline btn-sm" onClick={() => setConfirmDelete(false)}>Cancel</button>
           </div>
         </div>
@@ -1928,28 +1816,16 @@ function SessionDetailPage({ session, comments, onBack, onEdit, onDelete, onUpda
           </div>
         )}
 
-        {comments.length > 0 && (
-          <section className="sess-comments" aria-label="Trainer comments">
-            <span className="summary-section-label">From your trainer</span>
-            {comments.map(c => (
-              <div key={c.id} className="sess-comment">
-                <span className="sess-comment__meta">
-                  {c.authorName} · {new Date(c.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
-                </span>
-                <p className="sess-comment__text">{c.text}</p>
-              </div>
-            ))}
-          </section>
-        )}
+        <CoachComments comments={comments} />
 
         {/* Groups / blocks / sets */}
         {session.groups.map(group => {
-          const groupClass = GROUP_CLASS[group.groupType] ?? 'g-main';
+          const gClass = groupClass(group.groupType);
           const completedSets = group.blocks.reduce((a, b) => a + b.sets.filter(st => st.completed).length, 0);
           const totalGroupSets = group.blocks.reduce((a, b) => a + b.sets.length, 0);
 
           return (
-            <div key={group.id} className={`group ${groupClass} group-editor`}>
+            <div key={group.id} className={`group ${gClass} group-editor`}>
               <div className="group-head group-editor__header">
                 <span className="gname">{group.name}</span>
                 <span className="gmeta" style={{ marginLeft: 'auto' }}>{completedSets}/{totalGroupSets} sets</span>
@@ -2004,8 +1880,8 @@ function SessionDetailPage({ session, comments, onBack, onEdit, onDelete, onUpda
         })}
       </div>
 
-      <BottomSheet open={kcalModalOpen} onClose={() => setKcalModalOpen(false)} title="Calories burned">
-        <div className="bottom-sheet-body">
+      <Modal open={kcalModalOpen} onClose={() => setKcalModalOpen(false)} title="Calories burned" size="sm">
+        <div className="kcal-edit-sheet">
             <div className="kcal-edit-sheet__manual">
               <input
                 type="number"
@@ -2015,7 +1891,6 @@ function SessionDetailPage({ session, comments, onBack, onEdit, onDelete, onUpda
                 onKeyDown={e => { if (e.key === 'Enter') saveKcal(); }}
                 placeholder="Enter kcal"
                 autoFocus
-                style={{ flex: 1, textAlign: 'center', fontSize: 20, fontWeight: 700 }}
               />
               <button className="btn primary" onClick={saveKcal}>Save</button>
             </div>
@@ -2026,126 +1901,13 @@ function SessionDetailPage({ session, comments, onBack, onEdit, onDelete, onUpda
               {regenerating ? 'Calculating…' : 'Recalculate from workout'}
             </button>
         </div>
-      </BottomSheet>
+      </Modal>
     </div>
   );
 }
 
-// ─── Workout Detail Page (read-only, full screen) ────────────────────────────
 
-const WORKOUT_GROUP_CLASS: Record<string, string> = {
-  warmup: 'g-warmup', mobility: 'g-mobility', activation: 'g-activation',
-  main: 'g-main', accessory: 'g-accessory', cardio: 'g-cardio', cooldown: 'g-cooldown',
-};
 
-function WorkoutDetailPage({ workout, subtitle, onBack, onStart }: {
-  workout: Workout;
-  /** e.g. who planned it. */
-  subtitle?: string;
-  onBack: () => void;
-  onStart?: () => void;
-}) {
-  const [exerciseMap, setExerciseMap] = useState<Map<string, Exercise>>(new Map());
-  const [miniVideoUrl, setMiniVideoUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    getAllExercises().then(all => setExerciseMap(new Map(all.map(e => [e.id, e]))));
-  }, []);
-
-  return (
-    <div className="workout-editor">
-      <Topbar title={workout.name} onBack={onBack} />
-
-      <div className="workout-editor__body">
-        {subtitle && (
-          <div className="plan-card__by" style={{ padding: '0 20px 12px' }}>{subtitle}</div>
-        )}
-        {workout.notes && (
-          <div style={{ padding: '0 20px 16px', color: 'var(--fg-dim)', fontSize: 14, lineHeight: 1.55 }}>
-            {workout.notes}
-          </div>
-        )}
-        {workout.groups.map(group => {
-          const groupClass = WORKOUT_GROUP_CLASS[group.groupType] ?? 'g-main';
-          return (
-            <div key={group.id} className={`group ${groupClass} group-editor`}>
-              <div className="group-head group-editor__header">
-                <span className="gname">{group.name}</span>
-                <span className="gmeta" style={{ marginLeft: 'auto' }}>
-                  {group.blocks.length} exercise{group.blocks.length !== 1 ? 's' : ''}
-                </span>
-              </div>
-              {group.blocks.length === 0 && (
-                <div style={{ color: 'var(--fg-mute)', fontFamily: 'var(--body)', fontSize: 11, padding: '6px 0 8px' }}>
-                  No exercises
-                </div>
-              )}
-              {group.blocks.map(block => {
-                const ex = exerciseMap.get(block.exerciseId);
-                return (
-                  <div key={block.id} className="viewer-block-row">
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span className="block-row__name">{ex?.name ?? (block as AssignedBlock).exerciseName ?? block.exerciseId}</span>
-                        {ex?.videoUrl && (
-                          <button
-                            className="video-play-btn"
-                            onClick={() => setMiniVideoUrl(miniVideoUrl === ex.videoUrl ? null : ex.videoUrl!)}
-                            aria-label="Play video"
-                          >
-                            <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor">
-                              <polygon points="5,3 19,12 5,21" />
-                            </svg>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <div className="viewer-block-row__targets">
-                      {block.targetSets != null && <span className="viewer-target">{block.targetSets} sets</span>}
-                      {block.targetReps != null && <span className="viewer-target">{block.targetReps} reps</span>}
-                      {block.targetWeight != null && <span className="viewer-target">{block.targetWeight} kg</span>}
-                      {block.targetTime != null && <span className="viewer-target">{block.targetTime}s</span>}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          );
-        })}
-      </div>
-
-      {onStart && (
-        <div className="workout-editor__footer">
-          <button className="btn primary btn-full" onClick={onStart}>
-            Start workout
-          </button>
-        </div>
-      )}
-
-      {miniVideoUrl && (() => {
-        const videoId = extractYouTubeId(miniVideoUrl);
-        if (!videoId) return null;
-        return (
-          <div className="mini-player">
-            <div className="mini-player__video">
-              <iframe
-                src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0&modestbranding=1`}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 'none' }}
-              />
-            </div>
-            <button className="mini-player__close" onClick={() => setMiniVideoUrl(null)} aria-label="Close video">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
-          </div>
-        );
-      })()}
-    </div>
-  );
-}
 
 // Suppress unused import warning for useRef
 const _useRef = useRef;
