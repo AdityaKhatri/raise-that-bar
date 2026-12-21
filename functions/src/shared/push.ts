@@ -103,3 +103,14 @@ export function nextReminderAt(s: ReminderState, now: number): number | null {
   }
   return best;
 }
+
+/** A slot that is due now: its time has come, it is under LATE_MS late, and it has not gone out on its date. */
+export function dueSlot(s: ReminderState, now: number): (ReminderSlot & { date: string }) | null {
+  const today = localParts(now, s.timeZone).date;
+  for (const slot of REMINDER_SLOTS) {
+    if (!s[slot.category] || s.sent[slot.id] === today) continue;
+    const at = zonedTimeToUtc(today, slot.time, s.timeZone);
+    if (at <= now && at + LATE_MS >= now) return { ...slot, date: today };
+  }
+  return null;
+}

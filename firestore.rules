@@ -449,7 +449,7 @@ service cloud.firestore {
 
     function isValidBodyProfile(d) {
       return d.keys().hasOnly(['id', 'name', 'dateOfBirth', 'heightCm', 'sex', 'activityLevel',
-                               'unit', 'goalWeight', 'waterGoalMl', 'updatedAt', 'syncedAt'])
+                               'unit', 'goalWeight', 'waterGoalMl', 'diet', 'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['id', 'updatedAt'])
           && d.id == 'profile'
           && validUpdatedAt(d)
@@ -460,7 +460,8 @@ service cloud.firestore {
           && optNumOrNull(d, 'activityLevel', 1, 3)
           && optIn(d, 'unit', ['kg', 'lb'])
           && optNumOrNull(d, 'goalWeight', 0, 1000)
-          && optNumOrNull(d, 'waterGoalMl', 500, 8000);
+          && optNumOrNull(d, 'waterGoalMl', 500, 8000)
+          && optIn(d, 'diet', ['veg', 'egg', 'nonveg', null]);
     }
 
     function isValidFoodLog(d, id) {

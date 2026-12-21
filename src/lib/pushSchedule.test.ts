@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  isValidTimeZone, localParts, nextIsoDate, nextReminderAt, zonedTimeToUtc,
+  dueSlot, isValidTimeZone, localParts, nextIsoDate, nextReminderAt, zonedTimeToUtc,
 } from '../../functions/src/shared/push';
 import type { ReminderState } from '../../functions/src/shared/push';
 
@@ -69,5 +69,30 @@ describe('nextReminderAt', () => {
     const sent = { food1: '2026-12-21', water1: '2026-12-21', water2: '2026-12-21', food2: '2026-12-21' } as const;
     expect(nextReminderAt(state({ sent }), ktm('2026-12-21', '19:31'))).toBe(ktm('2026-12-22', '12:00'));
     expect(nextReminderAt(state(), ktm('2026-12-21', '22:00'))).toBe(ktm('2026-12-22', '12:00'));
+  });
+});
+
+describe('dueSlot', () => {
+  const state = (over: Partial<ReminderState> = {}): ReminderState =>
+    ({ timeZone: KTM, water: true, food: true, sent: {}, ...over });
+
+  it('is the slot whose time has come', () => {
+    expect(dueSlot(state(), ktm('2026-12-21', '12:00'))).toMatchObject({ id: 'food1', date: '2026-12-21', category: 'food' });
+    expect(dueSlot(state(), ktm('2026-12-21', '18:20'))).toMatchObject({ id: 'water2' });
+  });
+
+  it('is nothing before a slot, after an hour late, when sent or switched off', () => {
+    expect(dueSlot(state(), ktm('2026-12-21', '11:59'))).toBeNull();
+    expect(dueSlot(state(), ktm('2026-12-21', '13:01'))).toBeNull();
+    expect(dueSlot(state({ sent: { food1: '2026-12-21' } }), ktm('2026-12-21', '12:10'))).toBeNull();
+    expect(dueSlot(state({ food: false }), ktm('2026-12-21', '12:10'))).toBeNull();
+  });
+
+  it('agrees with nextReminderAt', () => {
+    const s = state();
+    const now = ktm('2026-12-21', '14:30');
+    const next = nextReminderAt(s, now)!;
+    expect(next).toBeLessThanOrEqual(now);
+    expect(dueSlot(s, now)).toMatchObject({ id: 'water1' });
   });
 });

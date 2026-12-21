@@ -461,6 +461,11 @@ describe('hydration (bottles, waterLogs; docs/spec/nutrition.md §6)', () => {
     await assertFails(setDoc(ref('carol', 'carol', 'bodyProfile', 'profile'), { ...bodyProfile(), waterGoalMl: 499, updatedAt: NOW + 2 }));
     await assertFails(setDoc(ref('carol', 'carol', 'bodyProfile', 'profile'), { ...bodyProfile(), waterGoalMl: 8001, updatedAt: NOW + 2 }));
   });
+  it('the body profile takes a diet for protein ideas', async () => {
+    await assertSucceeds(setDoc(ref('carol', 'carol', 'bodyProfile', 'profile'), { ...bodyProfile(), diet: 'veg', updatedAt: NOW + 10 }));
+    await assertSucceeds(setDoc(ref('carol', 'carol', 'bodyProfile', 'profile'), { ...bodyProfile(), diet: null, updatedAt: NOW + 11 }));
+    await assertFails(setDoc(ref('carol', 'carol', 'bodyProfile', 'profile'), { ...bodyProfile(), diet: 'vegan', updatedAt: NOW + 12 }));
+  });
   it('an own target may carry a whole-ml water goal', async () => {
     await assertSucceeds(setDoc(ref('alice', 'alice', 'targets', 'cg_w1'), { ...target('cg_w1', 'alice'), waterMl: 3000 }));
     await assertFails(setDoc(ref('alice', 'alice', 'targets', 'cg_w2'), { ...target('cg_w2', 'alice'), waterMl: 400 }));

@@ -1,6 +1,6 @@
 # Push notifications
 
-Status: step 1 of §7 built (2026-12-21): tokens, switches, the Profile card, the service worker and `#open=` links. Comments and reminders next.
+Status: built (2026-12-21), all four steps of §7 in one PR (asked for by the user: "do 2, 3 and 4 all of them in the same PR").
 
 Asked for by the user: "notifications to log water if they haven't throughout the day, and 2 reminders at noon and at around 7–8 PM local time to remind them to log food. Notifications for comments also. For the protein logs specially, mention things they can eat to improve that. If those messages have Nepali food context that would be amazing. We just need to make sure those aren't too cheesy." Later, "refer from their previous logs if that is not too complicated" (§8).
 
@@ -76,7 +76,7 @@ Tokens FCM reports as gone (`messaging/registration-token-not-registered`, `mess
 
 ## 4. Reminders
 
-One scheduled function, `pushReminders`, every 15 minutes (Nepal is UTC+5:45, so an hourly run would never land on 12:00 there). It reads `pushTargets` where `nextDueAt <= now`, handles each user's due slot, marks it in `sent`, and moves `nextDueAt` to the next enabled slot.
+One scheduled function, `pushReminders` (`functions/src/push/reminders.ts`), every 15 minutes (Nepal is UTC+5:45, so an hourly run would never land on 12:00 there). It reads `pushTargets` where `nextDueAt <= now` (up to 500 a run), takes each user's due slot (`dueSlot` in `functions/src/shared/push.ts`), marks it in `sent` and moves `nextDueAt` on *before* checking and sending, so a crash never sends twice. The copy is `functions/src/shared/pushCopy.ts` (pure, unit-tested in `src/lib/pushCopy.test.ts`).
 
 | Slot | Local time | Category | Sent when |
 |---|---|---|---|
@@ -89,7 +89,7 @@ One scheduled function, `pushReminders`, every 15 minutes (Nepal is UTC+5:45, so
 
 Nothing is sent while `enabled` is off. Skipped for users without write access or without the nutrition module (the same check as `canWrite` in the rules, layered over the org as `computeAccess` does).
 
-Each check reads only what it needs: today's `waterLogs` (`date == today`), today's `foodLogs`, the body profile, the active target (`targets`, latest `date <= today`), and `bottles` for §4.1's second message. Pushes carry an FCM TTL of 2 hours, so a reminder never turns up late in the evening.
+Each check reads only what it needs: the profile and org (access, nutrients shown), today's `waterLogs` (`date == today`) or `foodLogs`, the body profile (water goal, diet), the active target (`targets`, latest `date <= today`), `bottles` for §4.1's second message, and the nutrition stats doc for §8. Pushes carry an FCM TTL of 2 hours, so a reminder never turns up late in the evening.
 
 ### 4.1 Water
 
@@ -183,7 +183,7 @@ Written as "{portion} (~{g} g protein)": "2 boiled eggs (~12 g protein)".
 | 100 g of mutton | ~25 g | nonveg |
 | a handful of buff sukuti | ~15 g | nonveg |
 
-Rounded estimates, checked once more before building; they live in one list (`functions/src/push/foods.ts`). No beef and no pork. These are ideas, not advice: the app never says what someone should eat beyond this line.
+Rounded estimates, in one list (`PROTEIN_FOODS` in `functions/src/shared/pushCopy.ts`). No beef and no pork. These are ideas, not advice: the app never says what someone should eat beyond this line.
 
 ## 6. Comments
 
@@ -196,24 +196,24 @@ Rounded estimates, checked once more before building; they live in one list (`fu
 
 `{workout}` is the session's `workoutName` (one read); `{day}` is "today's", "yesterday's", the weekday ("Tuesday's") within the week, else "18 Dec". Shown in full on the lock screen (decided with the user).
 
-**Bursts.** All comment notifications share the tag `comments`, so a new one replaces the last on the device. Within 10 minutes of the previous (`commentBurst.since`), the count goes up: "{coach} left {n} comments" (or "{n} new comments from your coaches" when the authors differ), body the newest text. TTL 3 days.
+**Bursts.** All comment notifications share the tag `comments`, so a new one replaces the last on the device. Within 10 minutes of the previous (`commentBurst.since`, counted in a transaction; `authorName: ''` marks more than one coach), the count goes up: "{coach} left {n} comments" (or "{n} new comments from your coaches" when the authors differ), body the newest text. TTL 3 days.
 
 Comments send at any hour: coaches write them in the day, and reminders never fall outside 12:00–19:30. Revisit if that turns out wrong.
 
 ## 7. Build order
 
-One PR per step, each with its tests (pure copy and slot logic in `functions/src/push/`, rules and callables in the emulator tests, `tests/functions/push.test.ts`):
-1. **Tokens and settings** (built): `pushTargets` and its rule, the callables, `sw.js` `push` and `notificationclick`, `#open=` links, the Profile card with "All notifications" and "Send a test", `VITE_FIREBASE_VAPID_KEY` (`.env.local`, and a GitHub repo variable read by `deploy.yml`).
-2. **Comments**: the two triggers and bursts.
-3. **Reminders**: `diet` on the body profile, `pushReminders`, the copy pools and foods.
+Built in one PR. Tests: the pure slot and copy logic in `src/lib/pushSchedule.test.ts` and `src/lib/pushCopy.test.ts`; rules, callables, the comment triggers and the reminder checks against emulator data in `tests/functions/push.test.ts` and `tests/functions/reminders.test.ts` (the emulators don't run schedules, so that test imports `runReminders` / `reminderFor` from `functions/lib`).
+1. **Tokens and settings**: `pushTargets` and its rule, the callables, `sw.js` `push` and `notificationclick`, `#open=` links, the Profile card with "All notifications" and "Send a test", `VITE_FIREBASE_VAPID_KEY` (`.env.local`, and a GitHub repo variable read by `deploy.yml`).
+2. **Comments**: `pushOnSessionComment`, `pushOnNutritionComment` (`functions/src/push/comments.ts`) and bursts.
+3. **Reminders**: `diet` on the body profile (rules, `src/sync/stores.ts`, the Diet choice in the Profile card), `pushReminders`, the copy pools and foods. Access is `canLogNutrition` (`functions/src/push/access.ts`), mirroring `computeAccess`.
 4. **The user's own foods** (§8).
 
 Deploy order as usual: rules and functions before the app.
 
-## 8. Later: ideas from the user's own logs
+## 8. Ideas from the user's own logs
 
-`statsOnFoodLog` keeps a short list on the nutrition stats doc: the user's meals with the most protein, logged at least twice in the last 30 days (name, protein, times). The 19:30 message then prefers them:
+`statsOnFoodLog` already rebuilds a day's totals from that day's food logs. With them it stores the day's highest-protein meal as `top: { name, protein }` on the day's entry in `nutrition_<yyyy>` (`topProteinMeal` in `functions/src/shared/stats.ts`: estimated, named, at least 10 g). No extra reads, and a retried event gives the same result. The app does not read `top`. At 19:30, `usualMeals` keeps the meals that were a day's top at least twice in the 30 days before today, most often first, and the protein message prefers one that fits the gap:
 
 > **38 g of protein to go** / Your usual eggs and curd (~21 g) would get you over halfway.
 
-One more field on a doc the trigger already writes, one read at send time. Water could do the same ("you usually have 1.5 L by now"), which needs a water stats trigger first (water has none, §6.1 of `nutrition.md`). Not in the first version.
+One read at send time (two in January, for last year's doc). Days logged before this shipped have no `top`, so the ideas start once a meal comes up twice. Later, perhaps: water could do the same ("you usually have 1.5 L by now"), which needs a water stats trigger first (water has none, §6.1 of `nutrition.md`).

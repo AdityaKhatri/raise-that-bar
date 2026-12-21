@@ -191,8 +191,13 @@ export interface ProfileRecord {
   goalWeight: number | null;
   /** The user's own daily water goal in ml (docs/spec/nutrition.md §6); a coach's on the target wins. */
   waterGoalMl?: number | null;
+  /** For protein ideas in notifications (docs/spec/notifications.md §5); unset reads as 'egg'. */
+  diet?: Diet | null;
   updatedAt: number;
 }
+
+/** Vegetarian, vegetarian + eggs, non-vegetarian. */
+export type Diet = 'veg' | 'egg' | 'nonveg';
 
 // ─── Nutrition ────────────────────────────────────────────────────────────────
 export type MealCategory = 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'misc';

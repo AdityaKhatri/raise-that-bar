@@ -81,7 +81,7 @@ export const STORE_SPECS: readonly StoreSpec[] = [
   },
   {
     store: 'profile', collection: 'bodyProfile', keyPath: 'id', module: null,
-    fields: ['id', 'name', 'dateOfBirth', 'heightCm', 'sex', 'activityLevel', 'unit', 'goalWeight', 'waterGoalMl', 'updatedAt'],
+    fields: ['id', 'name', 'dateOfBirth', 'heightCm', 'sex', 'activityLevel', 'unit', 'goalWeight', 'waterGoalMl', 'diet', 'updatedAt'],
   },
   {
     store: 'nutritionLog', collection: 'foodLogs', keyPath: 'id', module: 'nutrition',

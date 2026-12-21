@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { pushConfigured, pushSupport } from '../../lib/push';
 import { REMINDER_SLOTS } from '../../../functions/src/shared/push';
 import type { PushSettings } from '../../access/push';
+import { getProfile, setProfile } from '../../db/profile';
+import type { Diet } from '../../types';
 
 // Profile → Notifications (docs/spec/notifications.md §3). Account mode only;
 // the Firebase side is loaded on demand so legacy installs never download it.
@@ -9,6 +11,12 @@ import type { PushSettings } from '../../access/push';
 const loadPush = () => import('../../access/push');
 
 type Key = keyof PushSettings;
+
+const DIETS: { value: Diet; label: string }[] = [
+  { value: 'veg', label: 'Veg' },
+  { value: 'egg', label: 'Veg + eggs' },
+  { value: 'nonveg', label: 'Non-veg' },
+];
 
 /** "12:00 and 19:30" */
 function slotTimes(category: 'water' | 'food'): string {
@@ -29,6 +37,8 @@ export function NotificationsCard({ uid, nutrition, coached }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  /** For protein ideas (§5); unset reads as vegetarian + eggs. */
+  const [diet, setDiet] = useState<Diet | null>(null);
   const blocked = support === 'supported' && Notification.permission === 'denied';
 
   useEffect(() => {
@@ -44,7 +54,26 @@ export function NotificationsCard({ uid, nutrition, coached }: {
     return () => { live = false; };
   }, [uid, support]);
 
+  useEffect(() => {
+    let live = true;
+    getProfile().then(p => { if (live) setDiet(p.diet ?? null); }).catch(() => { /* stays unset */ });
+    return () => { live = false; };
+  }, []);
+
   if (!pushConfigured() || (!nutrition && !coached)) return null;
+
+  const chooseDiet = (value: Diet) => run(async () => {
+    const prev = diet;
+    setDiet(value);
+    try {
+      const { id: _id, ...rest } = await getProfile();
+      void _id;
+      await setProfile({ ...rest, diet: value });
+    } catch (e) {
+      setDiet(prev);
+      throw e;
+    }
+  });
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -133,6 +162,21 @@ export function NotificationsCard({ uid, nutrition, coached }: {
           checked={settings.water} onChange={() => toggle('water')} disabled={busy || off} />}
         {nutrition && <Switch label="Food reminders" hint={`At ${slotTimes('food')}, only when there's something to log`}
           checked={settings.food} onChange={() => toggle('food')} disabled={busy || off} />}
+        {nutrition && settings.food && !off && (
+          <div className="profile-field profile-field--stack">
+            <div className="profile-field-row">
+              <span className="profile-field-label">Diet, for protein ideas</span>
+              <div className="profile-unit-toggle" role="group" aria-label="Diet">
+                {DIETS.map(d => (
+                  <button key={d.value} type="button" disabled={busy} aria-pressed={(diet ?? 'egg') === d.value}
+                    className={`profile-unit-btn${(diet ?? 'egg') === d.value ? ' active' : ''}`}
+                    onClick={() => chooseDiet(d.value)}>{d.label}</button>
+                ))}
+              </div>
+            </div>
+            {!diet && <span className="profile-field-hint">Until you choose, ideas are vegetarian and eggs.</span>}
+          </div>
+        )}
         {coached && <Switch label="Comments from your coach" checked={settings.comments}
           onChange={() => toggle('comments')} disabled={busy || off} />}
         <div className="profile-field last profile-field--actions">
