@@ -3112,5 +3112,1421 @@
     "equipment": "other",
     "category": "cardio",
     "defaultUnit": "min"
+  },
+  {
+    "name": "Outdoor Walk",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "full-body"
+    ],
+    "equipment": "bodyweight",
+    "category": "cardio",
+    "defaultUnit": "min"
+  },
+  {
+    "name": "Trail Run",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "full-body"
+    ],
+    "equipment": "bodyweight",
+    "category": "cardio",
+    "defaultUnit": "min"
+  },
+  {
+    "name": "Kettlebell Goblet Squat",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes",
+      "core"
+    ],
+    "equipment": "kettlebell",
+    "category": "muscle",
+    "defaultUnit": "kg"
+  },
+  {
+    "name": "Kettlebell Front Squat",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes",
+      "core"
+    ],
+    "equipment": "kettlebell",
+    "category": "muscle",
+    "defaultUnit": "kg"
+  },
+  {
+    "name": "Kettlebell Halo",
+    "muscleGroup": "shoulders",
+    "secondaryMuscles": [
+      "core"
+    ],
+    "equipment": "kettlebell",
+    "category": "muscle",
+    "defaultUnit": "kg"
+  },
+  {
+    "name": "Kettlebell Windmill",
+    "muscleGroup": "core",
+    "secondaryMuscles": [
+      "shoulders",
+      "legs"
+    ],
+    "equipment": "kettlebell",
+    "category": "muscle",
+    "defaultUnit": "kg"
+  },
+  {
+    "name": "Kettlebell Russian Twist",
+    "muscleGroup": "core",
+    "secondaryMuscles": [],
+    "equipment": "kettlebell",
+    "category": "muscle",
+    "defaultUnit": "kg"
+  },
+  {
+    "name": "Kettlebell Overhead Press",
+    "muscleGroup": "shoulders",
+    "secondaryMuscles": [
+      "triceps"
+    ],
+    "equipment": "kettlebell",
+    "category": "muscle",
+    "defaultUnit": "kg"
+  },
+  {
+    "name": "Kettlebell Push Press",
+    "muscleGroup": "shoulders",
+    "secondaryMuscles": [
+      "triceps",
+      "legs"
+    ],
+    "equipment": "kettlebell",
+    "category": "muscle",
+    "defaultUnit": "kg"
+  },
+  {
+    "name": "Kettlebell Clean and Press",
+    "muscleGroup": "full-body",
+    "secondaryMuscles": [
+      "legs",
+      "back",
+      "shoulders"
+    ],
+    "equipment": "kettlebell",
+    "category": "muscle",
+    "defaultUnit": "kg"
+  },
+  {
+    "name": "Kettlebell Lunge",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes"
+    ],
+    "equipment": "kettlebell",
+    "category": "muscle",
+    "defaultUnit": "kg"
+  },
+  {
+    "name": "Kettlebell Romanian Deadlift",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes",
+      "back"
+    ],
+    "equipment": "kettlebell",
+    "category": "muscle",
+    "defaultUnit": "kg"
+  },
+  {
+    "name": "Kettlebell Renegade Row",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "core",
+      "shoulders"
+    ],
+    "equipment": "kettlebell",
+    "category": "muscle",
+    "defaultUnit": "kg"
+  },
+  {
+    "name": "Kettlebell Single Arm Row",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "biceps"
+    ],
+    "equipment": "kettlebell",
+    "category": "muscle",
+    "defaultUnit": "kg"
+  },
+  {
+    "name": "Kettlebell Figure 8",
+    "muscleGroup": "core",
+    "secondaryMuscles": [
+      "legs"
+    ],
+    "equipment": "kettlebell",
+    "category": "muscle",
+    "defaultUnit": "kg"
+  },
+  {
+    "name": "Kettlebell High Pull",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "shoulders",
+      "legs"
+    ],
+    "equipment": "kettlebell",
+    "category": "muscle",
+    "defaultUnit": "kg"
+  },
+  {
+    "name": "Kettlebell Floor Press",
+    "muscleGroup": "chest",
+    "secondaryMuscles": [
+      "triceps",
+      "shoulders"
+    ],
+    "equipment": "kettlebell",
+    "category": "muscle",
+    "defaultUnit": "kg"
+  },
+  {
+    "name": "Kettlebell Bottoms-Up Press",
+    "muscleGroup": "shoulders",
+    "secondaryMuscles": [
+      "forearms",
+      "core"
+    ],
+    "equipment": "kettlebell",
+    "category": "muscle",
+    "defaultUnit": "kg"
+  },
+  {
+    "name": "Sumo Squat",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes"
+    ],
+    "equipment": "barbell",
+    "category": "muscle",
+    "defaultUnit": "kg"
+  },
+  {
+    "name": "Mountain Pose (Tadasana)",
+    "muscleGroup": "full-body",
+    "secondaryMuscles": [
+      "legs",
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Tree Pose (Vrksasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Warrior I (Virabhadrasana I)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core",
+      "shoulders"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Warrior II (Virabhadrasana II)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core",
+      "shoulders"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Warrior III (Virabhadrasana III)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core",
+      "back"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Triangle Pose (Trikonasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core",
+      "back"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Extended Side Angle Pose (Utthita Parsvakonasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core",
+      "shoulders"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Standing Forward Bend (Uttanasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "back"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Chair Pose (Utkatasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes",
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Eagle Pose (Garudasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "shoulders",
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Half Moon Pose (Ardha Chandrasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core",
+      "glutes"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Garland Pose (Malasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes",
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Wide-Legged Forward Bend (Prasarita Padottanasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "back"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Pyramid Pose (Parsvottanasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "back"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Revolved Triangle Pose (Parivrtta Trikonasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core",
+      "back"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Standing Split (Urdhva Prasarita Eka Padasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Dancer's Pose (Natarajasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core",
+      "shoulders"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Crescent Lunge (Anjaneyasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes",
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Lizard Pose (Utthan Pristhasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Goddess Pose (Utkata Konasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes",
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Easy Pose (Sukhasana)",
+    "muscleGroup": "full-body",
+    "secondaryMuscles": [
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Lotus Pose (Padmasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Seated Forward Bend (Paschimottanasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "back"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Bound Angle Pose (Baddha Konasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Head-to-Knee Pose (Janu Sirsasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "back"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Half Lord of the Fishes Pose (Ardha Matsyendrasana)",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Cow Face Pose (Gomukhasana)",
+    "muscleGroup": "shoulders",
+    "secondaryMuscles": [
+      "legs"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Seated Wide-Angle Pose (Upavistha Konasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "back"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Heron Pose (Krounchasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Hero Pose (Virasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Camel Pose (Ustrasana)",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "shoulders",
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Bow Pose (Dhanurasana)",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "legs",
+      "shoulders"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Bridge Pose (Setu Bandhasana)",
+    "muscleGroup": "glutes",
+    "secondaryMuscles": [
+      "back",
+      "legs"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Fish Pose (Matsyasana)",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "chest",
+      "shoulders"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Wheel Pose (Urdhva Dhanurasana)",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "shoulders",
+      "legs"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Locust Pose (Salabhasana)",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "glutes",
+      "shoulders"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Crow Pose (Bakasana)",
+    "muscleGroup": "core",
+    "secondaryMuscles": [
+      "arms",
+      "shoulders"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Side Crow Pose (Parsva Bakasana)",
+    "muscleGroup": "core",
+    "secondaryMuscles": [
+      "arms",
+      "shoulders"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Peacock Pose (Mayurasana)",
+    "muscleGroup": "core",
+    "secondaryMuscles": [
+      "arms",
+      "shoulders"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Firefly Pose (Tittibhasana)",
+    "muscleGroup": "core",
+    "secondaryMuscles": [
+      "legs",
+      "arms"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Eight-Angle Pose (Astavakrasana)",
+    "muscleGroup": "core",
+    "secondaryMuscles": [
+      "arms",
+      "shoulders"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Downward-Facing Dog (Adho Mukha Svanasana)",
+    "muscleGroup": "full-body",
+    "secondaryMuscles": [
+      "shoulders",
+      "back",
+      "legs"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Upward-Facing Dog (Urdhva Mukha Svanasana)",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "chest",
+      "shoulders"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Shoulder Stand (Salamba Sarvangasana)",
+    "muscleGroup": "shoulders",
+    "secondaryMuscles": [
+      "core",
+      "back"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Headstand (Sirsasana)",
+    "muscleGroup": "shoulders",
+    "secondaryMuscles": [
+      "core",
+      "back"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Plow Pose (Halasana)",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "core",
+      "legs"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Legs-Up-The-Wall Pose (Viparita Karani)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "back"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Boat Pose (Navasana)",
+    "muscleGroup": "core",
+    "secondaryMuscles": [
+      "legs"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Reclining Big Toe Pose (Supta Padangusthasana)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "back"
+    ],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Corpse Pose (Savasana)",
+    "muscleGroup": "full-body",
+    "secondaryMuscles": [],
+    "equipment": "bodyweight",
+    "category": "yoga",
+    "defaultUnit": "min"
+  },
+  {
+    "name": "Meditation",
+    "muscleGroup": "full-body",
+    "secondaryMuscles": [],
+    "equipment": "bodyweight",
+    "category": "meditation",
+    "defaultUnit": "min"
+  },
+  {
+    "name": "Short Foot (Arch Activation)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Toe Yoga",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "bodyweight",
+    "category": "stretching",
+    "defaultUnit": null
+  },
+  {
+    "name": "Single-Leg Balance",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Single-Leg Balance Eyes Closed",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Single-Leg Balance with Head Turns",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Knee-to-Wall Ankle Mobility",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "bodyweight",
+    "category": "stretching",
+    "defaultUnit": null
+  },
+  {
+    "name": "Banded Ankle Mobilization",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "band",
+    "category": "stretching",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Bent-Knee Calf Raise",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "90-90 Hip Hold",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "stretching",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Frog Rock Back",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes"
+    ],
+    "equipment": "bodyweight",
+    "category": "stretching",
+    "defaultUnit": null
+  },
+  {
+    "name": "Hip Flexor Stretch",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "stretching",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Adductor Rock Back",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "bodyweight",
+    "category": "stretching",
+    "defaultUnit": null
+  },
+  {
+    "name": "Side-Lying Hip Abduction",
+    "muscleGroup": "glutes",
+    "secondaryMuscles": [
+      "legs"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Side-Lying Hip Adduction",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Spanish Squat (Isometric Hold)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "band",
+    "category": "muscle",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Terminal Knee Extension (Band)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "band",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Step-Down",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes",
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Reverse Step-Up",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Single-Leg Reach (Star Excursion)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core",
+      "glutes"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Lateral Hop",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Foam Roll Quads",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "other",
+    "category": "recovery",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Foam Roll IT Band",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "other",
+    "category": "recovery",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Foam Roll Hamstrings",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "other",
+    "category": "recovery",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Foam Roll Glutes",
+    "muscleGroup": "glutes",
+    "secondaryMuscles": [],
+    "equipment": "other",
+    "category": "recovery",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Foam Roll Upper Back",
+    "muscleGroup": "back",
+    "secondaryMuscles": [],
+    "equipment": "other",
+    "category": "recovery",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Foam Roll Lats",
+    "muscleGroup": "back",
+    "secondaryMuscles": [],
+    "equipment": "other",
+    "category": "recovery",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Foam Roll Calves",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "other",
+    "category": "recovery",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Foam Roll Hip Flexors",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "other",
+    "category": "recovery",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Lacrosse Ball Foot Release",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "other",
+    "category": "recovery",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Lacrosse Ball Glute Release",
+    "muscleGroup": "glutes",
+    "secondaryMuscles": [],
+    "equipment": "other",
+    "category": "recovery",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Lacrosse Ball Pec Release",
+    "muscleGroup": "chest",
+    "secondaryMuscles": [],
+    "equipment": "other",
+    "category": "recovery",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Lacrosse Ball Thoracic Spine",
+    "muscleGroup": "back",
+    "secondaryMuscles": [],
+    "equipment": "other",
+    "category": "recovery",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Skin Rolling (Fascial Mobilization)",
+    "muscleGroup": "full-body",
+    "secondaryMuscles": [],
+    "equipment": "bodyweight",
+    "category": "recovery",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Fascial Bounce (Elastic Rebound)",
+    "muscleGroup": "full-body",
+    "secondaryMuscles": [],
+    "equipment": "bodyweight",
+    "category": "recovery",
+    "defaultUnit": null
+  },
+  {
+    "name": "Rope Flow (Figure 8)",
+    "muscleGroup": "full-body",
+    "secondaryMuscles": [
+      "shoulders",
+      "core"
+    ],
+    "equipment": "other",
+    "category": "recovery",
+    "defaultUnit": "min"
+  },
+  {
+    "name": "Tensegrity Rocking (Quadruped)",
+    "muscleGroup": "full-body",
+    "secondaryMuscles": [
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "recovery",
+    "defaultUnit": null
+  },
+  {
+    "name": "Fascial Warm-Up (Full Body Swing)",
+    "muscleGroup": "full-body",
+    "secondaryMuscles": [],
+    "equipment": "bodyweight",
+    "category": "recovery",
+    "defaultUnit": null
+  },
+  {
+    "name": "Myofascial Ball Roll (Full Body)",
+    "muscleGroup": "full-body",
+    "secondaryMuscles": [],
+    "equipment": "other",
+    "category": "recovery",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Percussion Massage (Glutes)",
+    "muscleGroup": "glutes",
+    "secondaryMuscles": [],
+    "equipment": "other",
+    "category": "recovery",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Percussion Massage (Back)",
+    "muscleGroup": "back",
+    "secondaryMuscles": [],
+    "equipment": "other",
+    "category": "recovery",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Australian Pull-Up",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "biceps"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Negative Pull-Up",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "biceps"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Bodyweight Squat",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Sumo Bodyweight Squat",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Squat Hold (ISO)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes",
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Reverse Lunge (Bodyweight)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Step-Up (Bodyweight)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Glute Bridge",
+    "muscleGroup": "glutes",
+    "secondaryMuscles": [
+      "legs",
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Donkey Kick",
+    "muscleGroup": "glutes",
+    "secondaryMuscles": [],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Fire Hydrant",
+    "muscleGroup": "glutes",
+    "secondaryMuscles": [
+      "legs"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Good Morning (Bodyweight)",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "glutes",
+      "legs"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Superman Hold",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "glutes"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Prone Hip Extension",
+    "muscleGroup": "glutes",
+    "secondaryMuscles": [
+      "back"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Hollow Body Rock",
+    "muscleGroup": "core",
+    "secondaryMuscles": [],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Arch Body Rock",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "glutes"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Tuck Planche Hold",
+    "muscleGroup": "shoulders",
+    "secondaryMuscles": [
+      "core",
+      "arms"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": "sec"
+  },
+  {
+    "name": "Skin the Cat",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "shoulders"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Tuck Jump",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Split Jump (Scissor Lunge)",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes",
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Lateral Bound",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Skater Hop",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes",
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Spiderman Push-Up",
+    "muscleGroup": "chest",
+    "secondaryMuscles": [
+      "core",
+      "triceps"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "T Push-Up",
+    "muscleGroup": "chest",
+    "secondaryMuscles": [
+      "shoulders",
+      "core"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Staggered Push-Up",
+    "muscleGroup": "chest",
+    "secondaryMuscles": [
+      "triceps"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Commando Pull-Up",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "biceps"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Typewriter Pull-Up",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "biceps"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Chair Squat",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "glutes"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Wall Push-Up",
+    "muscleGroup": "chest",
+    "secondaryMuscles": [
+      "shoulders",
+      "triceps"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Kneeling Push-Up",
+    "muscleGroup": "chest",
+    "secondaryMuscles": [
+      "triceps",
+      "shoulders"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Stair Calf Raise",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Towel Row",
+    "muscleGroup": "back",
+    "secondaryMuscles": [
+      "biceps"
+    ],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Sofa Leg Curl",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [],
+    "equipment": "bodyweight",
+    "category": "muscle",
+    "defaultUnit": null
+  },
+  {
+    "name": "Backpack Deadlift",
+    "muscleGroup": "legs",
+    "secondaryMuscles": [
+      "back",
+      "glutes"
+    ],
+    "equipment": "other",
+    "category": "muscle",
+    "defaultUnit": null
   }
 ]

@@ -37,3 +37,6 @@ ui-debug.log
 *service-account*.json
 *serviceAccount*.json
 *-firebase-adminsdk-*.json
+
+# Local reference page (data model, Firebase usage estimate); not committed
+docs/data-model.html
