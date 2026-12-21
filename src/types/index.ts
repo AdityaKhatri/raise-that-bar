@@ -1,7 +1,7 @@
 import type { NutrientSet } from '../lib/nutrients';
 
 // ─── View Routing ────────────────────────────────────────────────────────────
-export type ViewId = 'today' | 'plan' | 'nutrition' | 'workouts' | 'library' | 'profile' | 'progress' | 'editor' | 'analyze' | 'clients';
+export type ViewId = 'today' | 'plan' | 'nutrition' | 'workouts' | 'library' | 'profile' | 'progress' | 'editor' | 'analyze' | 'clients' | 'admin';
 
 // ─── Exercises ───────────────────────────────────────────────────────────────
 export type EquipmentType =
@@ -179,15 +179,6 @@ export interface Bodyweight {
 }
 
 // ─── User Profile ─────────────────────────────────────────────────────────────
-/** Legacy shape stored in meta store — kept for migration only */
-export interface UserProfile {
-  name: string;
-  dateOfBirth: string | null;
-  heightCm: number | null;
-  goalWeight: number | null;
-  unit: 'kg' | 'lb';
-}
-
 /** Canonical profile record — stored in dedicated 'profile' IDB store */
 export interface ProfileRecord {
   id: 'profile';

@@ -1,45 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-/**
- * Muscle regions used throughout the Analyze module.
- */
-export const MUSCLE_REGIONS = [
-  'chest', 'upper-back', 'lower-back', 'shoulders',
-  'biceps', 'triceps', 'forearms', 'core',
-  'glutes', 'quads', 'hamstrings', 'calves',
-  'neck', 'hip-flexors',
-] as const;
+import { MUSCLE_REGIONS, type MuscleRegion } from './muscles';
 
-export type MuscleRegion = typeof MUSCLE_REGIONS[number];
-
-/**
- * Map broad library muscleGroup values to our 14 fine-grained regions.
- * Secondary muscles also use this mapping.
- * When a group maps to multiple regions, activation is split equally.
- */
-export const MUSCLE_GROUP_MAP: Record<string, MuscleRegion[]> = {
-  // Broad groups from library.csv
-  'chest':      ['chest'],
-  'back':       ['upper-back', 'lower-back'],
-  'shoulders':  ['shoulders'],
-  'arms':       ['biceps', 'triceps', 'forearms'],
-  'core':       ['core'],
-  'legs':       ['quads', 'hamstrings', 'calves'],
-  'glutes':     ['glutes'],
-  'full-body':  ['chest', 'upper-back', 'lower-back', 'shoulders', 'biceps', 'triceps', 'core', 'glutes', 'quads', 'hamstrings'],
-  // Fine-grained secondaryMuscles values
-  'biceps':       ['biceps'],
-  'triceps':      ['triceps'],
-  'forearms':     ['forearms'],
-  'quads':        ['quads'],
-  'hamstrings':   ['hamstrings'],
-  'calves':       ['calves'],
-  'upper-back':   ['upper-back'],
-  'lower-back':   ['lower-back'],
-  'neck':         ['neck'],
-  'hip-flexors':  ['hip-flexors'],
-};
+// The regions and the muscle map are in muscles.ts (no three.js), re-exported here.
+export { MUSCLE_GROUP_MAP, MUSCLE_REGIONS, type MuscleRegion } from './muscles';
 
 /**
  * Map GLB mesh names → our muscle regions.

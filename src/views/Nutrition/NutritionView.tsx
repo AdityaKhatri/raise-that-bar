@@ -10,17 +10,18 @@ import { useHistory } from '../../hooks/useHistory';
 import { useNutritionComments } from '../../hooks/useNutritionComments';
 import { useOnline } from '../../hooks/useOnline';
 import { kcalStatus } from '../../lib/calories';
-import { addDays, formatDisplayDate, today } from '../../lib/date';
+import { addDays, dayOfWeek, formatDateRange, formatDisplayDate, today, weekOf, WEEKDAY_LETTER } from '../../lib/date';
 import { MORE_IS_FINE, NUTRIENT_COLOR, NUTRIENT_LABEL, shownList } from '../../lib/nutrients';
 import type { Nutrient, NutrientSet } from '../../lib/nutrients';
 import {
-  FOOD_IDEAS, daysInARow, ideaFor, isCleanPlate, nudgeOf, plateLabel, targetsOf, totalsOf, weekOf,
+  FOOD_IDEAS, daysInARow, ideaFor, isCleanPlate, nudgeOf, plateLabel, targetsOf, totalsOf,
 } from '../../lib/plate';
 import type { Targets, Totals } from '../../lib/plate';
 import type { DaySummary } from '../../stats/derive';
 import type { CalorieGoalLog, NutritionLog } from '../../types';
 import { AddMealSheet } from './AddMealSheet';
-import { CoachComments, MealList, PendingBanner } from './MealList';
+import { MealList, PendingBanner } from './MealList';
+import { CoachComments } from '../../components/Comments/CoachComments';
 import { useDayMeals, usePendingEstimates } from './useMeals';
 import { totalsFromSummary, useGoals, useWaterDays } from './useNutritionData';
 import { NutritionWeek } from './NutritionWeek';
@@ -30,7 +31,6 @@ import './Nutrition.css';
 // cards, meals, water) and Week (seven plates and averages).
 
 const TODAY = today();
-const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 export function NutritionView({ initialDate = TODAY }: { initialDate?: string }) {
   const [date, setDate] = useState(initialDate);
@@ -134,7 +134,7 @@ export function NutritionView({ initialDate = TODAY }: { initialDate?: string })
                 onEstimateAll={estimates.estimateAll}
               />
               <MealList logs={meals.logs} nutrients={nutrients} canWrite={canWrite} onEdit={setEditing} onDelete={meals.remove} />
-              <CoachComments comments={comments.get(date) ?? []} />
+              <CoachComments comments={comments.get(date) ?? []} className="sess-comments--inline" />
             </section>
 
             <WaterCard date={date} today={TODAY} target={meals.goal} canWrite={canWrite} onChange={() => setWaterVersion(v => v + 1)} />
@@ -176,11 +176,8 @@ function clampToToday(d: string): string {
   return d > TODAY ? TODAY : d;
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function weekLabel(week: string[]): string {
-  const [, sm, sd] = week[0].split('-').map(Number);
-  const [, em, ed] = week[6].split('-').map(Number);
-  return sm === em ? `${sd} to ${ed} ${MONTHS[em - 1]}` : `${sd} ${MONTHS[sm - 1]} to ${ed} ${MONTHS[em - 1]}`;
+  return formatDateRange(week[0], week[6]);
 }
 
 // ─── Day strip ───────────────────────────────────────────────────────────────
@@ -210,7 +207,7 @@ function DayStrip({ week, selected, days, goalOn, showSelected, onPick, onWeek }
           const state = kcalStatus(kcal, goal);
           const p = goal ? Math.min(1, kcal / goal) : kcal > 0 ? 1 : 0;
           const future = d > TODAY;
-          const dow = new Date(`${d}T12:00:00Z`).getUTCDay();
+          const dow = dayOfWeek(d);
           return (
             <button
               key={d}
@@ -220,7 +217,7 @@ function DayStrip({ week, selected, days, goalOn, showSelected, onPick, onWeek }
               aria-label={`${formatDisplayDate(d)}${kcal ? `, ${kcal.toLocaleString()} kcal` : ''}`}
               aria-current={showSelected && d === selected ? 'date' : undefined}
             >
-              <span className="nutri-day__dow">{DOW[dow]}</span>
+              <span className="nutri-day__dow">{WEEKDAY_LETTER[dow]}</span>
               <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
                 <circle cx="18" cy="18" r={RING_R} className="nutri-day__track" />
                 {p > 0 && (

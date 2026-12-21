@@ -31,15 +31,6 @@ export async function setActiveSession(session: Session | null): Promise<void> {
   await setMeta('activeSession', session);
 }
 
-export async function getSchemaVersion(): Promise<number> {
-  const v = await getMeta<number>('schema_version');
-  return v ?? 0;
-}
-
-export async function setSchemaVersion(v: number): Promise<void> {
-  await setMeta('schema_version', v);
-}
-
 // Delegate to the dedicated profile store (which handles migration from meta)
 export async function getProfile(): Promise<ProfileRecord> {
   return getProfileRecord();

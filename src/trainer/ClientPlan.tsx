@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatDisplayDate, today } from '../lib/date';
+import { formatDisplayDate, today, WEEKDAY_TWO } from '../lib/date';
 import type { AssignedWorkout, PlanDay, SessionComment, Workout } from '../types';
 import { summariesFromDocs } from '../stats/derive';
 import type { SessionSummary } from '../stats/derive';
@@ -22,7 +22,6 @@ interface Props {
   onNotice: (n: Notice) => void;
 }
 
-const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
 /** Month calendar of the trainer's planned workouts, the client's own plan and done sessions. */
 type Open = { kind: 'assigned'; id: string } | { kind: 'session'; id: string; back: Open | null };
@@ -119,7 +118,7 @@ export function ClientPlan({ clientUid, canPlan, trainer, canComment, onPlan, on
       </div>
 
       <div className="cl-cal">
-        {WEEKDAYS.map(d => <div key={d} className="cl-cal__wd">{d}</div>)}
+        {WEEKDAY_TWO.map(d => <div key={d} className="cl-cal__wd">{d}</div>)}
         {cells.map((date, i) => {
           if (!date) return <div key={`pad-${i}`} className="cl-cal__cell is-pad" />;
           const items = assignedByDate.get(date) ?? [];

@@ -1,0 +1,60 @@
+/* A workout read-only (WorkoutDetailPage) and the docked video (MiniPlayer). */
+
+.workout-detail__by { padding: 0 20px 12px; }
+.workout-detail__notes { padding: 0 20px 16px; color: var(--fg-dim); font-size: 14px; line-height: 1.55; }
+.workout-detail__count { margin-left: auto; }
+.workout-detail__empty { color: var(--fg-mute); font-family: var(--body); font-size: 11px; padding: 6px 0 8px; }
+.workout-detail__exercise { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+
+/* ─── Mini video player ──────────────────────────────────────────────────────── */
+.mini-player {
+  position: relative;
+  flex-shrink: 0;
+  background: #000;
+  border-top: 1px solid var(--line);
+}
+
+.mini-player__video {
+  position: relative;
+  padding-bottom: 56.25%; /* 16:9 */
+  height: 0;
+}
+
+.mini-player__close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  z-index: 10;
+  -webkit-tap-highlight-color: transparent;
+}
+.mini-player__video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: none; }
+
+/* The ▶ next to an exercise with a video (Today, Plan, Workouts, the session). */
+.video-play-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(255, 90, 31, 0.15);
+  border: 1px solid rgba(255, 90, 31, 0.4);
+  color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 120ms ease, transform 100ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.video-play-btn:active {
+  background: rgba(255, 90, 31, 0.3);
+  transform: scale(0.92);
+}

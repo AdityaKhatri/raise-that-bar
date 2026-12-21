@@ -128,7 +128,7 @@ if (remove) {
 
 if (trainer.status !== 'active') usage(`${trainerLabel} is not active (status: ${trainer.status})`);
 const orgId = trainer.orgId as string | undefined;
-if (!orgId) usage(`${trainerLabel} is not in an organization yet (run adminMigrateOrgs from /admin/ first)`);
+if (!orgId) usage(`${trainerLabel} is not in an organization yet (run adminMigrateOrgs from the admin view first)`);
 const org = (await db.collection('orgs').doc(orgId).get()).data();
 if (!org) usage(`${trainerLabel}'s organization ${orgId} does not exist`);
 const orgLabel = `"${org.name}"`;
@@ -140,7 +140,7 @@ const clients = await db.collection('users').where('orgId', '==', orgId).where('
 const others = clients.docs.filter(d => d.id !== uid).length;
 const seatLimit = Number(org.seatLimit ?? 0);
 if (others >= seatLimit) {
-  usage(`${orgLabel} has no free client seat (${others} of ${seatLimit} used). Raise its seat limit in /admin/ first.`);
+  usage(`${orgLabel} has no free client seat (${others} of ${seatLimit} used). Raise its seat limit in the admin view first.`);
 }
 
 const planModules = (org.planModules ?? { workout: false, nutrition: false }) as { workout: boolean; nutrition: boolean };

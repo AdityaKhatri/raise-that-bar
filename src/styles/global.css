@@ -42,6 +42,18 @@
   --color-text-inverse: var(--bg);
   --color-danger: #E53E3E;
   --color-success: #48BB78;
+  --color-warn: #e6994a;
+  /* Error messages in text (lighter than --color-danger, for dark surfaces). */
+  --color-danger-text: #fc8181;
+  /* A clean plate, a goal met. */
+  --color-good: #3fa66b;
+  /* Nutrients (NUTRIENT_COLOR in src/lib/nutrients.ts) and water. */
+  --protein: #7c6af5;
+  --carbs: #e6994a;
+  --fiber: #3fa66b;
+  --fat: #d4a72c;
+  --water: #3b9cf0;
+  --water-deep: #1f6fc4;
   --font-headline: var(--display);
   --font-body: var(--body);
   --font-mono: var(--num);
@@ -303,51 +315,47 @@ p { line-height: 1.6; }
 
 a { color: var(--accent); text-decoration: none; }
 
-/* ─── Confirm overlay / bottom sheet (shared) ───────────────────────────────── */
-.confirm-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.8);
-  z-index: 200;
-  display: flex;
-  align-items: flex-end;
-  padding: 24px;
-}
-
-.confirm-sheet {
-  width: 100%;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 24px;
-  position: relative;
-}
-
-.sheet-close-btn {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  color: var(--fg-mute);
-  cursor: pointer;
-  z-index: 1;
-  transition: border-color 120ms ease, color 120ms ease;
-}
-.sheet-close-btn:hover { border-color: var(--fg-dim); color: var(--fg); }
-
-.confirm-sheet h3 { margin-bottom: 14px; font-size: 20px; }
-.confirm-sheet p  { color: var(--fg-mute); font-size: 15px; margin-bottom: 24px; }
+/* ─── ConfirmDialog (src/components/Modal/ConfirmDialog.tsx) ─────────────────── */
+.confirm-dialog__text { color: var(--fg-mute); font-size: 15px; line-height: 1.5; margin-bottom: 20px; }
+.confirm-dialog__text p { margin: 0; }
 
 .confirm-actions {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* ─── App shell (App.tsx) ────────────────────────────────────────────────────── */
+.app-main { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.app-unavailable { padding: 32px; color: var(--fg-dim); text-align: center; font-size: 14px; line-height: 1.5; }
+
+/* A new version is ready (service worker). */
+.update-banner {
+  position: fixed;
+  top: env(safe-area-inset-top, 0px);
+  left: 0;
+  right: 0;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line-2);
+  color: var(--fg);
+  font-family: var(--body);
+  font-size: 12px;
+}
+.update-banner__btn {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: none;
+  border-radius: 4px;
+  padding: 5px 12px;
+  font-family: var(--body);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 /* ─── Topbar ─────────────────────────────────────────────────────────────────── */
@@ -572,7 +580,8 @@ a { color: var(--accent); text-decoration: none; }
 .btn-outlined:hover:not(:disabled) { background: rgba(255,90,31,0.08); }
 .btn-ghost { background: transparent; color: var(--fg-dim); border: none; flex: none; }
 .btn-ghost:hover:not(:disabled) { color: var(--fg); background: var(--surface-2); }
-.btn-danger { background: #E53E3E; color: #fff; border-color: #E53E3E; flex: none; }
+.btn-danger { background: var(--color-danger); color: #fff; border-color: var(--color-danger); flex: none; }
+.btn-danger-outline { color: var(--color-danger); border-color: var(--color-danger); }
 .btn-icon {
   padding: 6px;
   border-radius: 6px;

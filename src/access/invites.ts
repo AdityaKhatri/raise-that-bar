@@ -4,7 +4,7 @@ import { FirebaseError } from 'firebase/app';
 import { collection, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { usePagedQuery } from '../lib/pagedQuery';
 import type { Paged } from '../lib/pagedQuery';
-import type { Timestamp } from 'firebase/firestore';
+import type { Firestore, Timestamp } from 'firebase/firestore';
 import { firebase } from '../lib/firebase';
 import type { PendingInvite } from '../lib/invite';
 import type { Modules, OrgRole, Role } from './types';
@@ -142,8 +142,9 @@ export type InviteScope = { sender: string } | { orgId: string } | null;
  * the filter; each needs its index in firestore.indexes.json (invitedBy or
  * orgId, with createdAt).
  */
-export function useSentInvites(scope: InviteScope, enabled = true): SentInvitesState {
-  const coll = () => collection(firebase().db, 'invites');
+export function useSentInvites(scope: InviteScope, enabled = true, db?: Firestore): SentInvitesState {
+  // The admin view passes its memory-only Firestore (ADR 0006).
+  const coll = () => collection(db ?? firebase().db, 'invites');
   const key = !scope ? '*' : 'sender' in scope ? `by/${scope.sender}` : `org/${scope.orgId}`;
   return usePagedQuery<SentInvite>(
     enabled ? `invites/${key}` : null,

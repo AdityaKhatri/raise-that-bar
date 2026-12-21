@@ -30,7 +30,7 @@ Existing users are anonymous Drive-sync users. We do not know who they are, so t
 7. **Legacy claim flow:** a legacy user signs in, lands as `pending`, and keeps using legacy mode until the admin approves them. On approval the app migrates local data to Firestore once.
 8. **Payments are manual in v1.** The admin sets expiry dates in the admin panel. No payment gateway.
 9. **Single branding** (Raise That Bar) in v1. No per-trainer branding. *Amended by [ADR 0005](0005-organizations-of-coaches.md): clients see their organization's name and logo.*
-10. **Trainer client view lives in the main PWA** as a lazy-loaded route that works as a full desktop workspace (bulk planning, charts). **The admin view is a separate Vite entry in the same repo and deploy**, excluded from the PWA manifest and service worker.
+10. **Trainer client view lives in the main PWA** as a lazy-loaded route that works as a full desktop workspace (bulk planning, charts). **The admin view is a separate Vite entry in the same repo and deploy**, excluded from the PWA manifest and service worker. *Superseded by [ADR 0006](0006-admin-view-inside-the-app.md): the admin view is a lazy view inside the app, on a memory-only Firestore instance.*
 11. **Invites are shareable links bound to a single-use, expiring token**, not to an email. No email sending in v1.
 12. **Body data (weight, measurements, height) is written only by the user.** Calorie and macro targets are versioned by effective date; a trainee sets their own until the trainer sets one, after which the trainer's target is locked for the trainee.
 

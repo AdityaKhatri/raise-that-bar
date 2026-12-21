@@ -14,9 +14,9 @@ export const NUTRIENT_LABEL: Record<Nutrient, string> = { protein: 'Protein', ca
 /** Short form for meal rows: "24g P". */
 export const NUTRIENT_SHORT: Record<Nutrient, string> = { protein: 'P', carbs: 'C', fiber: 'Fi', fat: 'F' };
 
-/** Chart and pill colour per nutrient (the pills' CSS mirrors it in Today.css). */
+/** Chart and pill colour per nutrient: the CSS variables in styles/global.css. */
 export const NUTRIENT_COLOR: Record<Nutrient, string> = {
-  protein: '#7c6af5', carbs: '#e6994a', fiber: '#3fa66b', fat: '#d4a72c',
+  protein: 'var(--protein)', carbs: 'var(--carbs)', fiber: 'var(--fiber)', fat: 'var(--fat)',
 };
 
 /** The target field of each nutrient on a calorie goal (calorieGoalLog). */

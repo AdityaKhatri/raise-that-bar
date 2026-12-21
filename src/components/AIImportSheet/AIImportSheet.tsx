@@ -1,3 +1,4 @@
+import { Modal } from '../Modal/Modal';
 import { useEffect, useState } from 'react';
 import { getAllExercises } from '../../db/exercises';
 import { putWorkout } from '../../db/workouts';
@@ -83,20 +84,15 @@ export function AIImportSheet({ onDone, onCancel }: Props) {
   const allEmpty = previews.every(p => p.groups.every(g => g.exercises.every(e => !e.exercise)));
 
   return (
-    <div className="ai-overlay" onClick={e => { if (e.target === e.currentTarget) onCancel(); }}>
+    <Modal open onClose={onCancel} title="Import from AI">
       <div className="ai-sheet">
-
-        {/* ── Header ── */}
-        <div className="ai-sheet__header">
-          <div className="ai-sheet__label">Import from AI</div>
-          <div className="ai-sheet__steps">
+        <div className="ai-sheet__steps">
             {stepLabels.map((s, i) => (
               <span key={s.key}>
                 {i > 0 && <span className="ai-step-sep">›</span>}
                 <span className={`ai-step ${step === s.key ? 'ai-step--active' : ''}`}>{s.label}</span>
               </span>
             ))}
-          </div>
         </div>
 
         {/* ── Step 1: Setup ── */}
@@ -286,6 +282,6 @@ export function AIImportSheet({ onDone, onCancel }: Props) {
           </div>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }

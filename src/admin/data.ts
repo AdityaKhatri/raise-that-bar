@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
-import type { User } from 'firebase/auth';
-import { collection, doc, onSnapshot } from 'firebase/firestore';
+import { collection, onSnapshot } from 'firebase/firestore';
+import type { Firestore, Query, QuerySnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { FirebaseError } from 'firebase/app';
 import { firebase } from '../lib/firebase';
@@ -9,44 +8,23 @@ import { toOrg, toProfile } from '../access/profile';
 import type { OrgDoc } from '../access/types';
 import type { AdminProfile, ApprovePayload, ChangeRolePayload, UpdatePayload } from './model';
 
-export type AdminAuth =
-  | { kind: 'loading' }
-  | { kind: 'signed-out' }
-  | { kind: 'not-admin'; user: User }
-  | { kind: 'admin'; user: User }
-  | { kind: 'error'; message: string };
-
 /**
- * Signed-in user plus whether their own profile makes them admin: role 'admin'
- * and status 'active', the same check as the rules and functions (spec §3,
- * "Admin role"). Watches the profile live, so a change made in the console
- * applies without a reload.
+ * Every admin read is live, from the admin's memory-only Firestore (ADR 0006).
+ * A snapshot served from that cache before the server has answered is not
+ * shown: it would be empty, or what an earlier visit saw, and an empty list
+ * reads as "no one". Until the server answers the list is still loading.
  */
-export function useAdminAuth(): AdminAuth {
-  const [user, setUser] = useState<User | null | undefined>(undefined);
-  // Result for the profile of `uid`, so a result for a previous user is ignored.
-  const [check, setCheck] = useState<{ uid: string; admin: boolean } | { uid: string; error: string } | null>(null);
-
-  useEffect(() => onAuthStateChanged(firebase().auth, setUser), []);
-
-  useEffect(() => {
-    if (!user) return;
-    const uid = user.uid;
-    return onSnapshot(
-      doc(firebase().db, 'users', uid),
-      s => {
-        const p = s.data();
-        setCheck({ uid, admin: !!p && p.role === 'admin' && p.status === 'active' });
-      },
-      e => setCheck({ uid, error: errorMessage(e) }),
-    );
-  }, [user]);
-
-  if (user === undefined) return { kind: 'loading' };
-  if (user === null) return { kind: 'signed-out' };
-  if (!check || check.uid !== user.uid) return { kind: 'loading' };
-  if ('error' in check) return { kind: 'error', message: check.error };
-  return check.admin ? { kind: 'admin', user } : { kind: 'not-admin', user };
+function watch(q: Query, onData: (snap: QuerySnapshot) => void, onError: (message: string) => void): () => void {
+  let synced = false;
+  return onSnapshot(
+    q,
+    { includeMetadataChanges: true },
+    snap => {
+      if (!snap.metadata.fromCache) synced = true;
+      if (synced) onData(snap);
+    },
+    e => onError(errorMessage(e)),
+  );
 }
 
 export interface ProfilesState {
@@ -56,21 +34,18 @@ export interface ProfilesState {
 }
 
 /** Live list of every profile. Rules allow this for admins only. */
-export function useProfiles(enabled: boolean): ProfilesState {
+export function useProfiles(db: Firestore): ProfilesState {
   const [state, setState] = useState<ProfilesState>({ profiles: [], loaded: false, error: null });
 
-  useEffect(() => {
-    if (!enabled) return;
-    return onSnapshot(
-      collection(firebase().db, 'users'),
-      snap => setState({
-        profiles: snap.docs.map(d => ({ ...toProfile(d.data()), uid: d.id })),
-        loaded: true,
-        error: null,
-      }),
-      e => setState(s => ({ ...s, loaded: true, error: errorMessage(e) })),
-    );
-  }, [enabled]);
+  useEffect(() => watch(
+    collection(db, 'users'),
+    snap => setState({
+      profiles: snap.docs.map(d => ({ ...toProfile(d.data()), uid: d.id })),
+      loaded: true,
+      error: null,
+    }),
+    error => setState(s => ({ ...s, loaded: true, error })),
+  ), [db]);
 
   return state;
 }
@@ -82,21 +57,18 @@ export interface OrgsState {
 }
 
 /** Live list of every organization (ADR 0005), by name. Rules allow this for admins only. */
-export function useOrgs(enabled: boolean): OrgsState {
+export function useOrgs(db: Firestore): OrgsState {
   const [state, setState] = useState<OrgsState>({ orgs: [], loaded: false, error: null });
 
-  useEffect(() => {
-    if (!enabled) return;
-    return onSnapshot(
-      collection(firebase().db, 'orgs'),
-      snap => setState({
-        orgs: snap.docs.map(d => toOrg(d.id, d.data())).sort((a, b) => a.name.localeCompare(b.name)),
-        loaded: true,
-        error: null,
-      }),
-      e => setState(s => ({ ...s, loaded: true, error: errorMessage(e) })),
-    );
-  }, [enabled]);
+  useEffect(() => watch(
+    collection(db, 'orgs'),
+    snap => setState({
+      orgs: snap.docs.map(d => toOrg(d.id, d.data())).sort((a, b) => a.name.localeCompare(b.name)),
+      loaded: true,
+      error: null,
+    }),
+    error => setState(s => ({ ...s, loaded: true, error })),
+  ), [db]);
 
   return state;
 }
@@ -135,19 +107,22 @@ export async function changeRole(payload: ChangeRolePayload): Promise<ChangeRole
   }
 }
 
+export const OFFLINE_MESSAGE = "You're offline. The admin view needs a connection: reconnect and try again.";
+
 export function errorMessage(e: unknown): string {
   const code = e instanceof FirebaseError ? e.code : '';
-  if (code === 'functions/unavailable' || code === 'auth/network-request-failed' || code === 'unavailable') {
-    return 'No connection. Check your internet and try again.';
+  // A callable that cannot reach the server fails as functions/internal.
+  if (!navigator.onLine || code === 'functions/unavailable' || code === 'auth/network-request-failed' || code === 'unavailable') {
+    return OFFLINE_MESSAGE;
   }
   // A callable says why it refused (not an admin, a client's nutrients are their coaches', …).
   if (code === 'functions/permission-denied') {
     return e instanceof Error && e.message && e.message !== 'permission-denied' ? e.message : 'Your account is not an admin.';
   }
-  // A Firestore read refused by the rules: the admin is checked before any read, so this
-  // means the deployed rules are older than this page.
+  // A Firestore read refused by the rules: only admins open this view, so either the
+  // profile just stopped being admin or the deployed rules are older than the app.
   if (code === 'permission-denied') {
-    return 'The database refused this read. The deployed security rules may be older than this page: deploy the latest rules.';
+    return 'The database refused this read. If you are still an admin, the deployed security rules may be older than the app: deploy the latest rules.';
   }
   return e instanceof Error && e.message ? e.message : 'Something went wrong. Try again.';
 }

@@ -5,6 +5,12 @@
   overflow: hidden;
 }
 
+/* Calendar / schedule toggle in the topbar */
+.plan-view-toggle {
+  display: flex;
+  gap: 2px;
+}
+
 /* ── Month sub-bar ───────────────────────────────────────────────────────────── */
 .plan-monthbar {
   display: flex;
@@ -120,6 +126,7 @@
 }
 
 .plan-workout-row--done { opacity: 0.75; }
+.plan-workout-row--link { cursor: pointer; }
 .plan-workout-row--unplanned { opacity: 0.75; }
 .plan-done-check { color: var(--grp-cardio); }
 .plan-workout-row--assigned { border-left: 2px dashed var(--accent); }
@@ -140,6 +147,18 @@
   font-family: var(--body);
   font-size: 11px;
   color: var(--fg-mute);
+}
+
+.plan-workout-row__actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* Name and meta column of a workout row or list entry */
+.plan-row-main {
+  flex: 1;
+  min-width: 0;
 }
 
 /* ── Schedule (list) tab ─────────────────────────────────────────────────────── */
@@ -220,6 +239,7 @@
 }
 
 .plan-list-entry--done { opacity: 0.75; }
+.plan-list-entry--link { cursor: pointer; }
 .plan-list-entry--logged { opacity: 0.75; }
 
 .plan-list-entry__dot {
@@ -247,6 +267,17 @@
 }
 
 /* ── Workout picker row (modal) ──────────────────────────────────────────────── */
+.plan-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plan-picker-list {
+  display: flex;
+  flex-direction: column;
+}
+
 .plan-picker-row {
   display: flex;
   align-items: center;
@@ -261,6 +292,17 @@
   transition: background 120ms ease;
 }
 .plan-picker-row:hover { background: var(--surface); }
+.plan-picker-row__text { text-align: left; }
+.plan-picker-row__name {
+  font-weight: 700;
+  font-size: 14px;
+}
+.plan-picker-row__meta {
+  font-family: var(--body);
+  font-size: 10px;
+  color: var(--fg-mute);
+  margin-top: 3px;
+}
 
 /* ── Calendar pill overrides for plan ───────────────────────────────────────── */
 .cal-pill--done {

@@ -1,8 +1,6 @@
 /* Water (docs/spec/nutrition.md §6). Mobile only; wide screens in styles/desktop.css. */
 
 .water-section {
-  --water: #3b9cf0;
-  --water-deep: #1f6fc4;
   padding: 16px 20px 24px;
   display: flex;
   flex-direction: column;
@@ -293,7 +291,7 @@
   padding: 12px 4px;
   border: 1px solid var(--line-2);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--water, #3b9cf0) 8%, transparent);
+  background: color-mix(in srgb, var(--water) 8%, transparent);
   color: var(--fg);
   font: inherit;
   cursor: pointer;
@@ -385,7 +383,7 @@
 
 .bottle-editor__actions { display: flex; gap: 8px; }
 
-.water-sheet .field-error { font-size: 11px; color: var(--color-danger, #e53e3e); }
+.water-sheet .field-error { font-size: 11px; color: var(--color-danger); }
 
 @media (prefers-reduced-motion: reduce) {
   .water-glass__level { transition: none; }

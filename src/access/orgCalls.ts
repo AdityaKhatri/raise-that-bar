@@ -6,7 +6,7 @@ import type { Modules, OrgDoc, OrgRole } from './types';
 
 // Callables for organizations (ADR 0005, spec §3): the manager's (the admin
 // passes `orgId`), a coach's own, and the admin's. Firebase is imported here,
-// so only the trainer chunk and the admin page load it.
+// so only the trainer and admin chunks load it.
 
 async function call<T>(name: string, data: unknown): Promise<T> {
   try {

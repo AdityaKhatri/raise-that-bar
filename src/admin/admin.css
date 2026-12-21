@@ -1,73 +1,101 @@
-/* Admin view. Desktop layout in the app's design language (tokens from global.css). */
+/* Admin view (ADR 0006, spec §6a). Phones: one list at a time, and a picked
+ * user or organization opens its panel in place of the list. Wide screens
+ * (desktop.css): tables, with the panel beside them. Tokens from global.css. */
 
-/* The app shell locks #root to the viewport; the admin page scrolls inside its panes. */
 .adm {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  height: 100%;
-  min-height: 0;
   background: var(--bg);
   color: var(--fg);
 }
 
-.adm-top {
+/* Full-view states: connecting, offline, not an admin. */
+.adm-state {
+  flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 24px;
+  justify-content: center;
+  gap: 14px;
+  padding: 32px 24px;
+  text-align: center;
+  color: var(--fg-dim);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.adm-state__title { font-family: var(--display); font-size: 17px; font-weight: 600; color: var(--fg); }
+
+.adm-offline {
+  padding: 8px 16px;
   border-bottom: 1px solid var(--line);
-  background: var(--surface);
+  background: color-mix(in srgb, var(--color-warn) 12%, transparent);
+  color: var(--fg);
+  font-size: 13px;
 }
 
-.adm-brand { display: flex; align-items: center; gap: 10px; }
-.adm-brand__name { font-family: var(--display); font-weight: 700; font-size: 16px; letter-spacing: -0.01em; }
-.adm-tag {
-  font-family: var(--body);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--accent);
-  border: 1px solid var(--accent-dim);
-  border-radius: 4px;
-  padding: 2px 6px;
+.adm-dash {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
-.adm-me { display: flex; align-items: center; gap: 8px; }
-.adm-me__email { font-size: 13px; color: var(--fg-dim); }
 
 .adm-body {
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 400px;
-}
-
-.adm-main {
-  min-width: 0;
-  min-height: 0;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--line);
 }
 
+.adm-main,
 .adm-side {
+  flex: 1;
   min-height: 0;
+  min-width: 0;
   overflow-y: auto;
-  background: var(--surface);
+  padding-bottom: calc(var(--nav-height) + var(--safe-bottom) + 16px);
+}
+.adm-side { display: none; }
+.adm-body.has-panel .adm-main { display: none; }
+.adm-body.has-panel .adm-side { display: block; }
+
+.adm-back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 16px 0;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-family: var(--body);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
 }
 
 /* ─── Toolbar ─────────────────────────────────────────────────────────────── */
 
 .adm-toolbar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 24px;
-  padding: 16px 24px 12px;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
 }
+.adm-toolbar--tabs { padding-bottom: 4px; border-bottom: 1px solid var(--line); }
 
-.adm-tabs { display: flex; gap: 4px; }
+.adm-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -16px;
+  padding: 0 16px;
+}
 .adm-tab {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -79,12 +107,13 @@
   font-family: var(--body);
   font-size: 14px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
 }
 .adm-tab:hover { color: var(--fg); }
 .adm-tab.is-on { background: var(--surface-2); border-color: var(--line-2); color: var(--fg); }
 .adm-count {
-  font-family: var(--body);
+  font-family: var(--num);
   font-size: 11px;
   color: var(--fg-mute);
 }
@@ -93,17 +122,17 @@
 .adm-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 .adm-input {
-  height: 34px;
+  height: 38px;
   padding: 0 10px;
   border-radius: 6px;
   border: 1px solid var(--line-2);
   background: var(--surface);
   color: var(--fg);
   font-family: var(--body);
-  font-size: 13px;
+  font-size: 14px;
 }
 .adm-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.adm-search { width: 240px; }
+.adm-search { width: 100%; }
 .adm-input--narrow { width: 140px; }
 
 .adm-check {
@@ -113,9 +142,8 @@
   font-size: 13px;
   color: var(--fg-dim);
   cursor: pointer;
-  margin-right: 12px;
 }
-.adm-check input, .adm-table input[type='checkbox'] { accent-color: var(--accent); width: 15px; height: 15px; }
+.adm-check input, .adm-table input[type='checkbox'] { accent-color: var(--accent); width: 18px; height: 18px; }
 
 /* ─── Bulk bar & banners ──────────────────────────────────────────────────── */
 
@@ -124,7 +152,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  margin: 0 24px 12px;
+  margin: 0 16px 12px;
   padding: 10px 14px;
   border: 1px solid var(--accent-dim);
   border-radius: 8px;
@@ -138,7 +166,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 0 24px 12px;
+  margin: 0 16px 12px;
   padding: 10px 14px;
   border-radius: 8px;
   border: 1px solid var(--line-2);
@@ -146,53 +174,39 @@
   font-size: 13px;
 }
 .adm-side .adm-banner { margin: 0 0 16px; }
-.adm-banner--error { border-color: color-mix(in srgb, var(--color-danger) 50%, transparent); color: var(--color-danger); }
+.adm-banner--error { border-color: color-mix(in srgb, var(--color-danger) 50%, transparent); color: var(--color-danger-text); }
 
-/* ─── Table ───────────────────────────────────────────────────────────────── */
+/* ─── Lists: one card per row on phones (tables on wide screens) ─────────── */
 
-.adm-table-wrap {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 0 24px 24px;
-}
+.adm-table-wrap { padding: 0 0 16px; }
+.adm-table-wrap > .btn { margin: 12px 16px 0; }
 
-.adm-table {
-  width: 100%;
-  border-collapse: separate;
-  border-spacing: 0;
-  font-size: 13px;
-}
-.adm-table th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--bg);
-  text-align: left;
-  font-family: var(--body);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--fg-mute);
-  padding: 10px 12px;
+.adm-table,
+.adm-table tbody { display: block; width: 100%; font-size: 13px; }
+.adm-table thead { display: none; }
+.adm-table tr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--line);
-  white-space: nowrap;
 }
-.adm-table td {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--line);
-  vertical-align: middle;
-}
+.adm-table td { display: block; min-width: 0; }
+/* The row's name (user, organization) takes the first line. */
+.adm-table td.adm-cell-main { flex: 1 1 calc(100% - 40px); }
+/* Columns only wide screens have room for. */
+.adm-table .adm-cell-wide { display: none; }
+/* "clients" / "coaches" after a count, which the table's header names on wide screens. */
+.adm-cell-unit { font-family: var(--body); color: var(--fg-mute); }
 .adm-table tbody tr { cursor: pointer; }
-.adm-table tbody tr:hover td { background: var(--surface); }
-.adm-table tbody tr.is-selected td { background: var(--surface-2); }
-.adm-table tbody tr.is-selected td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
-.adm-col-check { width: 36px; }
+.adm-table tbody tr.is-selected { background: var(--surface-2); }
+.adm-col-check { width: 28px; }
 
 .adm-user { display: flex; flex-direction: column; gap: 2px; }
 .adm-user__name { font-weight: 500; }
-.adm-user__email { font-size: 12px; color: var(--fg-dim); }
+.adm-user__email { font-size: 12px; color: var(--fg-dim); overflow-wrap: anywhere; }
 .adm-dim { color: var(--fg-mute); }
-.adm-cap { text-transform: capitalize; }
 
 .adm-empty {
   padding: 32px 24px;
@@ -238,7 +252,7 @@
 
 /* ─── Side panel ──────────────────────────────────────────────────────────── */
 
-.adm-panel { padding: 20px 24px 32px; display: flex; flex-direction: column; gap: 20px; }
+.adm-panel { padding: 16px 16px 32px; display: flex; flex-direction: column; gap: 20px; }
 .adm-panel__head { display: flex; flex-direction: column; gap: 4px; }
 .adm-panel__name { font-family: var(--display); font-size: 20px; font-weight: 700; letter-spacing: -0.01em; margin: 0; }
 .adm-uid { font-family: var(--body); font-size: 11px; color: var(--fg-mute); user-select: all; word-break: break-all; }
@@ -317,35 +331,24 @@ fieldset.adm-field .adm-hint { width: 100%; }
 .adm-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .adm-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
-/* Narrow windows: stack the panel under the table. Built for desktop, still usable on a tablet. */
-@media (max-width: 960px) {
-  .adm-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
-  .adm-main { border-right: 0; border-bottom: 1px solid var(--line); }
-  .adm-side { max-height: 55vh; }
-}
-
 /* Invites tab */
-.adm-body--single { grid-template-columns: minmax(0, 1fr); }
-.adm-invites { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 24px; align-items: start; }
+.adm-invites { display: flex; flex-direction: column; gap: 24px; padding: 4px 16px 24px; }
 .adm-invites__form .adm-section { border-top: 0; padding-top: 0; }
+.adm-invites .adm-table-wrap { padding: 0; }
+.adm-invites .adm-table tr { padding-left: 0; padding-right: 0; }
 .adm-invite-state { font-family: var(--body); font-size: 11px; }
 .adm-invite-state--open { color: var(--accent); }
 .adm-invite-state--accepted { color: var(--fg); }
 .adm-invite-state--expired,
 .adm-invite-state--revoked,
 .adm-invite-state--declined { color: var(--fg-mute); }
-@media (max-width: 960px) {
-  .adm-invites { grid-template-columns: 1fr; }
-}
-.adm-body--single .adm-main { border-right: 0; overflow-y: auto; }
-.adm-invites { padding: 20px 24px 32px; }
 
 /* ─── Organizations (ADR 0005) ────────────────────────────────────────────── */
 
 .adm-toolbar--page { padding-bottom: 0; }
 .adm-toolbar--row { justify-content: flex-start; }
 .adm-count--warn { color: var(--grp-activation); }
-.adm-banner--warn { border-color: rgba(212, 161, 60, 0.45); flex-wrap: wrap; }
+.adm-banner--warn { border-color: color-mix(in srgb, var(--grp-activation) 45%, transparent); flex-wrap: wrap; }
 .adm-org { display: flex; align-items: center; gap: 10px; }
 .adm-list li.adm-coach { flex-wrap: wrap; justify-content: flex-start; }
 .adm-coach .adm-actions { margin-left: auto; }

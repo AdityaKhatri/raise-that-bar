@@ -77,18 +77,6 @@ export function useClientDocs<T>(clientUid: string, coll: string): { docs: T[]; 
   return { docs: current?.docs ?? [], loaded: !!current, error: current?.error ?? null };
 }
 
-/** A client's docs dated on or after `from` ('YYYY-MM-DD'), live; tombstones dropped. */
-export function useClientDocsSince<T>(clientUid: string, coll: string, from: string): T[] | null {
-  const key = `${clientUid}/${coll}/${from}`;
-  const [state, setState] = useState<{ key: string; docs: T[] } | null>(null);
-  useEffect(() => onSnapshot(
-    query(collection(db(), 'users', clientUid, coll), where('date', '>=', from)),
-    snap => setState({ key, docs: snap.docs.map(d => d.data() as Rec).filter(d => d.deleted !== true) as T[] }),
-    () => setState({ key, docs: [] }),
-  ), [clientUid, coll, from, key]);
-  return state?.key === key ? state.docs : null;
-}
-
 /** A client's docs dated from `from` to `to` (inclusive, 'YYYY-MM-DD'), live. Tombstones have no date, so none come back. */
 export function useClientDocsBetween<T>(clientUid: string, coll: string, from: string, to: string): { docs: T[]; loaded: boolean; error: string | null } {
   const key = `${clientUid}/${coll}/${from}/${to}`;

@@ -3,7 +3,7 @@ import { NUTRIENT_COLOR, NUTRIENT_LABEL, shownList } from '../../lib/nutrients';
 import type { NutrientSet } from '../../lib/nutrients';
 import { isCleanPlate, plateLabel, targetsOf, weekSummary } from '../../lib/plate';
 import type { WeekDay } from '../../lib/plate';
-import { formatDisplayDate, today } from '../../lib/date';
+import { dayOfWeek, formatDisplayDate, today, WEEKDAY_SHORT } from '../../lib/date';
 import type { DaySummary } from '../../stats/derive';
 import type { CalorieGoalLog } from '../../types';
 import { totalsFromSummary } from './useNutritionData';
@@ -11,7 +11,6 @@ import { totalsFromSummary } from './useNutritionData';
 // The Nutrition tab's Week (docs/spec/nutrition.md §7.3): seven plates, the
 // daily average against the targets, and a few fixed-rule notes.
 
-const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function NutritionWeek({ week, days, goalOn, water, nutrients, onPick }: {
   week: string[];
@@ -45,7 +44,7 @@ export function NutritionWeek({ week, days, goalOn, water, nutrients, onPick }: 
             const t = r.totals ?? { kcal: 0, protein: 0, carbs: 0, fiber: 0, fat: 0 };
             const clean = !!r.totals && r.totals.kcal > 0 && isCleanPlate(r.totals, r.targets, nutrients);
             const waterMet = !!r.waterGoalMl && r.waterMl >= r.waterGoalMl;
-            const dow = DOW[new Date(`${r.date}T12:00:00Z`).getUTCDay()];
+            const dow = WEEKDAY_SHORT[dayOfWeek(r.date)];
             return (
               <button
                 key={r.date}

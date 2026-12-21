@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { getHeatmapColor, type MuscleRegion } from './bodyModel';
+import { heatmapRgb, type MuscleRegion } from './muscles';
 
 /**
  * Map SVG data-group names → our muscle regions.
@@ -21,14 +21,6 @@ const SVG_GROUP_TO_REGION: Record<string, MuscleRegion> = {
   'lower_back': 'lower-back',
   'adductors':  'hip-flexors',
 };
-
-function colorToCSS(intensity: number): string {
-  const c = getHeatmapColor(intensity);
-  const r = Math.round(c.r * 255);
-  const g = Math.round(c.g * 255);
-  const b = Math.round(c.b * 255);
-  return `rgb(${r},${g},${b})`;
-}
 
 export function BodySvg({
   scores,
@@ -74,7 +66,7 @@ export function BodySvg({
       if (!region) continue;
 
       const intensity = scores.get(region) ?? 0;
-      const color = colorToCSS(intensity);
+      const color = heatmapRgb(intensity);
 
       // Colour all paths in this group
       const paths = group.querySelectorAll<SVGPathElement>('path');

@@ -4,7 +4,7 @@ import './NutrientFields.css';
 
 // Form pieces for nutrients (docs/spec/nutrition.md §4): gram targets and the
 // "nutrients shown" checkboxes. Used by Profile, the coach's Manage tab and the
-// admin page, each with its own surrounding card.
+// admin view, each with its own surrounding card.
 
 /** A gram target per nutrient in `shown`; an empty field is no target. */
 export function GramTargetFields({ shown, value, onChange, idPrefix, disabled }: {

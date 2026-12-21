@@ -3,6 +3,7 @@ import { getProfile, setProfile } from '../../db/profile';
 import { getAllBodyweight, putBodyweight } from '../../db/bodyweight';
 import { addCalorieGoal, getActiveGoalForDate } from '../../db/calorieGoalLog';
 import { Topbar } from '../../components/Topbar/Topbar';
+import { ToastContainer, useToast } from '../../components/Toast/Toast';
 import { THEME_PAIRS, applyTheme, getTheme, getThemeMode, setThemeMode, listenForSystemThemeChange } from '../../lib/theme';
 import type { ThemeKey, ThemeMode } from '../../lib/theme';
 import { today } from '../../lib/date';
@@ -46,7 +47,7 @@ export function ProfileView() {
   const [bwSaved, setBwSaved] = useState(false);
   const [activeGoal, setActiveGoal] = useState<CalorieGoalLog | null>(null);
   const [customKcal, setCustomKcal] = useState('');
-  const [goalToast, setGoalToast] = useState('');
+  const { toasts, show: showToast, dismiss: dismissToast } = useToast();
 
   useEffect(() => {
     Promise.all([
@@ -98,8 +99,7 @@ export function ProfileView() {
       ...targetFields(gramsOf(activeGoal)),
     });
     setActiveGoal(goal);
-    setGoalToast(`Goal set to ${kcal.toLocaleString()} kcal`);
-    setTimeout(() => setGoalToast(''), 2500);
+    showToast(`Goal set to ${kcal.toLocaleString()} kcal`, 'ok');
   }
 
   // Derived calculations
@@ -156,16 +156,15 @@ export function ProfileView() {
               </ProfileField>
 
               <ProfileField label="Height">
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <div className="profile-inline">
                   <input
-                    className="profile-input"
+                    className="profile-input profile-input--narrow"
                     type="number"
                     placeholder="cm"
                     min="100" max="250"
                     value={profile.heightCm ?? ''}
                     onChange={e => setProfileState(p => ({ ...p, heightCm: e.target.value ? parseFloat(e.target.value) : null }))}
                     onBlur={() => saveProfile(profile)}
-                    style={{ width: 80 }}
                   />
                   <span className="profile-field-unit">cm</span>
                   {profile.heightCm && (
@@ -212,14 +211,13 @@ export function ProfileView() {
 
             <div className="profile-card">
               <ProfileField label="Today's weight" last>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <div className="profile-inline profile-inline--loose">
                   <input
-                    className="profile-input"
+                    className="profile-input profile-input--narrow"
                     type="number" step="0.1" min="20" max="500"
                     placeholder="0.0"
                     value={bwInput}
                     onChange={e => setBwInput(e.target.value)}
-                    style={{ width: 80 }}
                   />
                   <span className="profile-field-unit">{profile.unit}</span>
                   <button className="btn primary btn-sm" onClick={logBodyweight}>Log</button>
@@ -269,7 +267,7 @@ export function ProfileView() {
                         <span className="cal-activity-label">{lvl.label}</span>
                         <span className="cal-activity-sub">{lvl.sublabel}</span>
                         {profile.activityLevel === lvl.value && (
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2.5" style={{ marginLeft: 'auto', flexShrink: 0 }}>
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2.5" className="cal-activity-check">
                             <polyline points="20 6 9 17 4 12" />
                           </svg>
                         )}
@@ -340,7 +338,7 @@ export function ProfileView() {
                           <polyline points="20 6 9 17 4 12" />
                         </svg>
                         <span>Goal: <strong>{activeGoal.targetCalories.toLocaleString()} kcal/day</strong></span>
-                        <span className="profile-field-hint" style={{ marginLeft: 'auto' }}>set {activeGoal.date}</span>
+                        <span className="profile-field-hint profile-field-hint--end">set {activeGoal.date}</span>
                       </div>
                     )}
                   </div>
@@ -355,15 +353,9 @@ export function ProfileView() {
                     date={TODAY}
                     onSaved={g => {
                       setActiveGoal(g);
-                      setGoalToast('Saved your gram targets');
-                      setTimeout(() => setGoalToast(''), 2500);
+                      showToast('Saved your gram targets', 'ok');
                     }}
                   />
-                )}
-
-                {/* Toast */}
-                {goalToast && (
-                  <div className="cal-toast">{goalToast}</div>
                 )}
               </>
             )}
@@ -381,7 +373,7 @@ export function ProfileView() {
                   <div className="profile-card">
                     <div className="profile-field">
                       <span className="profile-field-label">Water a day</span>
-                      <span style={{ fontFamily: 'var(--num)', fontSize: 14, color: 'var(--fg)' }}>{formatMl(water.ml)}</span>
+                      <span className="profile-field-num">{formatMl(water.ml)}</span>
                     </div>
                     <div className="profile-field last">
                       <span className="profile-field-hint">Set by {water.byName || 'your coach'}. Ask them to change it.</span>
@@ -407,6 +399,7 @@ export function ProfileView() {
 
         </div>
       </div>
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }
@@ -475,7 +468,7 @@ function SettingsSection() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `rtb-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `rtb-backup-${today()}.json`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
@@ -529,13 +522,13 @@ function SettingsSection() {
       ) : driveConfigured ? (
         <>
           <div className="profile-settings-group-label">Sync &amp; Backup</div>
-          <div className="profile-card" style={{ marginBottom: 16 }}>
+          <div className="profile-card profile-card--mb16">
             {account ? (
               <>
                 <div className="profile-field">
                   <span className="profile-field-label">Account</span>
-                  <div className="profile-field-value" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
-                    <span style={{ fontFamily: 'var(--body)', fontSize: 12, color: 'var(--fg)' }}>{account.email}</span>
+                  <div className="profile-field-value profile-field-value--stack">
+                    <span className="profile-field-strong">{account.email}</span>
                     <span className="profile-field-hint">Last sync: {formatLastSync(lastSync)}</span>
                   </div>
                 </div>
@@ -545,19 +538,19 @@ function SettingsSection() {
                     <button className="btn ghost btn-sm" onClick={clearError}>✕</button>
                   </div>
                 )}
-                <div className="profile-field last" style={{ gap: 8, justifyContent: 'flex-end' }}>
+                <div className="profile-field last profile-field--actions">
                   <button className="btn outline btn-sm" onClick={syncNow} disabled={syncing}>
                     {syncing ? 'Syncing…' : 'Sync now'}
                   </button>
-                  <button className="btn ghost btn-sm" onClick={disconnect} style={{ color: 'var(--fg-mute)' }}>
+                  <button className="btn ghost btn-sm profile-btn-mute" onClick={disconnect}>
                     Disconnect
                   </button>
                 </div>
               </>
             ) : (
               <div className="profile-field last">
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontFamily: 'var(--body)', fontSize: 12, color: 'var(--fg)', marginBottom: 4 }}>Google Drive</div>
+                <div className="profile-grow">
+                  <div className="profile-field-strong profile-drive-title">Google Drive</div>
                   <div className="profile-field-hint">Back up your data across devices</div>
                 </div>
                 <button className="btn primary btn-sm" onClick={connect} disabled={syncing}>
@@ -570,7 +563,7 @@ function SettingsSection() {
       ) : (
         <>
           <div className="profile-settings-group-label">Sync &amp; Backup</div>
-          <div className="profile-card" style={{ marginBottom: 16 }}>
+          <div className="profile-card profile-card--mb16">
             <div className="profile-field last">
               <span className="profile-field-hint">Drive sync not configured.</span>
             </div>
@@ -580,7 +573,7 @@ function SettingsSection() {
 
       {/* ── Data ── */}
       <div className="profile-settings-group-label">Data</div>
-      <div className="profile-card" style={{ marginBottom: 16 }}>
+      <div className="profile-card profile-card--mb16">
         <div className="profile-field">
           <span className="profile-field-label">Export</span>
           <div className="profile-field-value">
@@ -590,9 +583,9 @@ function SettingsSection() {
         <div className="profile-field">
           <span className="profile-field-label">Import</span>
           <div className="profile-field-value">
-            <label className="btn outline btn-sm" style={{ cursor: 'pointer' }}>
+            <label className="btn outline btn-sm profile-import-btn">
               Import JSON
-              <input type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={handleImport} />
+              <input type="file" accept=".json,application/json" className="profile-file-input" onChange={handleImport} />
             </label>
           </div>
         </div>
@@ -600,9 +593,8 @@ function SettingsSection() {
           <span className="profile-field-label">Wipe all data</span>
           <div className="profile-field-value">
             <button
-              className={`btn btn-sm${wipePending ? ' primary' : ' ghost'}`}
+              className={`btn btn-sm${wipePending ? ' primary profile-btn-danger' : ' ghost profile-btn-mute'}`}
               onClick={handleWipe}
-              style={wipePending ? { background: 'var(--color-danger)', borderColor: 'var(--color-danger)' } : { color: 'var(--fg-mute)' }}
               onBlur={() => setWipePending(false)}
             >
               {wipePending ? 'Confirm wipe' : 'Wipe'}
@@ -612,7 +604,7 @@ function SettingsSection() {
       </div>
 
       {importError && (
-        <div className="profile-sync-error" style={{ marginBottom: 12 }}>
+        <div className="profile-sync-error profile-sync-error--mb12">
           <span>{importError}</span>
           <button className="btn ghost btn-sm" onClick={() => setImportError(null)}>✕</button>
         </div>
@@ -620,7 +612,7 @@ function SettingsSection() {
 
       {/* ── Appearance ── */}
       <div className="profile-settings-group-label">Appearance</div>
-      <div className="profile-card" style={{ marginBottom: 10 }}>
+      <div className="profile-card profile-card--mb10">
         <div className="profile-field last">
           <span className="profile-field-label">Mode</span>
           <div className="profile-unit-toggle">
@@ -630,7 +622,7 @@ function SettingsSection() {
           </div>
         </div>
       </div>
-      <div className="theme-list" style={{ marginBottom: 32 }}>
+      <div className="theme-list theme-list--mb32">
         {THEME_PAIRS.map(pair => {
           const t = effectiveDark ? pair.dark : pair.light;
           const isActive = currentTheme === pair.dark.key || currentTheme === pair.light.key;
@@ -685,11 +677,11 @@ function AccountSettings({ email, unsynced, profile, org }: {
   return (
     <>
       <div className="profile-settings-group-label">Account</div>
-      <div className="profile-card" style={{ marginBottom: 16 }}>
+      <div className="profile-card profile-card--mb16">
         <div className="profile-field">
           <span className="profile-field-label">Signed in</span>
-          <div className="profile-field-value" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
-            <span style={{ fontFamily: 'var(--body)', fontSize: 12, color: 'var(--fg)' }}>{email}</span>
+          <div className="profile-field-value profile-field-value--stack">
+            <span className="profile-field-strong">{email}</span>
             <span className="profile-field-hint">
               {unsynced > 0 ? `${unsynced} change${unsynced === 1 ? '' : 's'} not synced` : 'Synced with your account'}
             </span>
@@ -697,8 +689,8 @@ function AccountSettings({ email, unsynced, profile, org }: {
         </div>
         {profile && <AccessField profile={profile} org={org} />}
         {profile?.role === 'trainee' && <CoachedByField org={org} leadCoachName={profile.leadCoachName} />}
-        <div className="profile-field last" style={{ justifyContent: 'flex-end' }}>
-          <button className="btn ghost btn-sm" onClick={handleSignOut} disabled={busy} style={{ color: 'var(--fg-mute)' }}>
+        <div className="profile-field last profile-field--actions">
+          <button className="btn ghost btn-sm profile-btn-mute" onClick={handleSignOut} disabled={busy}>
             Sign out
           </button>
         </div>
@@ -721,10 +713,10 @@ function AccessField({ profile, org }: { profile: AccessProfile; org: OrgDoc | n
   const until = end !== null ? formatDay(end - 1) : null;
   const value = notice ? notice.short : until ? `Until ${until}` : '—';
   return (
-    <div className="profile-field" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+    <div className="profile-field profile-field--stack">
+      <div className="profile-field-row">
         <span className="profile-field-label">Access</span>
-        <span style={{ fontSize: 14, color: notice?.tone === 'warn' ? 'var(--accent)' : 'var(--fg)', textAlign: 'right' }}>{value}</span>
+        <span className={`profile-access-value${notice?.tone === 'warn' ? ' profile-access-value--warn' : ''}`}>{value}</span>
       </div>
       {notice?.contact && (
         <span className="profile-field-hint profile-contact"><ContactLine purpose={notice.contact} org={org} /></span>
@@ -755,10 +747,10 @@ function CoachedByField({ org, leadCoachName }: { org: OrgDoc | null; leadCoachN
   }
 
   return (
-    <div className="profile-field" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+    <div className="profile-field profile-field--stack profile-field--stack-loose">
+      <div className="profile-field-row">
         <span className="profile-field-label">Coached by</span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: 'var(--fg)' }}>
+        <span className="profile-coach-name">
           {org && <OrgLogo org={org} size={28} />}
           {org?.name || '—'}
         </span>
@@ -770,17 +762,17 @@ function CoachedByField({ org, leadCoachName }: { org: OrgDoc | null; leadCoachN
             The coaches of {name} stop seeing your data and planning your workouts. You keep everything you logged.
             Your account then waits for approval, or for an invite from another team.
           </span>
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          <div className="profile-actions">
             <button className="btn ghost btn-sm" onClick={() => setConfirm(false)} disabled={busy}>Cancel</button>
             <button className="btn btn-danger btn-sm" onClick={leave} disabled={busy}>{busy ? 'Leaving…' : `Leave ${name}`}</button>
           </div>
         </>
       ) : (
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <button className="btn ghost btn-sm" onClick={() => setConfirm(true)} style={{ color: 'var(--fg-mute)' }}>Leave {name}…</button>
+        <div className="profile-actions">
+          <button className="btn ghost btn-sm profile-btn-mute" onClick={() => setConfirm(true)}>Leave {name}…</button>
         </div>
       )}
-      {error && <span className="profile-field-hint" style={{ color: 'var(--color-danger)' }}>{error}</span>}
+      {error && <span className="profile-field-hint profile-field-hint--error">{error}</span>}
     </div>
   );
 }
@@ -792,14 +784,14 @@ function TrainerGoal({ goal, shown }: { goal: CalorieGoalLog | null; shown: Nutr
     <div className="profile-card">
       <div className="profile-field">
         <span className="profile-field-label">Daily target</span>
-        <span style={{ fontFamily: 'var(--body)', fontSize: 14, color: 'var(--fg)' }}>
+        <span className="profile-field-text">
           {goal ? `${goal.targetCalories.toLocaleString()} kcal` : 'Not set yet'}
         </span>
       </div>
       {grams && (
         <div className="profile-field">
           <span className="profile-field-label">Grams a day</span>
-          <span style={{ fontFamily: 'var(--body)', fontSize: 14, color: 'var(--fg)' }}>{grams}</span>
+          <span className="profile-field-text">{grams}</span>
         </div>
       )}
       {goal?.note && (

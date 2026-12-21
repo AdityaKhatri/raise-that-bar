@@ -92,7 +92,7 @@
 .nutri-day__track { fill: none; stroke: var(--line); stroke-width: 3; }
 .nutri-day__ring { fill: none; stroke: var(--kcal); stroke-width: 3; stroke-linecap: round; }
 .nutri-day__ring.--partial { opacity: 0.55; }
-.nutri-day__ring.--over { stroke: #e53e3e; }
+.nutri-day__ring.--over { stroke: var(--color-danger); }
 .nutri-day__num { font-family: var(--num); font-size: 12px; fill: var(--fg); }
 
 /* ─── The plate card ─────────────────────────────────────────────────────────── */
@@ -111,13 +111,13 @@
   font-size: 12px;
   color: var(--fg-mute);
 }
-.nutri-plate-card__pending { color: #e6994a; font-weight: 600; }
+.nutri-plate-card__pending { color: var(--color-warn); font-weight: 600; }
 
 .nutri-clean {
   font-size: 12px;
   font-weight: 600;
-  color: #3fa66b;
-  background: color-mix(in srgb, #3fa66b 12%, transparent);
+  color: var(--color-good);
+  background: color-mix(in srgb, var(--color-good) 12%, transparent);
   border-radius: 10px;
   padding: 3px 10px;
 }
@@ -156,7 +156,7 @@
 }
 .nutri-card__bar > span { display: block; height: 100%; border-radius: 2px; transition: width 300ms ease; }
 .nutri-card__note { font-size: 11px; color: var(--fg-mute); }
-.nutri-card__note.--over { color: #e53e3e; }
+.nutri-card__note.--over { color: var(--color-danger); }
 
 .nutri-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 
@@ -168,7 +168,7 @@
   color: var(--fg-mute);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-left: 3px solid #3fa66b;
+  border-left: 3px solid var(--color-good);
   border-radius: 6px;
   padding: 10px 12px;
 }
@@ -199,6 +199,7 @@
 
 /* Each meal with a small plate of its own; its grams go under the name. */
 .nutri-meal .plate { flex: none; }
+.nutri-meal--editable { cursor: pointer; }
 .nutri-meal__macros { justify-content: flex-start; }
 .nutri-meal__plate--pending {
   width: 36px;
@@ -267,7 +268,7 @@
 }
 .nutri-week__day:hover:not(:disabled) { background: var(--surface); }
 .nutri-week__day:disabled { opacity: 0.35; cursor: default; }
-.nutri-week__day.--clean .plate__rim { stroke: #3fa66b; stroke-width: 3; }
+.nutri-week__day.--clean .plate__rim { stroke: var(--color-good); stroke-width: 3; }
 .nutri-week__dow { font-size: 11px; font-weight: 600; }
 .nutri-week__day.--today .nutri-week__dow { color: var(--accent); }
 .nutri-week__kcal { font-family: var(--num); font-size: 11px; color: var(--fg); }
@@ -280,9 +281,9 @@
   border: 1.5px solid var(--line-2);
   vertical-align: middle;
 }
-.nutri-week__mark.--clean.--on { background: #3fa66b; border-color: #3fa66b; }
+.nutri-week__mark.--clean.--on { background: var(--color-good); border-color: var(--color-good); }
 .nutri-week__mark.--water { border-radius: 50% 50% 50% 0; transform: rotate(-45deg); }
-.nutri-week__mark.--water.--on { background: #3b8fd9; border-color: #3b8fd9; }
+.nutri-week__mark.--water.--on { background: var(--water); border-color: var(--water); }
 .nutri-week__counts {
   display: flex;
   justify-content: center;

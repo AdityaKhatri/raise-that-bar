@@ -355,3 +355,10 @@ export function personalOutcome(p: AdminProfile, members: OrgMembers | undefined
   if (p.orgRole === 'manager' && !others.some(c => c.orgRole === 'manager')) return 'only-manager';
   return 'leaves';
 }
+
+/** A role as the admin view names it: "Manager" or "Coach" for a coach (by org role), "Client", "Personal", "Admin". */
+export function roleLabel(role: Role, orgRole?: OrgRole | null): string {
+  if (role === 'trainer') return orgRole === 'manager' ? 'Manager' : 'Coach';
+  if (role === 'trainee') return 'Client';
+  return role === 'admin' ? 'Admin' : 'Personal';
+}

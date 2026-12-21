@@ -42,6 +42,11 @@ export function useCanWrite(): boolean {
   return useContext(AccountContext)?.canWrite ?? true;
 }
 
+/** An active admin (ADR 0002): sees the Admin view under More (ADR 0006). */
+export function isAdmin(account: AccountInfo | null): boolean {
+  return account?.profile?.role === 'admin' && account.profile.status === 'active';
+}
+
 /** Views that only make sense with the workout module on. */
 const WORKOUT_VIEWS = ['plan', 'workouts', 'library', 'editor', 'analyze'];
 

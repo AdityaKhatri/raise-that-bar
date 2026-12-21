@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { User } from 'firebase/auth';
-import { LogoMark } from '../components/Logo/Logo';
-import { signOut } from '../access/auth';
+import type { Firestore } from 'firebase/firestore';
 import { useOrgs, useProfiles, update } from './data';
 import {
   addMonthsInput, applyFilters, canBulkExpire, DEFAULT_FILTERS, endOf, expiryFromDateInput,
-  formatDate, formatExpiry, orgMembers, relativeDays, sortProfiles, unmigratedTrainers,
+  formatDate, formatExpiry, orgMembers, relativeDays, roleLabel, sortProfiles, unmigratedTrainers,
 } from './model';
 import type { AdminProfile, Filters, OrgsById } from './model';
 import type { OrgDoc } from '../access/types';
@@ -14,13 +12,15 @@ import { InvitesView } from './Invites';
 import { OrgsView } from './Orgs';
 import { OrgsContext } from './orgsContext';
 import { ModuleChips, StateBadge } from './Badges';
-import './admin.css';
 
 const TICK_MS = 60_000;
+/** After this long without the server's answer, the list says to check the connection. */
+const SLOW_MS = 10_000;
 
-export function Dashboard({ user }: { user: User }) {
-  const { profiles, loaded, error } = useProfiles(true);
-  const { orgs, error: orgsError } = useOrgs(true);
+export function Dashboard({ db }: { db: Firestore }) {
+  const { profiles, loaded, error } = useProfiles(db);
+  const { orgs, error: orgsError } = useOrgs(db);
+  const slow = useSlow(loaded);
   const orgsById: OrgsById = useMemo(() => new Map(orgs.map(o => [o.id, o])), [orgs]);
   const members = useMemo(() => orgMembers(profiles), [profiles]);
   const unmigrated = unmigratedTrainers(profiles);
@@ -73,27 +73,20 @@ export function Dashboard({ user }: { user: User }) {
     });
   }
 
+  const tabs = (
+    <div className="adm-toolbar adm-toolbar--tabs">
+      <Tabs view={view} tab={filters.tab} pending={pendingCount} trials={trialCount} users={profiles.length} orgs={orgs.length} unmigrated={unmigrated}
+        onUsers={tab => { setView('users'); setFilter('tab', tab); }} onView={setView} />
+    </div>
+  );
+
   return (
     <OrgsContext.Provider value={orgsById}>
-    <div className="adm">
-      <header className="adm-top">
-        <div className="adm-brand">
-          <LogoMark size={26} accent="var(--accent)" />
-          <span className="adm-brand__name">Raise That Bar</span>
-          <span className="adm-tag">Admin</span>
-        </div>
-        <div className="adm-me">
-          <span className="adm-me__email">{user.email}</span>
-          <button className="btn ghost btn-sm" onClick={() => signOut()}>Sign out</button>
-        </div>
-      </header>
+    <div className="adm-dash">
+      {tabs}
 
       {view === 'orgs' ? (
         <>
-          <div className="adm-toolbar adm-toolbar--page">
-            <Tabs view={view} tab={filters.tab} pending={pendingCount} trials={trialCount} users={profiles.length} orgs={orgs.length} unmigrated={unmigrated}
-              onUsers={tab => { setView('users'); setFilter('tab', tab); }} onView={setView} />
-          </div>
           {orgsError && <div className="adm-banner adm-banner--error" role="alert">{orgsError}</div>}
           <OrgsView
             orgs={orgs}
@@ -105,14 +98,16 @@ export function Dashboard({ user }: { user: User }) {
             onSelectUser={uid => { setView('users'); setFilter('tab', 'all'); setSelectedUid(uid); }}
           />
         </>
+      ) : view === 'invites' ? (
+        <div className="adm-body adm-body--single">
+          <section className="adm-main" aria-label="Invites">
+            <InvitesView db={db} profiles={profiles} orgs={orgs} now={now} />
+          </section>
+        </div>
       ) : (
-      <div className={`adm-body ${view === 'invites' ? 'adm-body--single' : ''}`}>
-        <main className="adm-main">
+      <div className={`adm-body${selected ? ' has-panel' : ''}`}>
+        <section className="adm-main" aria-label="Users">
           <div className="adm-toolbar">
-            <Tabs view={view} tab={filters.tab} pending={pendingCount} trials={trialCount} users={profiles.length} orgs={orgs.length} unmigrated={unmigrated}
-              onUsers={tab => { setView('users'); setFilter('tab', tab); }} onView={setView} />
-            {view === 'users' && (<>
-
             <div className="adm-filters">
               <input
                 className="adm-input adm-search"
@@ -155,10 +150,8 @@ export function Dashboard({ user }: { user: User }) {
                 Expiring in 14 days
               </label>
             </div>
-            </>)}
           </div>
 
-          {view === 'invites' ? <InvitesView profiles={profiles} orgs={orgs} now={now} /> : (<>
           {checkedProfiles.length > 0 && (
             <BulkExpiry
               profiles={checkedProfiles}
@@ -198,9 +191,9 @@ export function Dashboard({ user }: { user: User }) {
                   <th>Role</th>
                   <th>State</th>
                   <th>Access until</th>
-                  <th>Modules</th>
+                  <th className="adm-cell-wide">Modules</th>
                   <th>Organization</th>
-                  <th>Joined</th>
+                  <th className="adm-cell-wide">Joined</th>
                 </tr>
               </thead>
               <tbody>
@@ -219,7 +212,7 @@ export function Dashboard({ user }: { user: User }) {
                 ))}
               </tbody>
             </table>
-            {loaded && visible.length === 0 && (
+            {loaded && !error && visible.length === 0 && (
               <p className="adm-empty">
                 {filters.tab === 'pending' && !filters.search && filters.role === 'any' && !filters.expiringSoon
                   ? 'No one is waiting for approval.'
@@ -228,33 +221,47 @@ export function Dashboard({ user }: { user: User }) {
                   : 'No users match these filters.'}
               </p>
             )}
-            {!loaded && <p className="adm-empty">Loading users…</p>}
+            {!loaded && (
+              <p className="adm-empty" role="status">
+                {slow ? 'Still loading. If this goes on, check your connection.' : 'Loading users…'}
+              </p>
+            )}
           </div>
-          </>)}
-        </main>
+        </section>
 
-        {view === 'users' && (
-          <aside className="adm-side">
-            {selected
-              ? (
-                <UserPanel
-                  key={selected.uid}
-                  p={selected}
-                  profiles={profiles}
-                  orgs={orgs}
-                  now={now}
-                  onSelect={setSelectedUid}
-                  onOpenOrg={id => { setSelectedOrgId(id); setView('orgs'); }}
-                />
-              )
-              : <p className="adm-empty">Select a user to approve or edit them.</p>}
-          </aside>
-        )}
+        {/* Keyed by the pick, so each panel opens at its top. */}
+        <aside className="adm-side" key={selectedUid ?? ''}>
+          <button className="adm-back" onClick={() => setSelectedUid(null)}>‹ Users</button>
+          {selected
+            ? (
+              <UserPanel
+                key={selected.uid}
+                p={selected}
+                profiles={profiles}
+                orgs={orgs}
+                now={now}
+                onSelect={setSelectedUid}
+                onOpenOrg={id => { setSelectedOrgId(id); setView('orgs'); }}
+              />
+            )
+            : <p className="adm-empty">Select a user to approve or edit them.</p>}
+        </aside>
       </div>
       )}
     </div>
     </OrgsContext.Provider>
   );
+}
+
+/** True once `loaded` has stayed false for SLOW_MS. */
+function useSlow(loaded: boolean): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (loaded) return;
+    const id = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(id);
+  }, [loaded]);
+  return slow && !loaded;
 }
 
 function Tabs({ view, tab, pending, trials, users, orgs, unmigrated, onUsers, onView }: {
@@ -317,13 +324,13 @@ function Row({ p, now, org, end, selected, checked, onSelect, onCheck }: {
           onChange={onCheck}
         />
       </td>
-      <td>
+      <td className="adm-cell-main">
         <div className="adm-user">
           <span className="adm-user__name">{p.displayName || '—'}</span>
           <span className="adm-user__email">{p.email}</span>
         </div>
       </td>
-      <td className="adm-cap">{p.role === 'trainer' ? (p.orgRole === 'manager' ? 'manager' : 'coach') : p.role === 'trainee' ? 'client' : p.role}</td>
+      <td className="adm-dim">{roleLabel(p.role, p.orgRole)}</td>
       <td><StateBadge p={p} now={now} /></td>
       <td>
         {end === null
@@ -335,11 +342,11 @@ function Row({ p, now, org, end, selected, checked, onSelect, onCheck }: {
             </div>
           )}
       </td>
-      <td><ModuleChips modules={p.modules} /></td>
+      <td className="adm-cell-wide"><ModuleChips modules={p.modules} /></td>
       <td>
         {org ? <span>{org.name}</span> : p.role === 'trainer' ? <span className="adm-dim">No organization yet</span> : null}
       </td>
-      <td className="adm-dim">{p.createdAt ? formatDate(p.createdAt) : ''}</td>
+      <td className="adm-dim adm-cell-wide">{p.createdAt ? formatDate(p.createdAt) : ''}</td>
     </tr>
   );
 }

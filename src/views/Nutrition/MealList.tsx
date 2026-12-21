@@ -1,23 +1,16 @@
 import { useState } from 'react';
+import { MEAL_CATEGORIES, MEAL_CATEGORY_LABEL } from '../../lib/mealCategory';
 import { MAX_MEALS_PER_REQUEST } from '../../lib/mealEstimator';
 import { NUTRIENT_LABEL, NUTRIENT_SHORT, shownList } from '../../lib/nutrients';
 import type { NutrientSet } from '../../lib/nutrients';
 import { NO_TARGETS, totalsOf } from '../../lib/plate';
 import { PlateSvg } from '../../components/Plate/PlateSvg';
 import { AiLimitNote } from './AddMealSheet';
-import type { MealCategory, NutritionComment, NutritionLog } from '../../types';
+import type { MealCategory, NutritionLog } from '../../types';
 
 // The day's meals, the pending-estimates banner and the coach's comments
 // (docs/spec/nutrition.md §7.2). Styles: views/Today/Today.css and Nutrition.css.
 
-const CATEGORY_DISPLAY: Record<MealCategory, string> = {
-  breakfast: 'Breakfast',
-  lunch: 'Lunch',
-  dinner: 'Dinner',
-  snack: 'Snack',
-  misc: 'Misc',
-};
-const CATEGORY_ORDER: MealCategory[] = ['breakfast', 'lunch', 'dinner', 'snack', 'misc'];
 
 /** Meals waiting for an AI estimate, any day: one tap estimates a batch. */
 export function PendingBanner({ total, today, aiLeft, estimating, summary, online, onEstimateAll }: {
@@ -93,16 +86,15 @@ export function MealList({ logs, nutrients, canWrite, onEdit, onDelete }: {
 
   return (
     <>
-      {CATEGORY_ORDER.filter(c => grouped.has(c)).map(cat => (
+      {MEAL_CATEGORIES.filter(c => grouped.has(c)).map(cat => (
         <div key={cat} className="nutrition-category-group">
-          <span className="nutrition-category-label">{CATEGORY_DISPLAY[cat]}</span>
+          <span className="nutrition-category-label">{MEAL_CATEGORY_LABEL[cat]}</span>
           <div className="nutrition-log-list">
             {grouped.get(cat)!.map(log => (
               <div
                 key={log.id}
-                className="nutrition-log-row nutri-meal"
+                className={`nutrition-log-row nutri-meal${canWrite ? ' nutri-meal--editable' : ''}`}
                 onClick={canWrite ? () => { setConfirmDeleteId(null); onEdit(log); } : undefined}
-                style={canWrite ? { cursor: 'pointer' } : undefined}
               >
                 {log.estimateState === 'pending'
                   ? <span className="nutri-meal__plate nutri-meal__plate--pending" aria-hidden="true" />
@@ -134,20 +126,18 @@ export function MealList({ logs, nutrients, canWrite, onEdit, onDelete }: {
                   )}
                 </div>
                 {canWrite && (confirmDeleteId === log.id ? (
-                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }} onClick={e => e.stopPropagation()}>
+                  <div className="nutrition-log-row__confirm" onClick={e => e.stopPropagation()}>
                     <button
-                      className="btn btn-sm"
-                      style={{ background: '#E53E3E', borderColor: '#E53E3E', color: '#fff', padding: '3px 10px' }}
+                      className="btn btn-sm btn-danger"
                       onClick={() => { onDelete(log.id); setConfirmDeleteId(null); }}
                     >
                       Remove
                     </button>
-                    <button className="btn outline btn-sm" style={{ padding: '3px 10px' }} onClick={() => setConfirmDeleteId(null)}>Cancel</button>
+                    <button className="btn outline btn-sm" onClick={() => setConfirmDeleteId(null)}>Cancel</button>
                   </div>
                 ) : (
                   <button
-                    className="icon-btn"
-                    style={{ width: 24, height: 24, flexShrink: 0 }}
+                    className="icon-btn nutrition-log-row__remove"
                     onClick={e => { e.stopPropagation(); setConfirmDeleteId(log.id); }}
                     aria-label={`Remove ${log.name || 'meal'}`}
                   >
@@ -162,23 +152,5 @@ export function MealList({ logs, nutrients, canWrite, onEdit, onDelete }: {
         </div>
       ))}
     </>
-  );
-}
-
-/** The coach's comments on this day of eating. */
-export function CoachComments({ comments }: { comments: NutritionComment[] }) {
-  if (comments.length === 0) return null;
-  return (
-    <section className="sess-comments nutrition-comments" aria-label="Your coach's comments on this day">
-      <span className="nutrition-category-label">From your coach</span>
-      {comments.map(c => (
-        <div key={c.id} className="sess-comment">
-          <span className="sess-comment__meta">
-            {c.authorName} · {new Date(c.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
-          </span>
-          <p className="sess-comment__text">{c.text}</p>
-        </div>
-      ))}
-    </section>
   );
 }

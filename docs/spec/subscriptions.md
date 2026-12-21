@@ -237,7 +237,7 @@ All use the Admin SDK and validate the caller.
 **Trainee**
 - `leaveTrainer()`: leaves the org; same result as `trainerRemoveTrainee`.
 
-Admin bootstrap: sign in once, then in the Firestore console set `role: 'admin'` and `status: 'active'` on your `users/{uid}` doc. Rules, functions and the admin page read that profile, so the change applies at once (ADR 0002). `scripts/set-admin.ts` still sets the `admin` custom claim, but nothing checks the claim today (see open items).
+Admin bootstrap: sign in once, then in the Firestore console set `role: 'admin'` and `status: 'active'` on your `users/{uid}` doc. Rules, functions and the admin view read that profile, so the change applies at once (ADR 0002). `scripts/set-admin.ts` still sets the `admin` custom claim, but nothing checks the claim today (see open items).
 
 ## 4. Security rules outline
 
@@ -532,7 +532,7 @@ A trainer reads clients' data straight from Firestore (no IndexedDB copy), so ev
   - Nutrition: `foodLogs`, `nutritionComments` and the targets in force for the week shown.
   - Progress: every stats doc, `targets`, custom `exercises` and `bodyProfile` (the charts span all history; stats keep it to a few docs a year).
   - Manage: the targets from today on, for the calorie target card.
-- **Invites** (Clients tab and `/admin/`): the sent list newest first, 20 per page, "Show older invites" for more (index `invites`: `invitedBy` asc, `createdAt` desc). The seat count reads only the trainer's open invites.
+- **Invites** (Clients tab and the admin view): the sent list newest first, 20 per page, "Show older invites" for more (index `invites`: `invitedBy` asc, `createdAt` desc). The seat count reads only the trainer's open invites.
 - **Paged live lists** (`src/lib/pagedQuery.ts`, `usePagedQuery`): each page is its own live query starting after the last doc shown, so "Show more" reads only the next page and each page re-reads only docs that change. A doc pushed off a full page by a newer one is kept in the list until the next page is loaded.
 - Not paged: the admin's users list (every profile; fine at today's numbers) and a device's own `sessionComments` (no date to window by).
 
@@ -591,10 +591,13 @@ A trainer reads clients' data straight from Firestore (no IndexedDB copy), so ev
   - Reads only the week shown per client: its stats docs, `assignedWorkouts` by date and the targets in force (see "Trainer reads").
 - Charts use Chart.js, already in the stack.
 
-**Admin view: separate Vite entry in the same repo**
-- Built to `/admin/` (`admin/index.html`, `src/admin/`) from the same codebase, sharing Firebase setup, types and `computeAccess`.
-- Not in the PWA manifest or the service worker cache, so it is never installed or cached on user devices.
-- Desktop-only layout: users table with filters (role, status, expiring soon; the org of each coach and client), pending approvals, invite links, bulk expiry edits.
+**Admin view: inside the app (ADR 0006)**
+- A lazy view (`admin`, code in `src/admin/`), opened from More (the side nav on wide screens) by an account whose profile has `role: 'admin'` and `status: 'active'`. Only admins download its code.
+- Nothing it reads is stored on the device: it uses a second, named Firebase app (`adminFirestore()` in `src/lib/firebase.ts`) with a memory-only Firestore cache and in-memory auth, signed in by copying the app's user and signed out with it. Callables go through the app's Functions instance.
+- Online only. Data is read live while the view is open; with no connection it says so ("You're offline…"), and a failed action says why. No polling: it reacts to the browser's online and offline events and to Firestore's own state.
+- Phones: one list at a time (users, organizations, invites); picking a user or an organization opens its panel in place of the list, with Back. Wide screens: list and panel side by side.
+- `/admin/` redirects to the app. A browser where the app is in legacy mode cannot show the admin view (it never signs in).
+- Users table with filters (role, status, expiring soon; the org of each coach and client), pending approvals, invite links, bulk expiry edits.
 - **Organizations** tab: every org with its status, end date, coaches and clients used of their limits. "New organization" (`adminCreateOrg`). An org panel: name, contact, logo, end date, plan modules, seat and coach limits, status (`adminUpdateOrg`); its coaches with their roles (change role, remove: `orgSetCoachRole`, `orgRemoveCoach`); "Invite a coach" (`adminInvite` role trainer); "Close organization" (`adminCloseOrg`), which says how many coaches and clients change and asks to confirm.
 - A "Move trainers into organizations" banner while any trainer has no `orgId` (`adminMigrateOrgs`, §2b).
 - User panel, "Change role" (`adminChangeRole`): "Make trainer" for a personal user or trainee (into an existing org with an org role, or a new org of one: name, end date, plan modules, seats), and "Make personal user" for a coach, which says whether the org closes (last coach) and how many clients then move to a 7-day trial and how many open invites are revoked, and asks to confirm.
@@ -605,7 +608,7 @@ A trainer reads clients' data straight from Firestore (no IndexedDB copy), so ev
 Phases keep their original numbers; they are built in the order listed (reordered 2026-12-10).
 
 - **Phase 1.** Foundation: Firebase project, Google sign-in, `requestAccess`, profile doc, `computeAccess`, pending screen, mode detection, rules for `users` and `invites`. **Done.**
-- **Phase 5.** Admin view (separate entry): pending list, approve, expiry, plan modules, seat limits. Invite links were added with Phase 4. **Done.**
+- **Phase 5.** Admin view (first a separate entry, moved into the app by ADR 0006): pending list, approve, expiry, plan modules, seat limits. Invite links were added with Phase 4. **Done.**
 - **Phase 3.** `FirestoreSync`, data rules, read-only and module gating in the UI. Built as its own path for account mode; the Drive code stays as it is (legacy installs only). **Done.**
 - **Phase 4.** Invites: token links, `previewInvite`, `acceptInvite`, accept screen, QR display. Adds invite links to the admin view. **Done.** Trainers create client invites from the Clients tab (moved from Profile in Phase 7a). The in-app invite list by `emailHint` came with Phase 7b. Not built yet: accepting on a legacy install, which only shows a notice until Phase 8.
 - **Phase 6.** Trainer client view, read side: Clients tab, client list, per-client plan calendar, session history, training and nutrition charts. **Done.** Code in `src/trainer/` (lazy chunk); the charts reuse `ProgressTabs` from the Progress view.

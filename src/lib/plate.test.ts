@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   NO_TARGETS, ZERO_TOTALS, arcPath, daysInARow, gapsOf, ideaFor, isCleanPlate, leavesOf, nudgeOf, plateOf,
-  sectorPath, targetsOf, totalsOf, weekOf, weekSummary,
+  sectorPath, targetsOf, totalsOf, weekSummary,
 } from './plate';
+import { weekOf } from './date';
 import type { Targets, Totals, WeekDay } from './plate';
 import type { NutrientSet } from './nutrients';
 

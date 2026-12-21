@@ -172,7 +172,7 @@
   border-radius: 8px;
   font-family: var(--body);
   font-size: 13px;
-  color: #fc8181;
+  color: var(--color-danger-text);
 }
 
 /* ─── Note ───────────────────────────────────────────────────────────────── */

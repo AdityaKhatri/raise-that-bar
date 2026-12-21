@@ -1,6 +1,9 @@
 import { initializeApp } from 'firebase/app';
 import type { FirebaseApp } from 'firebase/app';
-import { getAuth, connectAuthEmulator } from 'firebase/auth';
+import {
+  getAuth, connectAuthEmulator, initializeAuth, inMemoryPersistence,
+  onAuthStateChanged, signOut, updateCurrentUser,
+} from 'firebase/auth';
 import type { Auth } from 'firebase/auth';
 import {
   initializeFirestore, connectFirestoreEmulator,
@@ -35,16 +38,9 @@ interface FirebaseHandles {
 }
 
 let handles: FirebaseHandles | null = null;
-let cacheMode: 'persistent' | 'memory' = 'persistent';
 
-/**
- * Keep Firestore data in memory only (nothing written to IndexedDB). For the
- * admin page, which must not leave profiles on the device. Call before firebase().
- */
-export function keepFirestoreInMemory(): void {
-  if (handles) throw new Error('keepFirestoreInMemory() must be called before firebase().');
-  cacheMode = 'memory';
-}
+/** Emulator host: set VITE_FIREBASE_EMULATOR_HOST to a LAN IP to test from a phone (and bind the emulators to it). */
+const emulatorHost = () => env.VITE_FIREBASE_EMULATOR_HOST || '127.0.0.1';
 
 export function firebase(): FirebaseHandles {
   if (handles) return handles;
@@ -56,16 +52,13 @@ export function firebase(): FirebaseHandles {
   const auth = getAuth(app);
   // Persistent cache so the last known profile is available offline (spec §5).
   const db = initializeFirestore(app, {
-    localCache: cacheMode === 'memory'
-      ? memoryLocalCache()
-      : persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
   });
   // Must match setGlobalOptions({ region }) in functions/src/setup.ts.
   const functions = getFunctions(app, 'europe-west1');
 
   if (useEmulators) {
-    // Set VITE_FIREBASE_EMULATOR_HOST to a LAN IP to test from a phone (and bind the emulators to it).
-    const host = env.VITE_FIREBASE_EMULATOR_HOST || '127.0.0.1';
+    const host = emulatorHost();
     connectAuthEmulator(auth, `http://${host}:9099`, { disableWarnings: true });
     connectFirestoreEmulator(db, host, 8080);
     connectFunctionsEmulator(functions, host, 5001);
@@ -73,4 +66,37 @@ export function firebase(): FirebaseHandles {
 
   handles = { app, auth, db, functions };
   return handles;
+}
+
+let admin: { auth: Auth; db: Firestore } | null = null;
+
+/**
+ * Firestore for the admin view (ADR 0006): a second, named app whose cache is
+ * memory only and whose auth is in memory, so no other user's profile, org or
+ * invite is written to the device. It is signed in as the app's user (copied
+ * with updateCurrentUser) and follows the app's sign-in and sign-out. Resolves
+ * once it is signed in; rejects when the app has no signed-in user.
+ */
+export async function adminFirestore(): Promise<Firestore> {
+  const main = firebase().auth;
+  if (!admin) {
+    const app = initializeApp(config, 'admin');
+    const auth = initializeAuth(app, { persistence: inMemoryPersistence });
+    const db = initializeFirestore(app, { localCache: memoryLocalCache() });
+    if (useEmulators) {
+      const host = emulatorHost();
+      connectAuthEmulator(auth, `http://${host}:9099`, { disableWarnings: true });
+      connectFirestoreEmulator(db, host, 8080);
+    }
+    // For as long as the page lives: a sign-out or another account in the app applies here too.
+    onAuthStateChanged(main, user => {
+      (user ? updateCurrentUser(auth, user) : signOut(auth)).catch(() => { /* the next adminFirestore() call tries again */ });
+    });
+    admin = { auth, db };
+  }
+  await main.authStateReady();
+  const user = main.currentUser;
+  if (!user) throw new Error('Sign in to the app first.');
+  if (admin.auth.currentUser?.uid !== user.uid) await updateCurrentUser(admin.auth, user);
+  return admin.db;
 }
