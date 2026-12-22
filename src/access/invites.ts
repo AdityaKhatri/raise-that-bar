@@ -32,6 +32,10 @@ export interface CreatedInvite {
   inviteId: string;
   token: string;
   linkExpiresAt: number;
+  /** Set when the inviter asked for an email (docs/spec/invite-email.md §3). */
+  emailed?: boolean;
+  /** Why the email didn't go out; the link still works. */
+  emailError?: string;
 }
 
 /** An invite as its sender (or an admin) sees it. Timestamps in epoch ms. */
@@ -87,18 +91,25 @@ export interface MyInvite {
 
 export const listMyInvites = () => call<{ invites: MyInvite[] }>('listMyInvites', {}).then(r => r.invites);
 
-export const trainerInvite = (data: { modules: Modules; accessExpiresAt: number; linkDays?: number; emailHint?: string }) =>
+export const trainerInvite = (data: { modules: Modules; accessExpiresAt: number; linkDays?: number; emailHint?: string; sendEmail?: boolean }) =>
   call<CreatedInvite>('trainerInvite', data);
 export const trainerRevokeInvite = (inviteId: string) => call<{ ok: true }>('trainerRevokeInvite', { inviteId });
 
 export const adminInvite = (data: (
   | { role: 'personal'; accessExpiresAt: number; modules: Modules }
   | { role: 'trainer'; orgId: string; orgRole: OrgRole }
-) & { linkDays?: number; emailHint?: string }) => call<CreatedInvite>('adminInvite', data);
+) & { linkDays?: number; emailHint?: string; sendEmail?: boolean }) => call<CreatedInvite>('adminInvite', data);
 
 /** Manager (or admin, with orgId): invite a coach into the org. */
-export const orgInviteCoach = (data: { orgRole: OrgRole; orgId?: string; linkDays?: number; emailHint?: string }) =>
+export const orgInviteCoach = (data: { orgRole: OrgRole; orgId?: string; linkDays?: number; emailHint?: string; sendEmail?: boolean }) =>
   call<CreatedInvite>('orgInviteCoach', data);
+
+/** An address entered means "email the invite too" (docs/spec/invite-email.md §1). */
+export const emailFields = (emailHint: string) => (emailHint ? { emailHint, sendEmail: true } : {});
+
+/** InviteLink's email line for a created invite sent with `emailFields(to)`. */
+export const emailStatus = (created: CreatedInvite, to: string) =>
+  created.emailed ? { emailedTo: to } : created.emailError ? { emailError: created.emailError } : {};
 
 /** Loose check before sending; the callable validates for real. */
 export const looksLikeEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { buildInviteUrl } from '../lib/invite';
 import { InviteLink } from '../components/InviteLink/InviteLink';
 import { addMonthsInput, dateInputFromExpiry, expiryFromDateInput, todayInput } from '../admin/model';
-import { inviteState, looksLikeEmail, trainerInvite, trainerRevokeInvite, useOpenOrgInvites, useSentInvites } from '../access/invites';
+import { emailFields, emailStatus, inviteState, looksLikeEmail, trainerInvite, trainerRevokeInvite, useOpenOrgInvites, useSentInvites } from '../access/invites';
 import type { CreatedInvite, SentInvite } from '../access/invites';
 import type { Modules, OrgDoc } from '../access/types';
 
@@ -39,6 +39,7 @@ export default function TrainerInvites({ uid, org, clientCount, canWrite, isMana
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedInvite | null>(null);
   const [email, setEmail] = useState('');
+  const [sentTo, setSentTo] = useState('');
   const emailHint = email.trim();
   const emailBad = emailHint !== '' && !looksLikeEmail(emailHint);
 
@@ -51,8 +52,9 @@ export default function TrainerInvites({ uid, org, clientCount, canWrite, isMana
       setCreated(await trainerInvite({
         modules,
         accessExpiresAt: Math.min(accessExpiresAt, ownExpiry),
-        ...(emailHint ? { emailHint } : {}),
+        ...emailFields(emailHint),
       }));
+      setSentTo(emailHint);
       setEmail('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create the invite.');
@@ -70,7 +72,8 @@ export default function TrainerInvites({ uid, org, clientCount, canWrite, isMana
         </div>
 
         {created ? (
-          <InviteLink url={buildInviteUrl(created.inviteId, created.token)} expiresAt={created.linkExpiresAt} onDone={() => setCreated(null)} />
+          <InviteLink url={buildInviteUrl(created.inviteId, created.token)} expiresAt={created.linkExpiresAt} onDone={() => setCreated(null)}
+            {...emailStatus(created, sentTo)} />
         ) : !canWrite ? (
           <div className="profile-field-hint">Your team's subscription is not active, so you can't invite clients.</div>
         ) : seatsFree === 0 ? (
@@ -104,7 +107,7 @@ export default function TrainerInvites({ uid, org, clientCount, canWrite, isMana
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
               <span className="profile-field-hint">
-                Client's Google email (optional): they also find the invite in the app after signing in with it
+                Client's Google email (optional): we email them the invite, and they also find it in the app after signing in with it
               </span>
               <input
                 type="email"

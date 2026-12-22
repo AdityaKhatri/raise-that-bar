@@ -735,6 +735,11 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Invite emails sent today per inviter (docs/spec/invite-email.md §4): functions only.
+    match /mailQuota/{uid} {
+      allow read, write: if false;
+    }
+
     // No catch-all match. Anything not matched above is denied.
   }
 }

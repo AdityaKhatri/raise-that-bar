@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { InviteLink } from '../components/InviteLink/InviteLink';
 import { OrgLogo } from '../components/OrgLogo/OrgLogo';
 import { buildInviteUrl } from '../lib/invite';
-import { adminInvite, looksLikeEmail } from '../access/invites';
+import { adminInvite, emailFields, emailStatus, looksLikeEmail } from '../access/invites';
 import type { CreatedInvite } from '../access/invites';
 import { adminCloseOrg, adminCreateOrg, adminMigrateOrgs, adminUpdateOrg, logoFromFile, orgRemoveCoach, orgSetCoachRole } from '../access/orgCalls';
 import type { Modules, OrgDoc, OrgRole } from '../access/types';
@@ -459,6 +459,7 @@ function InviteCoach({ org }: { org: OrgDoc }) {
   const [open, setOpen] = useState(false);
   const [orgRole, setOrgRole] = useState<OrgRole>('manager');
   const [email, setEmail] = useState('');
+  const [sentTo, setSentTo] = useState('');
   const [linkDays, setLinkDays] = useState(7);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -470,7 +471,8 @@ function InviteCoach({ org }: { org: OrgDoc }) {
     setBusy(true);
     setError(null);
     try {
-      setCreated(await adminInvite({ role: 'trainer', orgId: org.id, orgRole, linkDays, ...(hint ? { emailHint: hint } : {}) }));
+      setCreated(await adminInvite({ role: 'trainer', orgId: org.id, orgRole, linkDays, ...emailFields(hint) }));
+      setSentTo(hint);
       setEmail('');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -480,7 +482,8 @@ function InviteCoach({ org }: { org: OrgDoc }) {
   }
 
   if (created) {
-    return <InviteLink url={buildInviteUrl(created.inviteId, created.token)} expiresAt={created.linkExpiresAt} onDone={() => { setCreated(null); setOpen(false); }} />;
+    return <InviteLink url={buildInviteUrl(created.inviteId, created.token)} expiresAt={created.linkExpiresAt} onDone={() => { setCreated(null); setOpen(false); }}
+      {...emailStatus(created, sentTo)} />;
   }
   if (!open) return <button className="btn outline btn-sm" onClick={() => setOpen(true)}>Invite a coach…</button>;
   return (
@@ -496,6 +499,7 @@ function InviteCoach({ org }: { org: OrgDoc }) {
         <label className="adm-label" htmlFor="adm-org-invite-email">Email (optional)</label>
         <input id="adm-org-invite-email" className="adm-input" type="email" placeholder="name@example.com" autoComplete="off"
           value={email} onChange={e => setEmail(e.target.value)} />
+        <span className="adm-hint">Their Google account email: we email them the invite, and they also find it in the app after signing in.</span>
       </div>
       {error && <div className="gate-error" role="alert">{error}</div>}
       <div className="adm-actions">

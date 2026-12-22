@@ -9,6 +9,8 @@ import {
 } from './validate.js';
 import { orgRef, orgOpen, requireCoach, readMembers, seatsUsed, displayName, deleted } from './org.js';
 import type { Invite, InviteRole, Org, Profile } from './types.js';
+import { RESEND_API_KEY } from './mail/send.js';
+import { withEmail } from './mail/inviteMail.js';
 
 // Invite links (docs/spec/subscriptions.md §2 "invites", §3, ADR 0001 decision 11).
 // A link carries `<inviteId>.<token>`; only sha256(token) is stored. Single use,
@@ -75,7 +77,7 @@ function parseFutureTimestamp(v: unknown, field: string): Timestamp {
   return t;
 }
 
-function parseEmailHint(v: unknown): string | undefined {
+export function parseEmailHint(v: unknown): string | undefined {
   if (v === undefined || v === null || v === '') return undefined;
   if (typeof v !== 'string' || v.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
     throw new HttpsError('invalid-argument', '`emailHint` must be an email address.');
@@ -120,28 +122,37 @@ export async function inviteCoach(
   }, tx);
 }
 
-/** Admin: invite a personal user, or a coach into an org. */
-export const adminInvite = onCall(async req => {
+/**
+ * Admin: invite a personal user, or a coach into an org. With `sendEmail`, the
+ * invite is also emailed to `emailHint` (docs/spec/invite-email.md).
+ */
+export const adminInvite = onCall({ secrets: [RESEND_API_KEY] }, async req => {
   const adminUid = await requireAdmin(req);
   const data = asObject(req.data);
   const role = data.role;
   if (role !== 'trainer' && role !== 'personal') {
     throw new HttpsError('invalid-argument', '`role` must be trainer or personal. Coaches invite their own clients.');
   }
+  const emailHint = parseEmailHint(data.emailHint);
+  const sender = { uid: adminUid, admin: true };
   if (role === 'trainer') {
     const orgId = parseOrgId(data.orgId);
-    return db().runTransaction(tx => inviteCoach(tx, orgId, { uid: adminUid, name: 'Raise That Bar' }, data));
+    const created = await db().runTransaction(tx => inviteCoach(tx, orgId, { uid: adminUid, name: 'Raise That Bar' }, data));
+    return withEmail(data.sendEmail, emailHint, created, {
+      role: 'trainer', inviterName: 'Raise That Bar', orgId, modules: null, accessExpiresAt: null, sender,
+    });
   }
   const accessExpiresAt = parseFutureTimestamp(data.accessExpiresAt, 'accessExpiresAt');
   const linkExpiresAt = Timestamp.fromMillis(Date.now() + parseLinkDays(data.linkDays) * DAY);
-  return createInvite({
-    role, invitedBy: adminUid, accessExpiresAt, linkExpiresAt, emailHint: parseEmailHint(data.emailHint),
-    modules: parseModules(data.modules, 'modules'),
+  const modules = parseModules(data.modules, 'modules');
+  const created = await createInvite({ role, invitedBy: adminUid, accessExpiresAt, linkExpiresAt, emailHint, modules });
+  return withEmail(data.sendEmail, emailHint, created, {
+    role: 'personal', inviterName: 'Raise That Bar', orgId: null, modules, accessExpiresAt: accessExpiresAt.toMillis(), sender,
   });
 });
 
-/** Coach: invite a client into their org, within its seats, plan modules and end date. */
-export const trainerInvite = onCall(async req => {
+/** Coach: invite a client into their org, within its seats, plan modules and end date; emailed with `sendEmail`. */
+export const trainerInvite = onCall({ secrets: [RESEND_API_KEY] }, async req => {
   const caller = requireVerifiedUser(req);
   const data = asObject(req.data);
   const modules = parseModules(data.modules, 'modules');
@@ -149,7 +160,7 @@ export const trainerInvite = onCall(async req => {
   const linkExpiresAt = Timestamp.fromMillis(Date.now() + parseLinkDays(data.linkDays) * DAY);
   const emailHint = parseEmailHint(data.emailHint);
 
-  return db().runTransaction(async tx => {
+  const { created, inviterName, orgId } = await db().runTransaction(async tx => {
     const { me, orgId, org } = await requireCoach(tx, caller.uid);
     const plan = org.planModules;
     if ((modules.workout && !plan.workout) || (modules.nutrition && !plan.nutrition)) {
@@ -165,10 +176,15 @@ export const trainerInvite = onCall(async req => {
     if (seatsUsed(m).clients >= org.seatLimit) {
       throw new HttpsError('resource-exhausted', 'All client seats are in use (open invites count too).');
     }
-    return createInvite({
+    const created = await createInvite({
       role: 'trainee', invitedBy: caller.uid, invitedByName: displayName(me), orgId,
       modules, accessExpiresAt, linkExpiresAt, emailHint,
     }, tx);
+    return { created, inviterName: displayName(me), orgId };
+  });
+  return withEmail(data.sendEmail, emailHint, created, {
+    role: 'trainee', inviterName, orgId, modules, accessExpiresAt: accessExpiresAt.toMillis(),
+    sender: { uid: caller.uid, admin: false },
   });
 });
 

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { buildInviteUrl } from '../lib/invite';
 import { InviteLink } from '../components/InviteLink/InviteLink';
 import { OrgLogo } from '../components/OrgLogo/OrgLogo';
-import { inviteState, looksLikeEmail, orgInviteCoach, trainerRevokeInvite, useOpenOrgInvites, useSentInvites } from '../access/invites';
+import { emailFields, emailStatus, inviteState, looksLikeEmail, orgInviteCoach, trainerRevokeInvite, useOpenOrgInvites, useSentInvites } from '../access/invites';
 import type { CreatedInvite, SentInvite } from '../access/invites';
 import { leaveOrg, logoFromFile, orgRemoveCoach, orgSetCoachRole, orgUpdate } from '../access/orgCalls';
 import type { OrgDoc, OrgRole } from '../access/types';
@@ -223,6 +223,7 @@ function CoachRow({ coach, me, isManager, lastManager, onNotice }: {
 function CoachInvite({ org, full }: { org: OrgDoc; full: boolean }) {
   const [role, setRole] = useState<OrgRole>('coach');
   const [email, setEmail] = useState('');
+  const [sentTo, setSentTo] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedInvite | null>(null);
@@ -233,7 +234,8 @@ function CoachInvite({ org, full }: { org: OrgDoc; full: boolean }) {
     setBusy(true);
     setError(null);
     try {
-      setCreated(await orgInviteCoach({ orgRole: role, ...(hint ? { emailHint: hint } : {}) }));
+      setCreated(await orgInviteCoach({ orgRole: role, ...emailFields(hint) }));
+      setSentTo(hint);
       setEmail('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create the invite.');
@@ -243,7 +245,8 @@ function CoachInvite({ org, full }: { org: OrgDoc; full: boolean }) {
   }
 
   if (created) {
-    return <InviteLink url={buildInviteUrl(created.inviteId, created.token)} expiresAt={created.linkExpiresAt} onDone={() => setCreated(null)} />;
+    return <InviteLink url={buildInviteUrl(created.inviteId, created.token)} expiresAt={created.linkExpiresAt} onDone={() => setCreated(null)}
+      {...emailStatus(created, sentTo)} />;
   }
   if (full) {
     return <span className="cl-item__meta">All {org.coachLimit} coach seats are in use. Ask the admin for more.</span>;
@@ -270,7 +273,7 @@ function CoachInvite({ org, full }: { org: OrgDoc; full: boolean }) {
       <button className="btn btn-primary btn-sm" disabled={busy || emailBad} onClick={create}>
         {busy ? 'Creating…' : 'Create invite link'}
       </button>
-      <span className="cl-item__meta">Coaches see and coach every client of the team. Managers also edit the team and its coaches.</span>
+      <span className="cl-item__meta">Coaches see and coach every client of the team. Managers also edit the team and its coaches. With an email, we email them the invite too.</span>
     </div>
   );
 }

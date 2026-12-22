@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Firestore } from 'firebase/firestore';
 import { InviteLink } from '../components/InviteLink/InviteLink';
 import { buildInviteUrl } from '../lib/invite';
-import { adminInvite, adminRevokeInvite, inviteState, looksLikeEmail, useSentInvites } from '../access/invites';
+import { adminInvite, adminRevokeInvite, emailFields, emailStatus, inviteState, looksLikeEmail, useSentInvites } from '../access/invites';
 import type { CreatedInvite, SentInvite } from '../access/invites';
 import type { Modules, OrgDoc, OrgRole } from '../access/types';
 import { addMonthsInput, expiryFromDateInput, formatDate, roleLabel } from './model';
@@ -70,6 +70,7 @@ function CreateInvite({ now, orgs }: { now: number; orgs: OrgDoc[] }) {
   const [modules, setModules] = useState<Modules>(ALL);
   const [linkDays, setLinkDays] = useState(7);
   const [email, setEmail] = useState('');
+  const [sentTo, setSentTo] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedInvite | null>(null);
@@ -77,7 +78,7 @@ function CreateInvite({ now, orgs }: { now: number; orgs: OrgDoc[] }) {
   async function submit() {
     const emailHint = email.trim();
     if (emailHint && !looksLikeEmail(emailHint)) { setError('That email address does not look right.'); return; }
-    const hint = emailHint ? { emailHint } : {};
+    const hint = emailFields(emailHint);
     let payload: Parameters<typeof adminInvite>[0];
     if (role === 'trainer') {
       if (!orgId) { setError('Pick an organization. Create one in Organizations first.'); return; }
@@ -92,6 +93,7 @@ function CreateInvite({ now, orgs }: { now: number; orgs: OrgDoc[] }) {
     setError(null);
     try {
       setCreated(await adminInvite(payload));
+      setSentTo(emailHint);
       setEmail('');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -104,7 +106,8 @@ function CreateInvite({ now, orgs }: { now: number; orgs: OrgDoc[] }) {
     return (
       <div className="adm-section">
         <h3 className="adm-section__title">Invite link</h3>
-        <InviteLink url={buildInviteUrl(created.inviteId, created.token)} expiresAt={created.linkExpiresAt} onDone={() => setCreated(null)} />
+        <InviteLink url={buildInviteUrl(created.inviteId, created.token)} expiresAt={created.linkExpiresAt} onDone={() => setCreated(null)}
+          {...emailStatus(created, sentTo)} />
       </div>
     );
   }
@@ -164,7 +167,7 @@ function CreateInvite({ now, orgs }: { now: number; orgs: OrgDoc[] }) {
           value={email}
           onChange={e => setEmail(e.target.value)}
         />
-        <span className="adm-hint">Their Google account email: they also find the invite in the app after signing in.</span>
+        <span className="adm-hint">Their Google account email: we email them the invite, and they also find it in the app after signing in.</span>
       </div>
       {error && <div className="gate-error" role="alert">{error}</div>}
       <button className="btn btn-primary" disabled={busy} onClick={submit}>
