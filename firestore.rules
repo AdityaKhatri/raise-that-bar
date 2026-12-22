@@ -89,7 +89,8 @@ rules_version = '2';
 //   - id == 'profile', updatedAt (required)
 //   - name: string (<= 100), dateOfBirth: YYYY-MM-DD|null, heightCm: number|null,
 //     sex: 'male'|'female'|null, activityLevel: number|null, unit: 'kg'|'lb',
-//     goalWeight: number|null, waterGoalMl: number (500..8000)|null (optional)
+//     goalWeight: number|null, waterGoalMl: number (500..8000)|null,
+//     diet: 'veg'|'egg'|'nonveg'|null, nutrients: {protein, carbs, fiber, fat: bool}|null (optional)
 //
 // foodLogs/{id}           (nutrition module)
 //   - id (== doc id), date, kcal: number (0..20000), estimateState: enum, updatedAt (required)
@@ -449,7 +450,7 @@ service cloud.firestore {
 
     function isValidBodyProfile(d) {
       return d.keys().hasOnly(['id', 'name', 'dateOfBirth', 'heightCm', 'sex', 'activityLevel',
-                               'unit', 'goalWeight', 'waterGoalMl', 'diet', 'updatedAt', 'syncedAt'])
+                               'unit', 'goalWeight', 'waterGoalMl', 'diet', 'nutrients', 'updatedAt', 'syncedAt'])
           && d.keys().hasAll(['id', 'updatedAt'])
           && d.id == 'profile'
           && validUpdatedAt(d)
@@ -461,7 +462,16 @@ service cloud.firestore {
           && optIn(d, 'unit', ['kg', 'lb'])
           && optNumOrNull(d, 'goalWeight', 0, 1000)
           && optNumOrNull(d, 'waterGoalMl', 500, 8000)
-          && optIn(d, 'diet', ['veg', 'egg', 'nonveg', null]);
+          && optIn(d, 'diet', ['veg', 'egg', 'nonveg', null])
+          && (!('nutrients' in d) || d.nutrients == null || isNutrientSet(d.nutrients));
+    }
+
+    // The nutrients a user sees (docs/spec/nutrition.md §1): all four, each on or off.
+    function isNutrientSet(m) {
+      return m is map
+          && m.keys().hasAll(['protein', 'carbs', 'fiber', 'fat'])
+          && m.keys().hasOnly(['protein', 'carbs', 'fiber', 'fat'])
+          && m.protein is bool && m.carbs is bool && m.fiber is bool && m.fat is bool;
     }
 
     function isValidFoodLog(d, id) {

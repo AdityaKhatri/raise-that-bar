@@ -193,6 +193,8 @@ export interface ProfileRecord {
   waterGoalMl?: number | null;
   /** For protein ideas in notifications (docs/spec/notifications.md §5); unset reads as 'egg'. */
   diet?: Diet | null;
+  /** The nutrients the user chose to see (docs/spec/nutrition.md §1); a client's coaches choose theirs. */
+  nutrients?: NutrientSet | null;
   updatedAt: number;
 }
 
@@ -286,7 +288,7 @@ export interface Preferences {
   unit: 'kg' | 'lb';
   restTimerSound: boolean;
   theme: 'system' | 'light' | 'dark';
-  /** Legacy mode: the nutrients the user tracks (account mode: set by the admin or coach). */
+  /** Before 2026-12-22, legacy mode kept the user's choice here; now `ProfileRecord.nutrients`. Read as a fallback. */
   nutrients?: NutrientSet;
 }
 

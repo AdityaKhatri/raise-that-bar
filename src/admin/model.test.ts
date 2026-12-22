@@ -232,12 +232,12 @@ describe('buildUpdate', () => {
 
   it("sends a personal user's nutrients when they change, never a client's", () => {
     const p = profile();
-    const all = { protein: true, carbs: true, fiber: true, fat: true };
-    expect(buildUpdate(p, { ...editFormFor(p), nutrients: all })).toEqual({ uid: 'u1', nutrients: all });
-    const withOwn = profile({ nutrients: all });
+    const noFat = { protein: true, carbs: true, fiber: true, fat: false };
+    expect(buildUpdate(p, { ...editFormFor(p), nutrients: noFat })).toEqual({ uid: 'u1', nutrients: noFat });
+    const withOwn = profile({ nutrients: noFat });
     expect(buildUpdate(withOwn, editFormFor(withOwn))).toBeNull();
     const c = profile({ role: 'trainee', orgId: 'o1' });
-    expect(buildUpdate(c, { ...editFormFor(c), nutrients: all })).toBeNull();
+    expect(buildUpdate(c, { ...editFormFor(c), nutrients: noFat })).toBeNull();
   });
 
   it('rejects an empty date for non-admins', () => {

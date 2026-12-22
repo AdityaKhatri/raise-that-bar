@@ -8,7 +8,7 @@ export type NutrientSet = Record<Nutrient, boolean>;
 /** Display order. */
 export const NUTRIENTS: readonly Nutrient[] = ['protein', 'carbs', 'fiber', 'fat'];
 
-export const DEFAULT_NUTRIENTS: NutrientSet = { protein: true, carbs: true, fiber: true, fat: false };
+export const DEFAULT_NUTRIENTS: NutrientSet = { protein: true, carbs: true, fiber: true, fat: true };
 
 export const NUTRIENT_LABEL: Record<Nutrient, string> = { protein: 'Protein', carbs: 'Carbs', fiber: 'Fiber', fat: 'Fat' };
 /** Short form for meal rows: "24g P". */
@@ -26,12 +26,23 @@ export type TargetField = (typeof TARGET_FIELD)[Nutrient];
 /** Over a protein or fiber target is fine; over carbs or fat is "over". */
 export const MORE_IS_FINE: Record<Nutrient, boolean> = { protein: true, fiber: true, carbs: false, fat: false };
 
-/** What a user sees: their own setting, else their org's default, else the app's. */
+/** A client's nutrients are their coaches' to choose; everyone else picks their own. */
+export function choosesOwnNutrients(profile: { role?: string } | null | undefined): boolean {
+  return profile?.role !== 'trainee';
+}
+
+/**
+ * What a user sees (docs/spec/nutrition.md §1). A client: their coaches' set,
+ * else their org's, else the app's. Everyone else: their own choice (`own`,
+ * from the body profile) first.
+ */
 export function visibleNutrients(
-  profile: { nutrients?: NutrientSet | null } | null | undefined,
+  profile: { role?: string; nutrients?: NutrientSet | null } | null | undefined,
   org: { nutrients?: NutrientSet | null } | null | undefined,
+  own?: NutrientSet | null,
 ): NutrientSet {
-  return { ...DEFAULT_NUTRIENTS, ...(org?.nutrients ?? {}), ...(profile?.nutrients ?? {}) };
+  const set = { ...DEFAULT_NUTRIENTS, ...(org?.nutrients ?? {}), ...(profile?.nutrients ?? {}) };
+  return own && choosesOwnNutrients(profile) ? { ...set, ...own } : set;
 }
 
 export function shownList(set: NutrientSet): Nutrient[] {

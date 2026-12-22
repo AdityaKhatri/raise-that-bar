@@ -154,7 +154,7 @@ export function parseCoachLimit(v: unknown): number {
 }
 
 /** Mirrors DEFAULT_NUTRIENTS in src/lib/nutrients.ts (docs/spec/nutrition.md §1). */
-export const DEFAULT_NUTRIENTS: NutrientSet = { protein: true, carbs: true, fiber: true, fat: false };
+export const DEFAULT_NUTRIENTS: NutrientSet = { protein: true, carbs: true, fiber: true, fat: true };
 const NUTRIENT_KEYS = ['protein', 'carbs', 'fiber', 'fat'] as const;
 
 /** Exactly { protein, carbs, fiber, fat }, each a boolean. */

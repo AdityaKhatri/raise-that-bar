@@ -1,34 +1,42 @@
 import { useEffect, useState } from 'react';
 import { useAccount } from '../access/accountContext';
-import { getPreferences, setPreferences } from '../db/meta';
-import { DEFAULT_NUTRIENTS, visibleNutrients } from '../lib/nutrients';
+import { getPreferences } from '../db/meta';
+import { getProfile } from '../db/profile';
+import { visibleNutrients } from '../lib/nutrients';
 import type { NutrientSet } from '../lib/nutrients';
+import { useDataChanged } from './useDataChanged';
 
 const CHANGED = 'rtb:nutrients-changed';
 
+/** The user's own choice: the body profile's, else (older legacy installs) the preferences'. */
+async function ownChoice(): Promise<NutrientSet | null> {
+  const profile = await getProfile();
+  if (profile.nutrients) return profile.nutrients;
+  return (await getPreferences()).nutrients ?? null;
+}
+
 /**
- * The nutrients this user sees (docs/spec/nutrition.md §1). Account mode: the
- * profile's set, else the org's, else the default. Legacy mode: the user's own
- * choice in Profile (meta.preferences.nutrients).
+ * The nutrients this user sees (docs/spec/nutrition.md §1): all four unless
+ * hidden. A client's coaches choose theirs; everyone else chooses in Profile.
  */
 export function useNutrients(): NutrientSet {
   const account = useAccount();
-  const [legacy, setLegacy] = useState<NutrientSet>(DEFAULT_NUTRIENTS);
+  const [own, setOwn] = useState<NutrientSet | null>(null);
+  const [version, setVersion] = useState(0);
+  useDataChanged(['profile'], () => setVersion(v => v + 1));
 
   useEffect(() => {
-    if (account) return;
-    const load = () => { getPreferences().then(p => setLegacy({ ...DEFAULT_NUTRIENTS, ...(p.nutrients ?? {}) })); };
+    let live = true;
+    const load = () => { void ownChoice().then(n => { if (live) setOwn(n); }); };
     load();
     window.addEventListener(CHANGED, load);
-    return () => window.removeEventListener(CHANGED, load);
-  }, [account]);
+    return () => { live = false; window.removeEventListener(CHANGED, load); };
+  }, [version]);
 
-  return account ? visibleNutrients(account.profile, account.org) : legacy;
+  return visibleNutrients(account?.profile, account?.org, own);
 }
 
-/** Legacy mode: save the user's choice. */
-export async function saveLegacyNutrients(nutrients: NutrientSet): Promise<void> {
-  const prefs = await getPreferences();
-  await setPreferences({ ...prefs, nutrients });
+/** After saving `nutrients` on the body profile: every useNutrients reloads. */
+export function nutrientsChanged(): void {
   window.dispatchEvent(new Event(CHANGED));
 }
