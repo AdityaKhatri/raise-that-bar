@@ -466,6 +466,14 @@ describe('hydration (bottles, waterLogs; docs/spec/nutrition.md §6)', () => {
     await assertSucceeds(setDoc(ref('carol', 'carol', 'bodyProfile', 'profile'), { ...bodyProfile(), diet: null, updatedAt: NOW + 11 }));
     await assertFails(setDoc(ref('carol', 'carol', 'bodyProfile', 'profile'), { ...bodyProfile(), diet: 'vegan', updatedAt: NOW + 12 }));
   });
+  it('the body profile takes the nutrients the user sees: all four as booleans, or null', async () => {
+    const bp = (nutrients: unknown, n: number) => setDoc(ref('carol', 'carol', 'bodyProfile', 'profile'), { ...bodyProfile(), nutrients, updatedAt: NOW + n });
+    await assertSucceeds(bp({ protein: true, carbs: true, fiber: false, fat: true }, 20));
+    await assertSucceeds(bp(null, 21));
+    await assertFails(bp({ protein: true, carbs: true, fiber: true }, 22));
+    await assertFails(bp({ protein: true, carbs: true, fiber: true, fat: true, sugar: true }, 22));
+    await assertFails(bp({ protein: true, carbs: true, fiber: true, fat: 'yes' }, 22));
+  });
   it('an own target may carry a whole-ml water goal', async () => {
     await assertSucceeds(setDoc(ref('alice', 'alice', 'targets', 'cg_w1'), { ...target('cg_w1', 'alice'), waterMl: 3000 }));
     await assertFails(setDoc(ref('alice', 'alice', 'targets', 'cg_w2'), { ...target('cg_w2', 'alice'), waterMl: 400 }));

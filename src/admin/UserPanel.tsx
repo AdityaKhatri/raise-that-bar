@@ -214,7 +214,8 @@ function EditSection({ p, now, onDone }: { p: AdminProfile; now: number; onDone:
       )}
       <ModulesField label="Modules" value={form.modules} onChange={modules => setForm(f => ({ ...f, modules }))} hint={moduleHint} />
       {setsNutrients(p) && (
-        <NutrientsField value={form.nutrients} onChange={nutrients => setForm(f => ({ ...f, nutrients }))} />
+        <NutrientsField value={form.nutrients} onChange={nutrients => setForm(f => ({ ...f, nutrients }))}
+          hint="Next to calories. Their own choice in Profile wins over this; every nutrient is still estimated and kept." />
       )}
       <div className="adm-field">
         <label className="adm-label" htmlFor="adm-status">Status</label>

@@ -1,14 +1,13 @@
 import { useState } from 'react';
 import { addCalorieGoal } from '../../db/calorieGoalLog';
 import { suggestMacros } from '../../lib/calories';
-import { NUTRIENTS, gramsOf, shownList, suggestedGrams, targetFields } from '../../lib/nutrients';
+import { NUTRIENTS, NUTRIENT_LABEL, gramsOf, shownList, suggestedGrams, targetFields } from '../../lib/nutrients';
 import type { Grams, NutrientSet } from '../../lib/nutrients';
-import { saveLegacyNutrients } from '../../hooks/useNutrients';
 import { GramTargetFields, NutrientChecks } from '../../components/NutrientFields/NutrientFields';
 import type { CalorieGoalLog } from '../../types';
 
 // Profile → Calorie goal (docs/spec/nutrition.md §4): gram targets for users
-// who set their own, and in legacy mode the nutrients to track.
+// who set their own, and the nutrients to track.
 
 /** Gram targets under the kcal goal; saved as a new goal with the same kcal. */
 export function GramTargetsCard({ goal, shown, weightKg, date, onSaved }: {
@@ -66,14 +65,32 @@ export function GramTargetsCard({ goal, shown, weightKg, date, onSaved }: {
   );
 }
 
-/** Legacy mode: which nutrients to track next to calories. Saved as it changes. */
-export function NutrientsToTrack({ value }: { value: NutrientSet }) {
+/**
+ * Which nutrients to see next to calories (docs/spec/nutrition.md §1). The
+ * user's own choice, saved as it changes; a client sees their coach's choice.
+ */
+export function NutrientsToTrack({ value, byCoach, disabled, onChange }: {
+  value: NutrientSet;
+  /** A client: their coaches choose, so this only shows what they see. */
+  byCoach: boolean;
+  disabled?: boolean;
+  onChange: (v: NutrientSet) => void;
+}) {
+  const shown = shownList(value).map(n => NUTRIENT_LABEL[n]);
   return (
     <div className="profile-card cal-card">
       <div className="cal-card-label">Nutrients to track</div>
       <div className="cal-grams">
-        <NutrientChecks value={value} onChange={v => { void saveLegacyNutrients(v); }} />
-        <span className="profile-field-hint">Every nutrient is still estimated and kept: hiding one loses nothing.</span>
+        {byCoach ? (
+          <span className="profile-field-hint">
+            {shown.length ? `You see ${shown.join(', ')}.` : 'You see calories only.'} Your coach chooses these.
+          </span>
+        ) : (
+          <>
+            <NutrientChecks value={value} onChange={onChange} disabled={disabled} />
+            <span className="profile-field-hint">Every nutrient is still estimated and kept: hiding one loses nothing.</span>
+          </>
+        )}
       </div>
     </div>
   );

@@ -13,15 +13,15 @@ import { exportToBackup, mergeFromBackup } from '../../lib/sync';
 import { getDb } from '../../db/connection';
 import type { ProfileRecord, Bodyweight, CalorieGoalLog } from '../../types';
 import type { BackupData } from '../../lib/sync';
-import { useAccount, useModules } from '../../access/accountContext';
+import { useAccount, useCanWrite, useModules } from '../../access/accountContext';
 import type { AccessProfile, OrgDoc } from '../../access/types';
 import { accessNotice, formatDay } from '../../access/accessNotice';
 import { ContactLine } from '../../access/ContactLine';
 import { OrgLogo } from '../../components/OrgLogo/OrgLogo';
 import { useDataChanged } from '../../hooks/useDataChanged';
 import { ensureAllHistory } from '../../sync/history';
-import { useNutrients } from '../../hooks/useNutrients';
-import { gramsOf, gramsText, targetFields } from '../../lib/nutrients';
+import { nutrientsChanged, useNutrients } from '../../hooks/useNutrients';
+import { choosesOwnNutrients, gramsOf, gramsText, targetFields } from '../../lib/nutrients';
 import type { NutrientSet } from '../../lib/nutrients';
 import { GramTargetsCard, NutrientsToTrack } from './NutrientTargets';
 import { NotificationsCard } from './NotificationsCard';
@@ -34,6 +34,7 @@ const TODAY = today();
 export function ProfileView() {
   const modules = useModules();
   const account = useAccount();
+  const canWrite = useCanWrite();
   const accountProfile = account?.profile ?? null;
   const nutrients = useNutrients();
   // A trainer who sets targets owns them: shown here, changed only by the trainer.
@@ -360,8 +361,13 @@ export function ProfileView() {
                 )}
               </>
             )}
-            {/* Legacy mode has no admin or coach: the user picks what to track. */}
-            {!account && <NutrientsToTrack value={nutrients} />}
+            {/* Saved through saveProfile so later edits here keep it. */}
+            <NutrientsToTrack
+              value={nutrients}
+              byCoach={!choosesOwnNutrients(accountProfile)}
+              disabled={!canWrite}
+              onChange={v => { void saveProfile({ ...profile, nutrients: v }).then(nutrientsChanged); }}
+            />
           </section>}
 
           {/* ── Water goal (docs/spec/nutrition.md §6) ── */}

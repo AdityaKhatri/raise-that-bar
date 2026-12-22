@@ -13,21 +13,28 @@ Calories are always tracked. Four nutrients go with them, in grams:
 | `protein` | Protein | shown |
 | `carbs` | Carbs | shown |
 | `fiber` | Fiber | shown |
-| `fat` | Fat | hidden |
+| `fat` | Fat | shown |
 
 `NutrientSet = { protein: boolean; carbs: boolean; fat: boolean; fiber: boolean }`; `DEFAULT_NUTRIENTS` is the table's default column (`src/lib/nutrients.ts`, mirrored in `functions/src/validate.ts`).
 
 **Every nutrient is always estimated and stored.** Visibility only decides what a user sees: hiding one never loses data, and showing it later shows its history.
 
+All four are shown by default (2026-12-22, asked for by the user: "add all, fiber, fat, carbs and protein by default for everyone. Add ability to hide it in settings or from the trainer if he/she is a trainee").
+
 ### Who sees what
 
 `nutrients?: NutrientSet` is stored on:
-- `users/{uid}`: for a personal user, set by the admin (`adminUpdate`); for a client, set by any coach of their org (`trainerUpdateTrainee`), and removed (`nutrients: null`) to go back to the org's default.
+- `bodyProfile/profile` (local store `profile`): **the user's own choice**, from Profile → "Nutrients to track". Personal users, coaches, admins and legacy installs. Synced like the rest of the body profile; `null` or absent = no choice made.
+- `users/{uid}`: for a client, set by any coach of their org (`trainerUpdateTrainee`, the "Nutrients shown" card), and removed (`nutrients: null`) to go back to the org's default. For a personal user, the admin's setting (`adminUpdate`), which their own choice overrides.
 - `orgs/{orgId}`: the default for the org's clients and coaches, set by the admin (`adminCreateOrg`, `adminUpdateOrg`).
 
-What a user sees: `visibleNutrients(profile, org)` = the profile's `nutrients`, else the org's, else `DEFAULT_NUTRIENTS`. Coaches looking at a client (Nutrition tab, dashboard) always see all four.
+What a user sees: `visibleNutrients(profile, org, own)`:
+- **A client**: their coaches' set, else the org's, else `DEFAULT_NUTRIENTS`. Their own choice is ignored: Profile shows what they see and "Your coach chooses these".
+- **Everyone else**: their own choice, else the profile's (admin-set), else the org's, else `DEFAULT_NUTRIENTS`.
 
-Legacy mode has no admin: the user picks the nutrients themselves in Profile ("Nutrients to track"), stored in `meta.preferences.nutrients`.
+Coaches looking at a client (Nutrition tab, dashboard) always see all four.
+
+Legacy mode has no admin or coach: the user's own choice only. Installs that saved one before this in `meta.preferences.nutrients` keep it until they change it.
 
 Where hidden nutrients disappear: Today (day totals, meal rows), the add-meal sheet (inputs), Progress (averages, charts) and Profile (targets).
 
