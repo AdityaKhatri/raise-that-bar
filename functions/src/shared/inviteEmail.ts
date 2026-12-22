@@ -19,6 +19,25 @@ export interface InviteEmailInput {
   link: string;
   /** Where the app is served (`APP_URL`): the logo is `<appUrl>/email/wordmark.png`. */
   appUrl: string;
+  /** The team's logo as an image src (`cid:…` for an inline attachment); null without one. */
+  teamLogoSrc?: string | null;
+}
+
+/** An image sent inside the email, shown with `<img src="cid:<contentId>">`. */
+export interface InlineImage {
+  filename: string;
+  contentType: string;
+  /** Base64 bytes. */
+  content: string;
+  contentId: string;
+}
+
+/** A team logo (a PNG, JPEG or WebP data URL) as an inline image; null when it isn't one. */
+export function inlineImageFromDataUrl(dataUrl: string | null | undefined, contentId: string): InlineImage | null {
+  const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl ?? '');
+  if (!m) return null;
+  const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
+  return { filename: `${contentId}.${ext}`, contentType: `image/${m[1]}`, content: m[2], contentId };
 }
 
 export interface Email {
@@ -44,6 +63,11 @@ export function emailDate(ms: number, withYear = false): string {
 export function inviteReplyTo(teamContactEmail: string | null | undefined, fallback: string): string {
   const c = teamContactEmail?.trim() ?? '';
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c) ? c : fallback;
+}
+
+/** Up to two initials, like the app's OrgLogo. */
+export function initials(name: string): string {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('') || '·';
 }
 
 function modulesText(m: { workout: boolean; nutrition: boolean }): string | null {
@@ -102,6 +126,17 @@ export function inviteEmail(i: InviteEmailInput): Email {
   const INK = '#0C0B0A', CREAM = '#EDE6D6', RED = '#FF2D55', TEXT = '#1d1b19', DIM = '#6f6a63';
   const font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
   const p = (s: string, style = '') => `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:${TEXT};${style}">${s}</p>`;
+  // Invites into a team show the team: its logo (else its initial) and name.
+  const teamName = i.teamName?.trim() ?? '';
+  const badgeImg = i.teamLogoSrc
+    ? `<img src="${e(i.teamLogoSrc)}" width="52" height="52" alt="" style="display:block;width:52px;height:52px;border-radius:12px;border:1px solid #e6e1d8;">`
+    : `<div style="width:52px;height:52px;border-radius:12px;background:${INK};color:${CREAM};font-size:20px;font-weight:700;line-height:52px;text-align:center;">${e(initials(teamName))}</div>`;
+  const badge = teamName && i.role !== 'personal'
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 22px;"><tr>
+<td style="vertical-align:middle;padding-right:14px;">${badgeImg}</td>
+<td style="vertical-align:middle;"><div style="font-size:16px;font-weight:700;color:${TEXT};line-height:1.3;">${e(teamName)}</div><div style="font-size:13px;color:${DIM};line-height:1.4;">Invited by ${e(inviter)}</div></td>
+</tr></table>`
+    : '';
   const detailRows = details.map(([k, v]) =>
     `<tr><td style="padding:4px 16px 4px 0;font-size:13px;color:${DIM};white-space:nowrap;">${e(k)}</td>`
     + `<td style="padding:4px 0;font-size:14px;font-weight:600;color:${TEXT};">${e(v)}</td></tr>`).join('');
@@ -125,6 +160,7 @@ export function inviteEmail(i: InviteEmailInput): Email {
 </td></tr>
 <tr><td style="height:4px;line-height:4px;font-size:0;background:${RED};">&nbsp;</td></tr>
 <tr><td style="padding:32px 32px 8px;">
+${badge}
 <h1 style="margin:0 0 12px;font-size:24px;line-height:1.25;font-weight:700;color:${TEXT};">${e(headline)}</h1>
 ${p(e(intro))}
 ${details.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 24px;background:#f7f4ee;border-radius:10px;"><tr><td style="padding:12px 18px;"><table role="presentation" cellpadding="0" cellspacing="0">${detailRows}</table></td></tr></table>` : ''}

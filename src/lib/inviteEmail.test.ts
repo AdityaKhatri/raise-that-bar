@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emailDate, escapeHtml, inviteEmail, inviteReplyTo } from '../../functions/src/shared/inviteEmail';
+import { emailDate, escapeHtml, initials, inlineImageFromDataUrl, inviteEmail, inviteReplyTo } from '../../functions/src/shared/inviteEmail';
 import type { InviteEmailInput } from '../../functions/src/shared/inviteEmail';
 
 const LINK = 'https://app.raisethatbar.com/#invite=abcdefghij1234.tok_tok_tok_tok_tok_tok';
@@ -51,12 +51,35 @@ describe('inviteEmail', () => {
     expect(m.html).toContain('A &amp; B &quot;team&quot;');
   });
 
+  it("shows the team's logo and name, or its initials without a logo", () => {
+    const withLogo = inviteEmail({ ...base, teamLogoSrc: 'cid:team-logo' });
+    expect(withLogo.html).toContain('src="cid:team-logo"');
+    expect(withLogo.html).toContain('Invited by Subina');
+    const without = inviteEmail(base);
+    expect(without.html).not.toContain('cid:');
+    expect(without.html).toContain('>ST</div>');
+    const personal = inviteEmail({ ...base, role: 'personal', teamName: null, teamLogoSrc: null });
+    expect(personal.html).not.toContain('Invited by');
+  });
+
   it('never mentions where the inviter can be reached', () => {
     expect(inviteEmail(base).text).not.toMatch(/subina@/i);
   });
 });
 
 describe('helpers', () => {
+  it('turns a logo data URL into an inline image', () => {
+    expect(inlineImageFromDataUrl('data:image/webp;base64,AAAA', 'team-logo')).toEqual({
+      filename: 'team-logo.webp', contentType: 'image/webp', content: 'AAAA', contentId: 'team-logo',
+    });
+    expect(inlineImageFromDataUrl('data:image/jpeg;base64,QUJD', 'x')?.filename).toBe('x.jpg');
+    expect(inlineImageFromDataUrl('data:image/svg+xml;base64,AAAA', 'x')).toBeNull();
+    expect(inlineImageFromDataUrl(null, 'x')).toBeNull();
+  });
+  it('makes initials', () => {
+    expect(initials("Subina's team")).toBe('ST');
+    expect(initials('  ')).toBe('·');
+  });
   it('escapes HTML', () => {
     expect(escapeHtml(`<a href="x">'&'</a>`)).toBe('&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;');
   });

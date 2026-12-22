@@ -1,6 +1,6 @@
 import '../setup.js';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { inviteEmail, inviteReplyTo } from '../shared/inviteEmail.js';
+import { inlineImageFromDataUrl, inviteEmail, inviteReplyTo } from '../shared/inviteEmail.js';
 import type { Org } from '../types.js';
 import { APP_URL, MAIL_REPLY_TO, sendMail } from './send.js';
 
@@ -55,6 +55,7 @@ export async function withEmail(sendEmail: unknown, to: string | undefined, crea
   }
 
   const org = f.orgId ? ((await getFirestore().collection('orgs').doc(f.orgId).get()).data() as Org | undefined) : undefined;
+  const logo = inlineImageFromDataUrl(org?.logo, 'team-logo');
   const appUrl = APP_URL.value().replace(/\/$/, '');
   const link = `${appUrl}/#invite=${created.inviteId}.${created.token}`;
   const mail = inviteEmail({
@@ -67,8 +68,9 @@ export async function withEmail(sendEmail: unknown, to: string | undefined, crea
     to,
     link,
     appUrl,
+    teamLogoSrc: logo ? `cid:${logo.contentId}` : null,
   });
-  const result = await sendMail({ ...mail, to, replyTo: inviteReplyTo(org?.contactEmail, MAIL_REPLY_TO.value()), tag: 'invite' });
+  const result = await sendMail({ ...mail, to, replyTo: inviteReplyTo(org?.contactEmail, MAIL_REPLY_TO.value()), tag: 'invite', ...(logo ? { inline: [logo] } : {}) });
   if (result.ok) return { ...created, emailed: true };
   // Not sent: give the allowance back.
   if (!f.sender.admin) await quotaRef(f.sender.uid).update({ count: FieldValue.increment(-1) }).catch(() => {});

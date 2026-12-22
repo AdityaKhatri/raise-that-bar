@@ -26,6 +26,8 @@ From `Raise That Bar <noreply@raisethatbar.com>` (`MAIL_FROM`). Reply-To: the or
 
 Look: the brand's colours (ink `#0C0B0A`, cream, red `#FF2D55`, from `public/icons/rtb-*.svg`). A dark header with the wordmark, a thin red rule, then on white: a headline ("Join {team}", "Coach with {team}", "Welcome to Raise That Bar"), the body below, and a centred footer under the card. All styles inline (email clients drop stylesheets).
 
+Invites into a team show the team above the headline: its logo (else its initials on ink, like the app's `OrgLogo`), its name and "Invited by {inviter}". The team's logo is a data URL on the org doc, which email clients don't show, so it goes inside the email as an inline attachment (`cid:team-logo`, `inlineImageFromDataUrl`). Uploads are square WebP (or PNG); Outlook on Windows doesn't show WebP and shows the empty box.
+
 The logo is `public/email/wordmark.png` (2×, rendered from `rtb-wordmark-horizontal.svg`: email clients don't show SVG), loaded from `<APP_URL>/email/wordmark.png`, so it ships with the app. With images blocked, its alt text "Raise That Bar" shows in cream on the dark header.
 
 Body (HTML and plain text, the same words; the text starts with the headline):

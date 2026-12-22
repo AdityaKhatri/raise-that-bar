@@ -168,6 +168,12 @@ describe('emailing the invite (docs/spec/invite-email.md)', () => {
     expect(p.emailed).toBe(true);
   });
 
+  it("emails a team's invite with its logo", async () => {
+    const t = await coach({ logo: 'data:image/png;base64,iVBORw0KGgo=' });
+    const r = await t.call<Sent>('trainerInvite', { modules: both, accessExpiresAt: inFuture(30), emailHint: 'asha@example.com', sendEmail: true });
+    expect(r.emailed).toBe(true);
+  });
+
   it('sends nothing unless asked, and says so without an address; the invite stands', async () => {
     const t = await coach();
     const quiet = await t.call<Sent>('trainerInvite', { modules: both, accessExpiresAt: inFuture(30), emailHint: 'asha@example.com' });

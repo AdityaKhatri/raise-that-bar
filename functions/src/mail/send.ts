@@ -1,6 +1,7 @@
 import '../setup.js';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { logger } from 'firebase-functions';
+import type { InlineImage } from '../shared/inviteEmail.js';
 
 // Sending email (ADR 0007): one HTTPS call to Resend, no SDK. Switching
 // provider means rewriting this file. Never throws: callers get a short reason
@@ -21,6 +22,8 @@ export interface OutgoingMail {
   replyTo: string;
   /** What kind of email, for the provider's logs: letters, digits, "-" and "_". */
   tag: string;
+  /** Images inside the email (a team's logo), referenced as `cid:<contentId>`. */
+  inline?: InlineImage[];
 }
 
 export type MailResult = { ok: true } | { ok: false; error: string };
@@ -31,7 +34,7 @@ const UNAVAILABLE = 'The email service is not responding. Try again later.';
 export async function sendMail(m: OutgoingMail): Promise<MailResult> {
   // The emulators send nothing: log what would have gone out.
   if (process.env.FUNCTIONS_EMULATOR === 'true') {
-    logger.info('email (emulator, not sent)', { to: m.to, subject: m.subject, replyTo: m.replyTo, tag: m.tag });
+    logger.info('email (emulator, not sent)', { to: m.to, subject: m.subject, replyTo: m.replyTo, tag: m.tag, inline: m.inline?.length ?? 0 });
     return { ok: true };
   }
   let key: string;
@@ -54,6 +57,9 @@ export async function sendMail(m: OutgoingMail): Promise<MailResult> {
         text: m.text,
         reply_to: m.replyTo,
         tags: [{ name: 'type', value: m.tag }],
+        ...(m.inline?.length ? {
+          attachments: m.inline.map(a => ({ filename: a.filename, content: a.content, content_type: a.contentType, content_id: a.contentId })),
+        } : {}),
       }),
       signal: AbortSignal.timeout(10_000),
     });
