@@ -7,13 +7,17 @@ interface Props {
   /** When the link stops working, epoch ms. */
   expiresAt: number;
   onDone?: () => void;
+  /** Where it was emailed, when it was (docs/spec/invite-email.md §1). */
+  emailedTo?: string;
+  /** Why the email didn't go out, when one was asked for. */
+  emailError?: string;
 }
 
 /**
  * A freshly created invite link: QR code, copy and share. The token is not
  * stored anywhere, so this is the only time the link can be shown.
  */
-export function InviteLink({ url, expiresAt, onDone }: Props) {
+export function InviteLink({ url, expiresAt, onDone, emailedTo, emailError }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [copied, setCopied] = useState(false);
   const [qrError, setQrError] = useState(false);
@@ -37,6 +41,8 @@ export function InviteLink({ url, expiresAt, onDone }: Props) {
 
   return (
     <div className="invite-link">
+      {emailedTo && <p className="invite-link__mail" role="status">Emailed to {emailedTo}.</p>}
+      {emailError && <p className="invite-link__mail invite-link__mail--error" role="alert">Couldn't email it: {emailError} Share the link instead.</p>}
       {!qrError && <canvas ref={canvasRef} className="invite-link__qr" aria-label="Invite QR code" />}
       <input className="invite-link__url" value={url} readOnly onFocus={e => e.currentTarget.select()} aria-label="Invite link" />
       <div className="invite-link__actions">

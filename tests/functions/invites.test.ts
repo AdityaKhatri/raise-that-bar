@@ -153,6 +153,58 @@ describe('orgInviteCoach', () => {
   });
 });
 
+type Sent = Link & { emailed?: boolean; emailError?: string };
+
+describe('emailing the invite (docs/spec/invite-email.md)', () => {
+  it('emails it when asked and an address is given (the emulators only log it)', async () => {
+    const t = await coach();
+    const r = await t.call<Sent>('trainerInvite', { modules: both, accessExpiresAt: inFuture(30), emailHint: 'asha@example.com', sendEmail: true });
+    expect(r).toMatchObject({ emailed: true });
+    expect(r.emailError).toBeUndefined();
+    const m = await t.call<Sent>('orgInviteCoach', { orgRole: 'coach', emailHint: 'ravi@example.com', sendEmail: true });
+    expect(m.emailed).toBe(true);
+    const a = await user(adminProfile);
+    const p = await a.call<Sent>('adminInvite', { role: 'personal', accessExpiresAt: inFuture(30), modules: both, emailHint: 'p@example.com', sendEmail: true });
+    expect(p.emailed).toBe(true);
+  });
+
+  it("emails a team's invite with its logo", async () => {
+    const t = await coach({ logo: 'data:image/png;base64,iVBORw0KGgo=' });
+    const r = await t.call<Sent>('trainerInvite', { modules: both, accessExpiresAt: inFuture(30), emailHint: 'asha@example.com', sendEmail: true });
+    expect(r.emailed).toBe(true);
+  });
+
+  it('sends nothing unless asked, and says so without an address; the invite stands', async () => {
+    const t = await coach();
+    const quiet = await t.call<Sent>('trainerInvite', { modules: both, accessExpiresAt: inFuture(30), emailHint: 'asha@example.com' });
+    expect(quiet.emailed).toBeUndefined();
+    const none = await t.call<Sent>('trainerInvite', { modules: both, accessExpiresAt: inFuture(30), sendEmail: true });
+    expect(none).toMatchObject({ emailed: false, emailError: expect.stringMatching(/email address/) });
+    expect(await inviteOf(none.inviteId)).toMatchObject({ status: 'open' });
+    expect((await adb().collection('mailQuota').doc(t.uid).get()).get('count')).toBe(undefined);
+  });
+
+  it('keeps to the daily limit per inviter; admins have none', async () => {
+    const t = await coach({ seatLimit: 50 });
+    const today = new Date().toISOString().slice(0, 10);
+    await adb().collection('mailQuota').doc(t.uid).set({ date: today, count: 29 });
+    const last = await t.call<Sent>('trainerInvite', { modules: both, accessExpiresAt: inFuture(30), emailHint: 'a@example.com', sendEmail: true });
+    expect(last.emailed).toBe(true);
+    const over = await t.call<Sent>('trainerInvite', { modules: both, accessExpiresAt: inFuture(30), emailHint: 'b@example.com', sendEmail: true });
+    expect(over).toMatchObject({ emailed: false, emailError: expect.stringMatching(/most invite emails/) });
+    expect(await inviteOf(over.inviteId)).toMatchObject({ status: 'open' });
+    // Yesterday's count does not carry over.
+    await adb().collection('mailQuota').doc(t.uid).set({ date: '2000-01-01', count: 30 });
+    expect((await t.call<Sent>('trainerInvite', { modules: both, accessExpiresAt: inFuture(30), emailHint: 'c@example.com', sendEmail: true })).emailed).toBe(true);
+    expect((await adb().collection('mailQuota').doc(t.uid).get()).data()).toEqual({ date: today, count: 1 });
+
+    const a = await user(adminProfile);
+    await adb().collection('mailQuota').doc(a.uid).set({ date: today, count: 99 });
+    const orgId = await newOrg();
+    expect((await a.call<Sent>('adminInvite', { role: 'trainer', orgId, orgRole: 'manager', emailHint: 'm@example.com', sendEmail: true })).emailed).toBe(true);
+  });
+});
+
 describe('previewInvite', () => {
   it('shows the inviter, role, modules and expiry', async () => {
     const a = await user(adminProfile);

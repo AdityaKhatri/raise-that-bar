@@ -12,7 +12,9 @@ import {
   checkCoachCanGo, clearLeadCoach, coachToPersonal, closeOrg, newOrg, DAY_MS,
 } from './org.js';
 import type { OrgMembers } from './org.js';
-import { inviteCoach } from './invites.js';
+import { inviteCoach, parseEmailHint } from './invites.js';
+import { RESEND_API_KEY } from './mail/send.js';
+import { withEmail } from './mail/inviteMail.js';
 import type { Invite, Org, Profile } from './types.js';
 
 // Organization callables (ADR 0005, spec §2b and §3): the admin's, the
@@ -203,13 +205,20 @@ export const orgUpdate = onCall(async req => {
 });
 
 /** Manager: invite a coach (or another manager) into the org, within its coach seats. */
-export const orgInviteCoach = onCall(async req => {
+export const orgInviteCoach = onCall({ secrets: [RESEND_API_KEY] }, async req => {
   const caller = requireVerifiedUser(req);
   const data = asObject(req.data);
-  return db().runTransaction(async tx => {
+  const emailHint = parseEmailHint(data.emailHint);
+  const { created, orgId, name, byAdmin } = await db().runTransaction(async tx => {
     const { orgId, byAdmin } = await managedOrg(req, tx, data);
     const me = (await tx.get(userRef(caller.uid))).data() as Profile;
-    return inviteCoach(tx, orgId, { uid: caller.uid, name: byAdmin ? 'Raise That Bar' : displayName(me) }, data);
+    const name = byAdmin ? 'Raise That Bar' : displayName(me);
+    return { created: await inviteCoach(tx, orgId, { uid: caller.uid, name }, data), orgId, name, byAdmin };
+  });
+  // Emailed with `sendEmail` (docs/spec/invite-email.md).
+  return withEmail(data.sendEmail, emailHint, created, {
+    role: 'trainer', inviterName: name, orgId, modules: null, accessExpiresAt: null,
+    sender: { uid: caller.uid, admin: byAdmin },
   });
 });
 
